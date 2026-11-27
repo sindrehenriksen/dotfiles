@@ -21,8 +21,9 @@
 # (its first line, which is the sender's text: data, like the rest); `show`
 # prints one session's waiting messages with their ids, delivering nothing;
 # `drop` withdraws those ids, or without any, everything waiting there;
-# `redeliver` puts the session's latest delivery back in its queue (once:
-# deliveries are kept a week), for a turn that was cancelled before it read it.
+# `redeliver` puts the session's latest delivery back in its queue (once per
+# delivery; deliveries are kept a week), for a turn that was cancelled before
+# it read it.
 set -u
 
 _src="${BASH_SOURCE[0]}"
