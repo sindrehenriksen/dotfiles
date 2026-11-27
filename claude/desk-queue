@@ -8,6 +8,7 @@
 #   desk-queue list [--json]
 #   desk-queue show <session id|name>
 #   desk-queue drop <session id|name> [<message id>...]
+#   desk-queue redeliver <session id|name>
 #
 # `put` reads the message from the file, or from stdin without one. The
 # sender it records is --from, else the name of the session it runs in
@@ -19,7 +20,9 @@
 # and with --json adds each waiting message's id, sender, time and headline
 # (its first line, which is the sender's text: data, like the rest); `show`
 # prints one session's waiting messages with their ids, delivering nothing;
-# `drop` withdraws those ids, or without any, everything waiting there.
+# `drop` withdraws those ids, or without any, everything waiting there;
+# `redeliver` puts the session's latest delivery back in its queue (once:
+# deliveries are kept a week), for a turn that was cancelled before it read it.
 set -u
 
 _src="${BASH_SOURCE[0]}"
@@ -33,7 +36,7 @@ source "$DESK_QUEUE_BIN_DIR/desk-lib/common.sh"
 source "$DESK_QUEUE_BIN_DIR/desk-lib/follow.sh"
 DESK_CLI_NAME="desk-queue"
 
-usage() { sed -n '7,10p' "$DESK_QUEUE_BIN_DIR/desk-queue" | sed 's/^#   //' >&2; exit 2; }
+usage() { sed -n '7,11p' "$DESK_QUEUE_BIN_DIR/desk-queue" | sed 's/^#   //' >&2; exit 2; }
 
 cmd="${1:-}"
 [ -n "$cmd" ] || usage
@@ -144,6 +147,15 @@ case "$cmd" in
 		fi
 		rmdir "$DESK_QUEUE_DIR/$sid" 2> /dev/null
 		echo "dropped $n message(s) for $name"
+		;;
+	redeliver)
+		target
+		if got="$(desk_queue_redeliver "$sid")"; then
+			n="${got%% *}"
+			echo "redelivering $n message$([ "$n" -eq 1 ] || printf s) to $name, delivered $(jq -rn --argjson t "${got##* }" '$t | strflocaltime("%a %d %b %H:%M")'): it gets them when its next turn starts"
+		else
+			echo "nothing delivered to redeliver for $name"
+		fi
 		;;
 	*) usage ;;
 esac

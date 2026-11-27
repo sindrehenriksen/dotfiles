@@ -7,8 +7,10 @@
 #
 #   $DESK_QUEUE_DIR/<session id>/<id>.json   one waiting message:
 #                                            {from, from_session, at, text}
-#   $DESK_QUEUE_DIR/.delivered/<session id>/ each delivery as the session
-#                                            was shown it, kept a week
+#   $DESK_QUEUE_DIR/.delivered/<session id>/ each delivery, kept a week:
+#                                            <stamp>.txt as the session was
+#                                            shown it, <stamp>.msgs/ the
+#                                            message files it was made from
 #
 # A message's id is its file's name, which starts with the second it was
 # queued, so a directory listing is oldest first.
@@ -46,6 +48,28 @@ desk_queue_files() {
 
 desk_queue_count() {
 	desk_queue_files "$1" | wc -l | tr -d ' '
+}
+
+# desk_queue_redeliver <session id>: puts the session's latest delivery back
+# in its queue and prints "<count> <epoch it was delivered>"; returns 1 when
+# that delivery has nothing to put back. Only the newest .txt counts, so
+# once its .msgs is emptied a second call finds nothing rather than an older
+# delivery.
+desk_queue_redeliver() {
+	local sid="$1" arch="$DESK_QUEUE_DIR/.delivered/$1" latest stamp f n=0
+	latest="$(cd "$arch" 2> /dev/null && ls -1 ./*.txt 2> /dev/null | sed 's|^\./||' | sort -t- -k1,1n -k2,2n | tail -n1)"
+	[ -n "$latest" ] || return 1
+	stamp="$arch/${latest%.txt}"
+	[ -d "$stamp.msgs" ] || return 1
+	mkdir -p "$DESK_QUEUE_DIR/$sid" || return 1
+	for f in "$stamp.msgs"/*.json; do
+		[ -f "$f" ] || continue
+		mv -n "$f" "$DESK_QUEUE_DIR/$sid/" && n=$((n + 1))
+	done
+	rmdir "$stamp.msgs" 2> /dev/null
+	[ "$n" -gt 0 ] || return 1
+	f="${stamp##*/}"
+	printf '%s %s\n' "$n" "${f%%-*}"
 }
 
 # desk_queue_has_from <session id> <from>: whether a message from that

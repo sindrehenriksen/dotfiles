@@ -89,7 +89,7 @@ assert_contains "and its text" "The release moved to Thursday." "$ctx"
 assert_contains "the second, from the sender it named" "from a scheduled pass, queued " "$ctx"
 assert_eq "nothing waits afterwards" "nothing is queued" "$("$CLI" list)"
 assert_eq "a later turn gets nothing again" "" "$(deliver "$SID_A")"
-assert_eq "the delivery is kept as it was shown" "1" "$(ls "$DESK_QUEUE_DIR/.delivered/$SID_A" | wc -l | tr -d ' ')"
+assert_eq "the delivery is kept as it was shown" "1" "$(ls "$DESK_QUEUE_DIR/.delivered/$SID_A"/*.txt | wc -l | tr -d ' ')"
 
 echo
 echo "=== a message cannot end its own quotation ==="
@@ -150,6 +150,76 @@ printf 'A note.\n' | "$CLI" put stopped-session --from x > /dev/null; rc=$?
 assert_eq "a session that is not running cannot be sent to, so it is queued for" "0 1" "$rc $("$CLI" list --json | jq '.[0].waiting')"
 printf 'A note.\n' | "$CLI" put alpha-session --from x > /dev/null; rc=$?
 assert_eq "as is one whose cache is cold or unknown" "0" "$rc"
+
+echo
+echo "=== a delivery can be put back so the next turn gets it again ==="
+"$CLI" drop alpha-session > /dev/null
+"$CLI" drop stopped-session > /dev/null
+out="$("$CLI" redeliver central)"; rc=$?
+assert_eq "with nothing delivered it exits cleanly" "0" "$rc"
+assert_contains "and says there is nothing to redeliver" "nothing delivered to redeliver for central" "$out"
+printf 'First.\n' | "$CLI" put central --from one > /dev/null
+printf 'Second.\n' | "$CLI" put central --from two > /dev/null
+deliver "$SID_B" > /dev/null
+assert_eq "the delivery emptied the queue" "nothing is queued" "$("$CLI" list)"
+out="$("$CLI" redeliver central)"
+assert_contains "redeliver says how many it put back" "redelivering 2 messages to central" "$out"
+assert_eq "the same messages wait again, in order" '["one","two"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
+ctx="$(deliver "$SID_B")"
+assert_contains "and the next turn gets them again" "First." "$ctx"
+assert_eq "after the new delivery the queue is empty" "nothing is queued" "$("$CLI" list)"
+"$CLI" redeliver central > /dev/null
+out="$("$CLI" redeliver central)"; rc=$?
+assert_eq "a second redeliver in a row exits cleanly" "0" "$rc"
+assert_contains "and says there is nothing left to redeliver" "nothing delivered to redeliver" "$out"
+assert_eq "it did not double what waits" "2" "$("$CLI" list --json | jq '.[0].waiting')"
+deliver "$SID_B" > /dev/null
+printf 'Third.\n' | "$CLI" put central --from three > /dev/null
+"$CLI" redeliver central > /dev/null
+assert_eq "a message still waiting stays once, after the restored ones" '["one","two","three"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== only the newest delivery counts ==="
+printf 'X.\n' | "$CLI" put central --from x > /dev/null
+deliver "$SID_B" > /dev/null
+sleep 1
+printf 'Y.\n' | "$CLI" put central --from y > /dev/null
+deliver "$SID_B" > /dev/null
+"$CLI" redeliver central > /dev/null
+assert_eq "redeliver restores the newest delivery" '["y"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
+"$CLI" drop central > /dev/null
+out="$("$CLI" redeliver central)"; rc=$?
+assert_eq "a second redeliver exits cleanly" "0" "$rc"
+assert_contains "and finds nothing" "nothing delivered to redeliver" "$out"
+assert_eq "the older delivery is not restored" "nothing is queued" "$("$CLI" list)"
+
+echo
+echo "=== the latest delivery is picked by number, not by string ==="
+arch="$DESK_QUEUE_DIR/.delivered/$SID_B"
+rm -rf "$arch"
+mkdir -p "$arch/1000-999.msgs" "$arch/1000-1000.msgs" "$arch/999-5000.msgs"
+touch "$arch/1000-999.txt" "$arch/1000-1000.txt" "$arch/999-5000.txt"
+printf '{"from":"p"}\n' > "$arch/1000-999.msgs/a.json"
+printf '{"from":"q"}\n' > "$arch/1000-1000.msgs/b.json"
+printf '{"from":"r"}\n' > "$arch/999-5000.msgs/c.json"
+"$CLI" redeliver central > /dev/null
+assert_eq "the highest epoch and then the highest pid wins" "b.json" "$(ls "$DESK_QUEUE_DIR/$SID_B")"
+"$CLI" drop central > /dev/null
+rm -rf "$arch"
+
+echo
+echo "=== messages that fail to move stay for the next redeliver ==="
+printf 'Kept.\n' | "$CLI" put central --from k > /dev/null
+deliver "$SID_B" > /dev/null
+mkdir -p "$DESK_QUEUE_DIR/$SID_B"
+chmod 500 "$DESK_QUEUE_DIR/$SID_B"
+"$CLI" redeliver central > /dev/null 2>&1
+chmod 700 "$DESK_QUEUE_DIR/$SID_B"
+assert_eq "a failed move leaves the message in the delivery" "1" "$(ls "$arch"/*.msgs/*.json 2> /dev/null | wc -l | tr -d ' ')"
+"$CLI" redeliver central > /dev/null
+assert_eq "and a later redeliver restores it" '["k"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
+"$CLI" drop central > /dev/null
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
