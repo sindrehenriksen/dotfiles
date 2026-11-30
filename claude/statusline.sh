@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] t:<tokens> (<ctx%>)[ | q:<queued>] | [!mem:<rss>] 5h:<rem%> w:<rem%>[ [!]f:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [!mem:<rss>] 5h:<rem%> w:<rem%>[ [!]f:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # th:<state> is the effort level when thinking is on, "on" when thinking is on but the
 # model has no effort parameter, or "off" when thinking is disabled.
@@ -8,7 +8,7 @@
 # f:<share%> is the strong tier's share of the last seven days' usage (claude-usage-tally
 # --strong-share), read from a cache and shown only once one exists; a seat may use the
 # strong tier for at most half of the weekly limit, so it reads !f: above 50%.
-# On a work seat, w1 or w2 comes before t:; f: then counts that seat's transcripts only.
+# On a work seat, w1 or w2 leads the line after q:; f: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
 input=$(cat)
@@ -47,14 +47,19 @@ if [ -n "$sid" ]; then
     for f in "${DESK_QUEUE_DIR:-$HOME/.local/state/claude/session-queue}/$sid"/*.json; do
         [ -f "$f" ] && queued=$((queued + 1))
     done
-    [ "$queued" -gt 0 ] && left="$left | q:$queued"
 fi
 # Which work seat this session is on (w1 for ~/.claude-work, w2 for ~/.claude-work-2),
 # so two subscriptions side by side can be told apart. Nothing for any other config dir.
+seat=""
 case "${CLAUDE_CONFIG_DIR%/}" in
-    */.claude-work) left="w1 $left" ;;
-    */.claude-work-[0-9]*) left="w${CLAUDE_CONFIG_DIR##*-} $left" ;;
+    */.claude-work) seat="w1" ;;
+    */.claude-work-[0-9]*) seat="w${CLAUDE_CONFIG_DIR##*-}" ;;
 esac
+# The queue count and the seat lead the line, as one segment.
+lead=""
+[ "${queued:-0}" -gt 0 ] && lead="q:$queued"
+[ -n "$seat" ] && lead="${lead:+$lead }$seat"
+[ -n "$lead" ] && left="$lead | $left"
 [ -n "$vim_mode" ] && left="[${vim_mode:0:1}] $left"
 
 # Resident memory of the Claude Code process this status line was spawned from.

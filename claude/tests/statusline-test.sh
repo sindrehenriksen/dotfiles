@@ -89,9 +89,16 @@ check "a refresh already running: none is started" '[ "$(runs)" = 0 ]'
 
 reset
 out=$(CLAUDE_CONFIG_DIR="$HOME/.claude-work-2" render)
-check "seat 2 is named before the token count" '[[ $out == "w2 t:"* ]]'
+check "seat 2 leads the line, set off from the token count" '[[ $out == "w2 | t:"* ]]'
 out=$(CLAUDE_CONFIG_DIR="$HOME/.claude-work" render)
-check "seat 1 is named" '[[ $out == "w1 t:"* ]]'
+check "seat 1 is named" '[[ $out == "w1 | t:"* ]]'
+mkdir -p "$TMP/queue/s1"
+echo '{}' >"$TMP/queue/s1/1.json"
+QUEUED_INPUT=${INPUT/\{/\{\"session_id\":\"s1\",}
+out=$(DESK_QUEUE_DIR="$TMP/queue" CLAUDE_CONFIG_DIR="$HOME/.claude-work" bash "$LINE" <<<"$QUEUED_INPUT")
+check "a waiting message is counted before the seat" '[[ $out == "q:1 w1 | t:"* ]]'
+out=$(DESK_QUEUE_DIR="$TMP/queue" CLAUDE_CONFIG_DIR="$HOME/.claude" bash "$LINE" <<<"$QUEUED_INPUT")
+check "and leads alone off a work seat" '[[ $out == "q:1 | t:"* ]]'
 out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" render)
 check "the personal dir is not named" '[[ $out == "t:"* ]]'
 
