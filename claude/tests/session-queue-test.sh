@@ -7,6 +7,7 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLI="$HERE/../desk-queue"
 HOOK="$HERE/../hooks/session-queue.sh"
+ACK="$HERE/../hooks/session-queue-ack.sh"
 
 pass=0
 fail=0
@@ -28,6 +29,10 @@ export DESK_STATE_DIR="$TMP/state"
 export DESK_QUEUE_DIR="$TMP/queue"
 export DESK_CONFIG_DEFAULT="$TMP/no-config.json"
 unset CLAUDE_CODE_SESSION_ID DESK_NOW
+# Wide, so a delivery made earlier in this run is never old enough to be taken
+# for one whose turn did not finish; the tests about that narrow it per call
+# (-1: a delivery is old enough the moment it is made).
+export DESK_QUEUE_GRACE=30
 
 SID_A="aaaaaaaa-1111-4111-8111-111111111111"
 SID_B="bbbbbbbb-2222-4222-8222-222222222222"
@@ -51,6 +56,12 @@ export DESK_READER="$TMP/reader"
 deliver() {
 	jq -nc --arg s "$1" '{session_id: $s, hook_event_name: "UserPromptSubmit", prompt: "carry on"}' \
 		| "$HOOK" | jq -r '.hookSpecificOutput.additionalContext // empty'
+}
+
+# The acknowledging hook firing for session $1 on event $2 (Stop as a turn
+# finishes, PreToolUse as the model calls a tool).
+ack() {
+	jq -nc --arg s "$1" --arg e "${2:-Stop}" '{session_id: $s, hook_event_name: $e, tool_name: "Bash", tool_input: {command: "true"}}' | "$ACK"
 }
 
 echo "=== a message is queued, listed, and starts nothing ==="
@@ -220,6 +231,222 @@ assert_eq "a failed move leaves the message in the delivery" "1" "$(ls "$arch"/*
 "$CLI" redeliver central > /dev/null
 assert_eq "and a later redeliver restores it" '["k"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
 "$CLI" drop central > /dev/null
+
+echo
+echo "=== a delivery is tracked as pending until the model acts, and then is not brought back ==="
+rm -rf "$arch"
+printf 'Fine.\n' | DESK_NOW=2000 "$CLI" put central --from f > /dev/null
+deliver "$SID_B" > /dev/null
+assert_eq "a delivery leaves a pending marker" "true" "$([ -e "$arch/pending" ] && echo true || echo false)"
+ack "$SID_B" PreToolUse
+assert_eq "a tool call marks the delivery acknowledged" "1" "$(ls "$arch"/*.ack 2> /dev/null | wc -l | tr -d ' ')"
+assert_eq "and removes the pending marker" "false" "$([ -e "$arch/pending" ] && echo true || echo false)"
+printf 'Mid-turn.\n' | DESK_NOW=2001 "$CLI" put central --from m > /dev/null
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "a message arriving mid-turn is delivered" "Mid-turn." "$ctx"
+assert_not_contains "without the delivery the model already acted on" "Fine." "$ctx"
+assert_not_contains "and with no note of earlier delivery" "delivered before" "$ctx"
+ack "$SID_B" Stop
+newer=0
+for a in "$arch"/*.ack; do [ "$a" -nt "${a%.ack}.txt" ] && newer=$((newer + 1)); done
+assert_eq "a mark ages with its delivery, so cleanup takes them together" "0" "$newer"
+assert_eq "a turn past the grace window gets nothing more" "" "$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+"$CLI" drop central > /dev/null
+out="$("$CLI" redeliver central)"
+assert_contains "manual redeliver still works on an acknowledged delivery" "redelivering 1 message to central" "$out"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== a subagent's tool call does not acknowledge its parent's delivery ==="
+rm -rf "$arch"
+printf 'Parent.\n' | "$CLI" put central --from p > /dev/null
+deliver "$SID_B" > /dev/null
+jq -nc --arg s "$SID_B" '{session_id: $s, hook_event_name: "PreToolUse", agent_id: "agent-1", agent_type: "general-purpose", tool_name: "Bash", tool_input: {command: "true"}}' | "$ACK"
+assert_eq "with an agent_id the delivery stays pending" "0 true" "$(ls "$arch"/*.ack 2> /dev/null | wc -l | tr -d ' ') $([ -e "$arch/pending" ] && echo true || echo false)"
+ack "$SID_B" PreToolUse
+assert_eq "the same input without one acknowledges it" "1 false" "$(ls "$arch"/*.ack 2> /dev/null | wc -l | tr -d ' ') $([ -e "$arch/pending" ] && echo true || echo false)"
+rm -rf "$arch"
+
+echo
+echo "=== an acknowledgement names the delivery that was pending ==="
+rm -rf "$arch"
+printf 'One.\n' | "$CLI" put central --from one > /dev/null
+deliver "$SID_B" > /dev/null
+first="$(ls "$arch"/*.txt)"
+ack "$SID_B" PreToolUse
+printf 'Two.\n' | "$CLI" put central --from two > /dev/null
+deliver "$SID_B" > /dev/null
+assert_eq "an earlier acknowledgement is not a later delivery's" "1" "$(ls "$arch"/*.ack | wc -l | tr -d ' ')"
+assert_eq "it is the earlier delivery's" "${first%.txt}.ack" "$(ls "$arch"/*.ack)"
+assert_eq "the later delivery is the one still pending" "1" "$(wc -l < "$arch/pending" | tr -d ' ')"
+for t in "$arch"/*.txt; do [ "$t" = "$first" ] || second="$t"; done
+assert_eq "and the marker names it" "$(basename "$second" .txt)" "$(cat "$arch/pending")"
+rm -rf "$arch"
+
+echo
+echo "=== a delivery the model never responded to comes back once ==="
+rm -rf "$arch"
+printf 'Lost.\n' | DESK_NOW=2000 "$CLI" put central --from lost > /dev/null
+deliver "$SID_B" > /dev/null
+first="$(ls "$arch"/*.txt)"
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "the next prompt gets it again" "Lost." "$ctx"
+assert_contains "with a header saying it may have been seen" "1 of these was delivered before, to a turn in which the model did not respond; it may have been seen." "$ctx"
+assert_eq "the original delivery is marked once it is back" "true" "$([ -e "${first%.txt}.ack" ] && echo true || echo false)"
+assert_eq "a third prompt, with still no response, gets nothing" "" "$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_eq "and nothing waits" "nothing is queued" "$("$CLI" list)"
+assert_eq "the put-back delivery is written acknowledged, with nothing pending" "false" "$([ -e "$arch/pending" ] && echo true || echo false)"
+out="$("$CLI" redeliver central)"
+assert_contains "only a manual redeliver reaches it after that" "redelivering 1 message to central" "$out"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== the bound holds per message when a put-back delivery also carries a new one ==="
+rm -rf "$arch"
+printf 'Old.\n' | DESK_NOW=2000 "$CLI" put central --from old > /dev/null
+deliver "$SID_B" > /dev/null
+printf 'New.\n' | DESK_NOW=2001 "$CLI" put central --from new > /dev/null
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "the prompt gets both" "Old." "$ctx"
+assert_contains "the new one too" "New." "$ctx"
+assert_eq "the new message keeps the delivery pending" "1" "$(wc -l < "$arch/pending" | tr -d ' ')"
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "if that turn is lost too, the new message comes back" "New." "$ctx"
+assert_not_contains "the one already put back once does not" "Old." "$ctx"
+assert_eq "and then nothing is left to bring back" "" "$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== two deliveries nobody responded to both come back, oldest first ==="
+rm -rf "$arch"
+printf 'Alpha.\n' | DESK_NOW=2000 "$CLI" put central --from a > /dev/null
+deliver "$SID_B" > /dev/null
+printf 'Beta.\n' | DESK_NOW=2001 "$CLI" put central --from b > /dev/null
+deliver "$SID_B" > /dev/null
+assert_eq "both are pending" "2" "$(wc -l < "$arch/pending" | tr -d ' ')"
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "the earlier comes back" "Alpha." "$ctx"
+assert_contains "and the later" "Beta." "$ctx"
+assert_contains "the header counts both" "2 of these were delivered before" "$ctx"
+assert_eq "in order" "true" "$([ "$(grep -n -F -m1 Alpha. <<< "$ctx" | cut -d: -f1)" -lt "$(grep -n -F -m1 Beta. <<< "$ctx" | cut -d: -f1)" ] && echo true || echo false)"
+marked=0
+for t in "$arch"/*.txt; do [ -e "${t%.txt}.ack" ] && marked=$((marked + 1)); done
+assert_eq "and both, and the delivery that brought them back, are marked" "3" "$marked"
+
+echo
+echo "=== within the grace window a delivery is left pending, and comes back after it ==="
+rm -rf "$arch"
+printf 'Quick.\n' | "$CLI" put central --from q > /dev/null
+deliver "$SID_B" > /dev/null
+assert_eq "a prompt inside the window brings nothing back" "" "$(deliver "$SID_B")"
+assert_eq "the delivery stays pending" "1" "$(wc -l < "$arch/pending" | tr -d ' ')"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== the grace needs a full elapsed second beyond it ==="
+# Re-stamps the only delivery in $arch to <epoch>, as if made then.
+retime() {
+	local old new
+	old="$(basename "$(ls "$arch"/*.txt)" .txt)"
+	new="$1-${old#*-}"
+	mv "$arch/$old.txt" "$arch/$new.txt"
+	mv "$arch/$old.msgs" "$arch/$new.msgs"
+	printf '%s\n' "$new" > "$arch/pending"
+}
+for age in 0 1 2; do
+	rm -rf "$arch"
+	printf 'Edge.\n' | "$CLI" put central --from e > /dev/null
+	deliver "$SID_B" > /dev/null
+	retime $((5000 - age))
+	ctx="$(unset DESK_QUEUE_GRACE; DESK_NOW=5000 deliver "$SID_B")"
+	case "$age" in
+		2) assert_contains "a delivery two seconds old is put back with the default grace" "Edge." "$ctx" ;;
+		*) assert_eq "a delivery $age seconds old stays pending with the default grace" "" "$ctx" ;;
+	esac
+done
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== a pending file left by a killed hook is picked up once it is old ==="
+rm -rf "$arch"
+printf 'Orphan.\n' | "$CLI" put central --from o > /dev/null
+deliver "$SID_B" > /dev/null
+mv "$arch/pending" "$arch/pending.4242"
+assert_eq "a fresh leftover is left to its owner" "" "$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_eq "and stays where it is" "true" "$([ -e "$arch/pending.4242" ] && echo true || echo false)"
+touch -t 202001010000 "$arch/pending.4242"
+ctx="$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+assert_contains "an old one brings its delivery back" "Orphan." "$ctx"
+assert_eq "and is gone" "false" "$([ -e "$arch/pending.4242" ] && echo true || echo false)"
+rm -rf "$arch"
+printf 'Done.\n' | "$CLI" put central --from d > /dev/null
+deliver "$SID_B" > /dev/null
+mv "$arch/pending" "$arch/pending.4243"
+touch -t 202001010000 "$arch/pending.4243"
+ack_stamp="$(basename "$(ls "$arch"/*.txt)" .txt)"
+: > "$arch/$ack_stamp.ack"
+assert_eq "an old leftover naming an acknowledged delivery brings nothing back" "" "$(DESK_QUEUE_GRACE=-1 deliver "$SID_B")"
+rm -rf "$arch"
+
+echo
+echo "=== a failed put-back marks nothing, says so once, and is not retried ==="
+rm -rf "$arch"
+printf 'Stuck.\n' | "$CLI" put central --from s > /dev/null
+deliver "$SID_B" > /dev/null
+mkdir -p "$DESK_QUEUE_DIR/$SID_B"
+chmod 500 "$DESK_QUEUE_DIR/$SID_B"
+err="$(jq -nc --arg s "$SID_B" '{session_id: $s, hook_event_name: "UserPromptSubmit"}' | DESK_QUEUE_GRACE=-1 "$HOOK" 2>&1 > /dev/null)"
+assert_eq "the delivery is not marked acknowledged" "0" "$(ls "$arch"/*.ack 2> /dev/null | wc -l | tr -d ' ')"
+assert_eq "its messages stay in the delivery" "1" "$(ls "$arch"/*.msgs/*.json 2> /dev/null | wc -l | tr -d ' ')"
+assert_eq "one line on stderr says it failed" "1" "$(printf '%s\n' "$err" | wc -l | tr -d ' ')"
+assert_not_contains "and no mkdir or mv noise leaks" "mv:" "$err"
+assert_contains "the line names the way back" "desk-queue redeliver" "$err"
+assert_eq "a failure record is kept for the delivery" "1" "$(ls "$arch"/*.failed 2> /dev/null | wc -l | tr -d ' ')"
+err="$(jq -nc --arg s "$SID_B" '{session_id: $s, hook_event_name: "UserPromptSubmit"}' | DESK_QUEUE_GRACE=-1 "$HOOK" 2>&1 > /dev/null)"
+assert_eq "and the delivery, no longer pending, is not retried or repeated" "" "$err"
+assert_eq "nothing is left pending" "false" "$([ -e "$arch/pending" ] && echo true || echo false)"
+chmod 700 "$DESK_QUEUE_DIR/$SID_B"
+out="$("$CLI" redeliver central)"
+assert_contains "a manual redeliver restores it" "redelivering 1 message to central" "$out"
+"$CLI" drop central > /dev/null
+
+echo
+echo "=== acknowledging with nothing pending is silent and changes nothing ==="
+rm -rf "$DESK_QUEUE_DIR/.delivered"
+out="$(ack "$SID_A" Stop 2>&1)"; rc=$?
+assert_eq "with no delivery it is silent and exits cleanly" "0 []" "$rc [$out]"
+assert_eq "and leaves no state behind" "false" "$([ -e "$DESK_QUEUE_DIR/.delivered" ] && echo true || echo false)"
+assert_eq "input with no session id is ignored" "0" "$(printf '{}' | "$ACK" > /dev/null 2>&1; echo $?)"
+printf 'Unmarked.\n' | "$CLI" put central --from u > /dev/null
+deliver "$SID_B" > /dev/null
+rm -f "$arch/pending"
+ack "$SID_B" Stop
+assert_eq "a delivery with no pending marker is left as it is" "0" "$(ls "$arch"/*.ack 2> /dev/null | wc -l | tr -d ' ')"
+trace="$(jq -nc --arg s "$SID_B" '{session_id: $s, hook_event_name: "PreToolUse"}' | bash -x "$ACK" 2>&1)"
+assert_not_contains "and runs no command beyond the check for the marker" "+ mv " "$trace"
+rm -rf "$arch"
+
+echo
+echo "=== the week-old cleanup takes acknowledgements and failure marks with their entries ==="
+old="$DESK_QUEUE_DIR/.delivered/$SID_A"
+printf 'Failed.\n' | "$CLI" put alpha-session --from f > /dev/null
+deliver "$SID_A" > /dev/null
+mkdir -p "$DESK_QUEUE_DIR/$SID_A"
+chmod 500 "$DESK_QUEUE_DIR/$SID_A"
+DESK_QUEUE_GRACE=-1 deliver "$SID_A" > /dev/null 2>&1
+chmod 700 "$DESK_QUEUE_DIR/$SID_A"
+rmdir "$DESK_QUEUE_DIR/$SID_A" 2> /dev/null
+printf 'Acked.\n' | "$CLI" put alpha-session --from a > /dev/null
+deliver "$SID_A" > /dev/null
+newest="$(ls -t "$old"/*.txt | head -n1)"
+touch -t 202001010000 "$old"/*.failed "$old"/*.msgs "$old"/*.txt
+ack "$SID_A" Stop
+assert_eq "the real marks exist before cleanup" "1 1" "$(ls "$old"/*.failed | wc -l | tr -d ' ') $(ls "$old"/*.ack | wc -l | tr -d ' ')"
+printf 'Fresh.\n' | "$CLI" put alpha-session --from n > /dev/null
+deliver "$SID_A" > /dev/null
+assert_eq "only the fresh delivery remains" "1 0 0" "$(ls "$old"/*.txt | wc -l | tr -d ' ') $(ls "$old"/*.ack 2> /dev/null | wc -l | tr -d ' ') $(ls "$old"/*.failed 2> /dev/null | wc -l | tr -d ' ')"
+assert_eq "and the fresh one is not the aged one" "false" "$([ "$(ls "$old"/*.txt)" = "$newest" ] && echo true || echo false)"
+rm -rf "$DESK_QUEUE_DIR/.delivered"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -383,6 +383,17 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/dotfiles/claude/hooks/session-queue-ack.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Notification": [
       {
         "matcher": "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input",
@@ -401,6 +412,11 @@
           {
             "type": "command",
             "command": "$HOME/dotfiles/claude/hooks/input-bell.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "$HOME/dotfiles/claude/hooks/session-queue-ack.sh",
             "timeout": 5
           }
         ]
