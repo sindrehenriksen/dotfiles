@@ -40,7 +40,11 @@ changes what gets decided.
   and which automated review waves through. Name them where the owner
   reads the change: the PR description when there is one (don't hold
   the PR for a separate read), otherwise the reply, quoted when short.
-  Technical reference just gets a mention that it changed.
+  Technical reference just gets a mention that it changed. The owner
+  reads such prose by having the changed passages shown and discussed,
+  so that is the read: a reviewer's question whether they read it all
+  is answered from what they were shown, and not passed up as a request
+  to re-read the document.
 - A finding is not automatically new work: handing one over
   unresolved costs the owner a context switch whether or not it
   matters. Check it first, since most collapse into already covered,
