@@ -54,11 +54,11 @@ deliver() {
 }
 
 echo "=== a message is queued, listed, and starts nothing ==="
-out="$(printf 'The release moved to Thursday.\n' | CLAUDE_CODE_SESSION_ID="$SID_B" "$CLI" put alpha-session)"
+out="$(printf 'The release moved to Thursday.\n' | DESK_NOW=2000 CLAUDE_CODE_SESSION_ID="$SID_B" "$CLI" put alpha-session)"
 assert_contains "put resolves the session by name and says it waits" "queued for alpha-session (1 waiting)" "$out"
 assert_eq "it sits under the session's id" "1" "$(ls "$DESK_QUEUE_DIR/$SID_A" | wc -l | tr -d ' ')"
 printf 'Second note.\n' > "$TMP/note.txt"
-"$CLI" put "$SID_A" "$TMP/note.txt" --from "a scheduled pass" > /dev/null
+DESK_NOW=2001 "$CLI" put "$SID_A" "$TMP/note.txt" --from "a scheduled pass" > /dev/null
 assert_contains "list counts what waits, with the senders" "alpha-session  2 waiting since" "$("$CLI" list)"
 assert_contains "the sender defaults to the sending session's name" "central" "$("$CLI" list)"
 assert_contains "show prints a message without delivering it" "The release moved to Thursday." "$("$CLI" show alpha-session)"
@@ -158,8 +158,8 @@ echo "=== a delivery can be put back so the next turn gets it again ==="
 out="$("$CLI" redeliver central)"; rc=$?
 assert_eq "with nothing delivered it exits cleanly" "0" "$rc"
 assert_contains "and says there is nothing to redeliver" "nothing delivered to redeliver for central" "$out"
-printf 'First.\n' | "$CLI" put central --from one > /dev/null
-printf 'Second.\n' | "$CLI" put central --from two > /dev/null
+printf 'First.\n' | DESK_NOW=2000 "$CLI" put central --from one > /dev/null
+printf 'Second.\n' | DESK_NOW=2001 "$CLI" put central --from two > /dev/null
 deliver "$SID_B" > /dev/null
 assert_eq "the delivery emptied the queue" "nothing is queued" "$("$CLI" list)"
 out="$("$CLI" redeliver central)"
@@ -174,7 +174,7 @@ assert_eq "a second redeliver in a row exits cleanly" "0" "$rc"
 assert_contains "and says there is nothing left to redeliver" "nothing delivered to redeliver" "$out"
 assert_eq "it did not double what waits" "2" "$("$CLI" list --json | jq '.[0].waiting')"
 deliver "$SID_B" > /dev/null
-printf 'Third.\n' | "$CLI" put central --from three > /dev/null
+printf 'Third.\n' | DESK_NOW=2002 "$CLI" put central --from three > /dev/null
 "$CLI" redeliver central > /dev/null
 assert_eq "a message still waiting stays once, after the restored ones" '["one","two","three"]' "$("$CLI" list --json | jq -c '.[0].messages | map(.from)')"
 "$CLI" drop central > /dev/null
