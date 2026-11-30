@@ -96,5 +96,5 @@ rmdir "$dir" 2>/dev/null
 # Aged by the entry's own time, not its files': a message may have waited
 # longer than a week before it was delivered.
 find "$DESK_QUEUE_DIR/.delivered" -mindepth 2 -maxdepth 2 -mtime +7 -exec rm -rf {} + 2>/dev/null
-find "$DESK_QUEUE_DIR/.delivered" -mindepth 1 -maxdepth 1 -type d -empty -delete 2>/dev/null
+find "$DESK_QUEUE_DIR/.delivered" -mindepth 1 -maxdepth 1 -type d -empty -mtime +7 -delete 2>/dev/null
 exit 0
