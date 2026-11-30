@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # desk-queue: leaves a message for another Claude Code session without
-# starting a turn there. It waits on disk and the session is handed it when
-# its next turn starts (claude/hooks/session-queue.sh; docs/desk.md, "The
+# starting a turn there. It waits on disk and the session is handed it at
+# its next prompt (claude/hooks/session-queue.sh; docs/desk.md, "The
 # session queue"). Installed as ~/.local/bin/desk-queue.
 #
 #   desk-queue put <session id|name> [<file>|-] [--from <text>] [--anyway]
@@ -101,7 +101,7 @@ case "$cmd" in
 		fi
 		[ -n "$from" ] || { echo "desk-queue: no --from given and \$CLAUDE_CODE_SESSION_ID is unset — say who the message is from" >&2; exit 2; }
 		desk_queue_put "$sid" "$from" "$own" "$text" > /dev/null || { echo "desk-queue: couldn't write to $DESK_QUEUE_DIR/$sid" >&2; exit 1; }
-		echo "queued for $name ($(desk_queue_count "$sid") waiting): it gets it when its next turn starts"
+		echo "queued for $name ($(desk_queue_count "$sid") waiting): it gets it at its next prompt"
 		;;
 	list)
 		sessions="$(_desk_follow_reader 2> /dev/null | jq -cs 'map({(.id): .name}) | add // {}' 2> /dev/null)"
@@ -153,7 +153,7 @@ case "$cmd" in
 		target
 		if got="$(desk_queue_redeliver "$sid")"; then
 			n="${got%% *}"
-			echo "redelivering $n message$([ "$n" -eq 1 ] || printf s) to $name, delivered $(jq -rn --argjson t "${got##* }" '$t | strflocaltime("%a %d %b %H:%M")'): it gets them when its next turn starts"
+			echo "redelivering $n message$([ "$n" -eq 1 ] || printf s) to $name, delivered $(jq -rn --argjson t "${got##* }" '$t | strflocaltime("%a %d %b %H:%M")'): it gets them at its next prompt"
 		else
 			echo "nothing delivered to redeliver for $name"
 		fi
