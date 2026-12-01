@@ -10,7 +10,7 @@ export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/ripgreprc"
 # the tracked config would change every time a session switched model. This
 # variable is only consulted when no `model` key exists — press `s` in the
 # picker to switch for the session alone and leave it that way.
-export ANTHROPIC_DEFAULT_MODEL="opus[1m]"
+export ANTHROPIC_DEFAULT_MODEL="fable[1m]"
 # The prompt cache lifetime is left to Claude Code, which keeps a session's
 # cache warm for about an hour. Revisit if its keepalive touches count against
 # usage limits (anthropics/claude-code#102338), or on API-key or cloud-provider
