@@ -349,7 +349,8 @@ desk_failed_source_reason() {
 desk_step_model_call() {
 	local pass="$1" step_json="$2" placeholders_json="${3:-}"
 	[ -n "$placeholders_json" ] || placeholders_json='{}'
-	local id prompt_rel timeout max_budget_usd
+	local id prompt_rel timeout max_budget_usd model
+	model="$(jq -r '.model // empty' <<< "$step_json")"
 	id="$(jq -r '.id' <<< "$step_json")"
 	prompt_rel="$(jq -r '.prompt // empty' <<< "$step_json")"
 	timeout="$(jq -r --arg d "$DESK_DEFAULT_TIMEOUT_SECS" '.timeout // ($d | tonumber)' <<< "$step_json")"
@@ -398,6 +399,7 @@ desk_step_model_call() {
 		--strict-mcp-config true \
 		${settings_arg:+--settings "$settings_arg"} \
 		--max-budget-usd "$max_budget_usd" \
+		${model:+--model "$model"} \
 		--timeout "$timeout" \
 		--config-dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" \
 		--spill-dir "$PASS_SCRATCH/${id}-spill" \

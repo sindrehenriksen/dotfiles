@@ -104,6 +104,12 @@ fi
 check F-web-again '{"id":"F-web","kind":"fetch","tools":["WebSearch"],"connector":false,"timeout":30}' WebSearch empty
 assert_eq "F-web: no pattern: no deny hook, only the one that copies saved results out" '["Stop"]' "$(jq -c '.hooks | keys' "$SETTINGS_LOG")"
 
+# A scheduled call never runs on the account's default model.
+run_step '{"id":"M","kind":"fetch","tools":["WebSearch"],"connector":false,"timeout":30,"model":"haiku"}'
+assert_eq "a step's own model is passed" haiku "$(value_after --model)"
+run_step '{"id":"M","kind":"fetch","tools":["WebSearch"],"connector":false,"timeout":30}'
+assert_eq "a step naming no model gets the explicit default, not the account's" sonnet "$(value_after --model)"
+
 echo
 echo "=== summary: $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]

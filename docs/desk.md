@@ -101,10 +101,12 @@ The bar above the notes has the keys on the left and the status line on the righ
 | Step kind | What it does |
 |---|---|
 | `commit_push` | Commits, records takes, pushes. Its failure stops the pass. |
-| `fetch` | One call with `prompt`, `tools` (exactly; a pattern such as `Bash(gh run list:*)` brings the deny hook), `mcp_config` and `timeout`. The ticket step gets `{{jql}}` over every key the committed notes name, and its search results become the ticket cache. A failure flags the pass `partial`. |
+| `fetch` | One call with `prompt`, `tools` (exactly; a pattern such as `Bash(gh run list:*)` brings the deny hook), `mcp_config`, `model` and `timeout`. The ticket step gets `{{jql}}` over every key the committed notes name, and its search results become the ticket cache. A failure flags the pass `partial`. |
 | `close` | No call. Lists the sessions to offer as `close/<id>/` in the run directory (`session.json`, `transcript.txt`) and `close/candidates.json`. A failure flags the pass `partial`. |
 
 Any other kind stops the pass.
+
+**Every call names its model** (`model` on a fetch step, on `jira`, `slack`, `send` and `brief.send` in the follow pass, `warm_up.model`); a call whose config names none runs on `sonnet`, set in `model-call.sh`, never on the account's default model.
 
 **Tokens**, first match wins: `{"pattern": "^ABC-([0-9]+)$", "case_insensitive": true, "handler": "url", "template": "https://tickets.example.com/browse/ABC-{1}"}`, or `"handler": "session"`, a last `^.+$` making every other token a session lookup. nvim reads a pattern as Lua and the runner as an extended regex, so keep to literals, `[...]`, `.`, `+`, `*`, `?`, `(...)`, `^`, `$`.
 

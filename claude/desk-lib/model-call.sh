@@ -5,6 +5,7 @@ set -u
 
 # Overridable so a test points this at a fake on PATH.
 DESK_CLAUDE_BIN="${DESK_CLAUDE_BIN:-claude}"
+DESK_DEFAULT_MODEL="sonnet"
 
 # The config dir's project-folder name for a cwd, as Claude Code makes it:
 # the canonical path (symlinks resolved) with every non-alphanumeric
@@ -89,7 +90,7 @@ desk_write_deny_hook_settings() {
 # desk_call_model --scratch DIR --prompt-file PATH --allowed-tools CSV
 #   [--tools VALUE] [--restricted true|false] [--mcp-config PATH]
 #   [--strict-mcp-config true|false] [--settings PATH] [--max-budget-usd N]
-#   [--model MODEL] [--spill-dir DIR] --timeout SECS --config-dir DIR --out PATH
+#   [--model MODEL, default sonnet] [--spill-dir DIR] --timeout SECS --config-dir DIR --out PATH
 #
 # Runs one ephemeral call (`--no-session-persistence`, `--permission-mode
 # dontAsk`) under run_with_timeout, from --scratch as cwd, with
@@ -158,7 +159,13 @@ desk_call_model() {
 	fi
 	[ -n "$settings" ] && argv+=(--settings "$settings")
 	[ -n "$max_budget_usd" ] && argv+=(--max-budget-usd "$max_budget_usd")
-	[ -n "$model" ] && argv+=(--model "$model")
+	# A call whose config names no model runs on this default, never on the
+	# account's, which may be a stronger tier than a scheduled job needs.
+	if [ -z "$model" ]; then
+		model="$DESK_DEFAULT_MODEL"
+		desk_log - "desk_call_model: no model named for $out — using $model"
+	fi
+	argv+=(--model "$model")
 
 	local prompt_text rc
 	prompt_text="$(cat "$prompt_file")"
