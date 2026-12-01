@@ -459,7 +459,9 @@ def also_pr($sid; $maps; $keys; $repo):
 # it follows, a channel's own under the channel and a thread's replies under
 # the thread. A reply reached both through its channel and through its
 # followed thread is one change. The user's own, bots' and the notices of
-# someone joining or leaving are counted.
+# someone joining or leaving are counted; the user's own are also kept
+# (`own`), so the message can list them among others' messages in the same
+# channel or thread, never alone.
 def slack_changes($sid; $e):
 	[ $slack_events[] | . as $ev
 	  | select((($e.slack // []) | index($ev.src)) != null)
@@ -468,11 +470,14 @@ def slack_changes($sid; $e):
 	     ref: (($ev.name // $ev.cid) + (if $ev.thread != null then " thread" else "" end)),
 	     title: ($ev.title // ""),
 	     context: ("Slack \($ev.cid)" + (if $ev.thread != null then ", thread \($ev.thread)" else "" end)),
-	     what: "\(if $ev.kind == "reply" then "reply" else "new message" end) by \($ev.author): \"\($ev.body | excerpt(500))\"",
+	     what: (if ($ev.system | not) and is_self($ev.author)
+	            then "the user's own \(if $ev.kind == "reply" then "reply" else "message" end), already said (context, not news): \"\($ev.body | excerpt(500))\""
+	            else "\(if $ev.kind == "reply" then "reply" else "new message" end) by \($ev.author): \"\($ev.body | excerpt(500))\"" end),
 	     group: ("slack:\($ev.cid)" + (if $ev.thread != null then ":\($ev.thread)" else "" end)),
 	     skip: (if $ev.system then "channel joins" elif is_self($ev.author) then "own posts"
 	            elif is_bot($ev.author; $ev.body) then "bot posts" else null end)}
-	    + direct_if(any(($ev.mentions // [])[]; . as $m | $self_ids | index($m)) or ($ev.body | mentions_user))
+	    + (if ($ev.system | not) and is_self($ev.author) then {own: true}
+	       else direct_if(any(($ev.mentions // [])[]; . as $m | $self_ids | index($m)) or ($ev.body | mentions_user)) end)
 	    + (if ($also | length) > 0 then {also: $also} else {} end) ]
 	| group_by(.uid) | map((map(select(.group | test(":.*:"))) | first) // first) | map(del(.uid));
 
@@ -588,6 +593,7 @@ scope_maps as $maps
 	| .[$sid] = ($q + {
 		skipped: (reduce ($events[] | select(.skip != null) | .skip) as $k ($q.skipped // {}; .[$k] += 1)),
 		changes: (if ($all | length) > $queue_max then $all[-$queue_max:] else $all end),
+		own_slack: ((($q.own_slack // []) + [$events[] | select(.own == true) | del(.skip, .own)] | sort_by(.at)) | .[-$queue_max:]),
 		dropped: (($q.dropped // 0) + ([($all | length) - $queue_max, 0] | max)),
 		new_this_run: ($new | length),
 		scope: $scope })

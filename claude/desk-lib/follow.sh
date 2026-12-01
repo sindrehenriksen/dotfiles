@@ -974,7 +974,12 @@ desk_follow_message() {
 		($q.changes // []) as $c
 		| ([$c[].ref] | unique) as $refs
 		| ($q.dropped // 0) as $dropped
-		| ($c | to_entries | group_by(.value.group // .value.ref) | sort_by(.[0].key) | map(map(.value))) as $groups
+		# The own Slack messages of the user kept since the last update go in, in
+		# order, only under a channel or thread that has a message from someone
+		# else in this update, and are not counted as skipped then.
+		| ([($q.own_slack // [])[] | select(.group as $g | any($c[]; .group == $g))]) as $own
+		| (($c + $own) | sort_by(.at)) as $shown
+		| ($shown | to_entries | group_by(.value.group // .value.ref) | sort_by(.[0].key) | map(map(.value))) as $groups
 		# A message in a Slack channel has no title.
 		| def titled: if (.title // "") == "" then "" else " \"\(.title)\"" end;
 		  [$groups[] | if length == 1 then (.[0] | "- \(.at | when) \(.ref)\(titled)\(ctx_of): \(.what)")
@@ -996,7 +1001,7 @@ desk_follow_message() {
 		  + (if $dropped > 0 then "- Plus \($dropped) older change\(if $dropped == 1 then "" else "s" end) the queue no longer holds.\n" else "" end)
 		  # Everything left out on purpose is counted, so nothing is invisible.
 		  + "\nSkipped since the last update, not listed: "
-		  + (($q.skipped // {}) | to_entries | map(select(.value > 0)) | sort_by(-.value)
+		  + (($q.skipped // {}) | (if ($own | length) > 0 then .["own posts"] -= ($own | length) else . end) | to_entries | map(select(.value > 0)) | sort_by(-.value)
 		     | if length == 0 then "nothing" else map("\(.value) \(if .value == 1 then (.key | sub("s$"; "")) else .key end)") | join(", ") end) + "."
 		| sub("\\s+$"; "")'
 }
@@ -1173,7 +1178,7 @@ desk_follow_session_cold() {
 # its last; <extra> is merged into the record.
 _desk_follow_mark_sent() {
 	jq -c --arg s "$2" --arg name "$3" --argjson now "$4" --argjson n "$5" --argjson extra "$6" '
-		.queues[$s].changes = [] | .queues[$s].dropped = 0 | .queues[$s].skipped = {}
+		.queues[$s].changes = [] | .queues[$s].dropped = 0 | .queues[$s].skipped = {} | .queues[$s].own_slack = []
 		| .queues[$s] |= del(.queued_since, .unconfirmed_sends, .failed_sends, .retry_at)
 		| .last_sent[$s] = {at: $now, name: $name, changes: $n} + $extra' <<< "$1"
 }
