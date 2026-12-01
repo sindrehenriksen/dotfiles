@@ -40,7 +40,7 @@ Review the pulled diff and apply what's needed:
 
 ## Run unattended
 
-From a scheduled or briefed pass, with nobody at the keyboard, the sync does three things and nothing else: the upstream check, the pull of a checkout that is clean and fast-forwards (case 1), and the read-only half of Apply, which looks and changes nothing (a dangling-link `find`, whether a changed file needs a reload or an install). Every other case of Pull, and everything in Apply that changes something (sourcing the installer, replacing or removing a file or link, running `setup.sh`, an install), is left as it is and reported for the user to decide, with what it would take: no stash, no reset, no rebase, no fix.
+From a scheduled or briefed pass, with nobody at the keyboard, the sync does four things and nothing else: the upstream check, the pull of a checkout that is clean and fast-forwards (case 1), the local rebase onto its upstream of this repo's own checkout when it is clean and its only local difference is its own unpushed commits (a rebase that conflicts is aborted and reported), and the read-only half of Apply, which looks and changes nothing (a dangling-link `find`, whether a changed file needs a reload or an install). Pushing waits for the user. Every other case of Pull, and everything in Apply that changes something (sourcing the installer, replacing or removing a file or link, running `setup.sh`, an install), is left as it is and reported for the user to decide, with what it would take: no stash, no reset, no other rebase, no fix.
 
 ## Finish
 
