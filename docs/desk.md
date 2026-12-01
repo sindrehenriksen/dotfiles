@@ -120,7 +120,7 @@ A pass with a `brief` hands its run to the **central session**, the long-lived s
 
 | Key (under `brief`) | Meaning |
 |---|---|
-| `input_files` | Seeded into `inputs/`: each of `files` (committed, each line you took from a suggestion marked `  <<agent-suggested>>`), `sources.json`, `tickets.json` (status changes since the last check), `sessions.json`, `open-items.json`, `session-queue.json` (`desk-queue list --json`: what waits in each session's queue, by headline), `usage.json` (per Claude Code seat: each rate-limit window's used and elapsed percent and reset time, the strong tier's share, `stale` when old); or `{name, path, sections?}`, an instance file, only the named Markdown sections when given. |
+| `input_files` | Seeded into `inputs/`: each of `files` (committed, each line you took from a suggestion marked `  <<agent-suggested>>`), `sources.json`, `tickets.json` (status changes since the last check), `sessions.json`, `open-items.json`, `session-queue.json` (`desk-queue list --json`: what waits in each session's queue, by headline), `usage.json` (per Claude Code seat: each rate-limit window's used and elapsed percent and reset time, the strong tier's share and remaining weekly allowance, `stale` when old); or `{name, path, sections?}`, an instance file, only the named Markdown sections when given. |
 | `instructions` | The instruction files, in reading order. With none found, no brief is prepared. |
 | `send` | `prompt`, `model`, `timeout` of the send call. |
 | `notes_diff_since` | `last_wednesday` or `{"weekday", "time"}`: your own notes changes since then, taken suggestions left out, as `notes-diff.md`. |

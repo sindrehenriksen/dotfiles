@@ -153,7 +153,11 @@ desk_write_session_queue() {
 # `usage.json`: one entry per Claude Code seat (config dir name) from the status
 # line's state files in $XDG_STATE_HOME/claude: usage-<seat>.json (each rate-limit
 # window's used percent and reset time as last seen) and strong-share-<seat> (the
-# strong tier's share of the seat's tokens). Per window, `elapsed_percent` is how
+# strong tier's share of the seat's usage since the week began, and the week's start).
+# `strong_remaining` is what is left of the strong tier's weekly allowance, 0 to 100,
+# worked out as the status line does (claude/statusline.sh, STRONG_ALLOWANCE: the strong
+# tier may use half of the weekly limit); absent when the share was made for another
+# week than the seat's saved reset time says. Per window, `elapsed_percent` is how
 # much of it has passed now (five_hour and seven_day only, whose lengths are known).
 # `stale` is true when no usage was ever seen, a window's reset has passed since
 # it was seen, or a window without a known reset was seen over a day ago.
@@ -171,11 +175,12 @@ desk_write_usage() {
 	done
 	for seat in "${seats[@]:-}"; do
 		[ -n "$seat" ] || continue
-		local usage='{}' share=''
+		local usage='{}' share='' since=''
 		[ -r "$dir/usage-$seat.json" ] && usage="$(jq -c 'if type == "object" then . else {} end' "$dir/usage-$seat.json" 2> /dev/null || echo '{}')"
-		[ -r "$dir/strong-share-$seat" ] && read -r _ share < "$dir/strong-share-$seat"
+		[ -r "$dir/strong-share-$seat" ] && read -r _ share since < "$dir/strong-share-$seat"
 		case "$share" in '' | *[!0-9]*) share='' ;; esac
-		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" '
+		case "$since" in '' | *[!0-9]*) since=0 ;; esac
+		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" --argjson since "$since" '
 			def len: {five_hour: 18000, seven_day: 604800}[.] // null;
 			def pct: . * 10 | round / 10;
 			($usage.seen_at // null) as $seen
@@ -190,6 +195,11 @@ desk_write_usage() {
 			)) as $windows
 			| {seat: $seat, seen_at: $seen, windows: $windows}
 				+ (if $share == "" then {} else {strong_share: ($share | tonumber)} end)
+				+ (($w.seven_day // {}) as $wk
+					| (if ($wk.resets_at | type) == "number" then ($wk.resets_at - 604800 | floor) else 0 end) as $start
+					| if $share != "" and ($wk.used_percentage | type) == "number" and $start == $since
+						then {strong_remaining: ((100 - ($wk.used_percentage * ($share | tonumber) / 100) / 50 * 100) | if . < 0 then 0 elif . > 100 then 100 else . end | round)}
+						else {} end)
 				+ {stale: (
 					$seen == null
 					or ($w | to_entries | any(

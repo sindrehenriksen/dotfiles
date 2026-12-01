@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises claude/statusline.sh's strong-tier share segment against a fake
+# Exercises claude/statusline.sh's strong-tier allowance segment against a fake
 # claude-usage-tally and a throwaway state directory.
 set -u
 
@@ -30,7 +30,7 @@ CACHE="$STATE/strong-share"
 # fast its renders are), and prints $FAKE_SHARE.
 cat >"$TMP/tally" <<EOF
 #!/usr/bin/env bash
-echo run >>"$TMP/runs"
+echo "run \$*" >>"$TMP/runs"
 for _ in \$(seq 1 200); do [ -e "$TMP/hold" ] || break; sleep 0.05; done
 [ "\${1:-}" = --strong-share ] && printf '%s\n' "\${FAKE_SHARE:-}"
 EOF
@@ -48,20 +48,40 @@ reset
 out=$(render)
 check "no cache: the line has no share segment" '[[ $out == "t:2 | 5h:1% w:82% | fable 5.2 | /" ]]'
 settle
-check "no cache: one refresh was started, and filled the cache" '[ "$(runs)" = 1 ] && [[ $(cat "$CACHE") == *" 42" ]]'
+check "no cache: one refresh was started, and filled the cache" '[ "$(runs)" = 1 ] && [[ $(cat "$CACHE") == *" 42 0" ]]'
 out=$(render)
-check "after the refresh: the segment shows after the weekly figure" '[[ $out == "t:2 | 5h:1% w:82% f:42% | fable 5.2 | /" ]]'
+check "after the refresh: the remaining allowance shows after the weekly figure" '[[ $out == "t:2 | 5h:1% w:82% f:85% | fable 5.2 | /" ]]'
 settle
 check "a fresh cache starts no refresh" '[ "$(runs)" = 1 ]'
 
+# Remaining = 100 - (weekly used x share) / 50 x 100, clamped; marked when below 90% of the weekly remaining.
+weekly() { bash "$LINE" <<<"${INPUT/\"used_percentage\":18/\"used_percentage\":$1}"; }
 reset
 mkdir -p "$STATE"
-echo "$(date +%s) 60" >"$CACHE"
-out=$(render)
-check "share above 50% is marked" '[[ $out == *" !f:60% | "* ]]'
-echo "$(date +%s) 50" >"$CACHE"
-out=$(render)
-check "exactly 50% is not marked" '[[ $out == *" f:50% | "* ]]'
+echo "$(date +%s) 95 0" >"$CACHE"
+out=$(weekly 52)
+check "weekly 52% at a 95% share: about nothing left, marked" '[[ $out == *" w:48% !f:1% | "* ]]'
+echo "$(date +%s) 64 0" >"$CACHE"
+out=$(weekly 44)
+check "weekly 44% at a 64% share: 44% left against 56% weekly, marked" '[[ $out == *" w:56% !f:44% | "* ]]'
+echo "$(date +%s) 100 0" >"$CACHE"
+out=$(weekly 80)
+check "more than the allowance used: clamped to 0" '[[ $out == *" !f:0% | "* ]]'
+out=$(weekly 0)
+check "nothing used: 100" '[[ $out == *" f:100% | "* ]]'
+echo "$(date +%s) 50 0" >"$CACHE"
+out=$(weekly 80)
+check "equal to the weekly remaining, not marked" '[[ $out == *" w:20% f:20% | "* ]]'
+out=$(weekly 78)
+check "a bit under the weekly remaining, not marked" '[[ $out == *" w:22% f:22% | "* ]]'
+echo "$(date +%s) 55 0" >"$CACHE"
+out=$(weekly 50)
+check "exactly 90% of the weekly remaining is not marked" '[[ $out == *" w:50% f:45% | "* ]]'
+echo "$(date +%s) 56 0" >"$CACHE"
+out=$(weekly 50)
+check "below 90% of the weekly remaining is marked" '[[ $out == *" w:50% !f:44% | "* ]]'
+out=$(bash "$LINE" <<<'{"cwd":"/"}')
+check "no weekly figure: no segment" '[[ $out != *"f:"* ]]'
 
 reset
 mkdir -p "$STATE"
@@ -69,10 +89,10 @@ echo "1000 33" >"$CACHE"
 out=$(render)
 out2=$(render)
 out3=$(render)
-check "stale cache: the old value is still shown" '[[ $out == *" f:33% | "* && $out3 == *" f:33% | "* ]]'
+check "stale cache: the old value is still shown" '[[ $out == *" f:88% | "* && $out3 == *" f:88% | "* ]]'
 settle
 check "stale cache: renders in a row start one refresh" '[ "$(runs)" = 1 ]'
-check "stale cache: the refresh replaced the value" '[[ $(cat "$CACHE") == *" 42" ]]'
+check "stale cache: the refresh replaced the value" '[[ $(cat "$CACHE") == *" 42 0" ]]'
 
 reset
 mkdir -p "$STATE"
@@ -80,6 +100,48 @@ echo "1000 33" >"$CACHE"
 FAKE_SHARE= render >/dev/null
 settle
 check "failed refresh: keeps the old value with a new time, so it retries hourly" '[ "$(cut -d" " -f2 "$CACHE")" = 33 ] && [ "$(cut -d" " -f1 "$CACHE")" -gt 1000 ]'
+
+# The weekly window began at its reset time minus seven days.
+RESET=1900000000
+START=$((RESET - 604800))
+withreset() { bash "$LINE" <<<"${INPUT/\"used_percentage\":18/\"used_percentage\":${1:-18},\"resets_at\":$RESET}"; }
+reset
+out=$(withreset)
+settle
+check "a known reset: the tally counts from the window start, and the cache says so" \
+    '[ "$(runs)" = 1 ] && [[ $(cat "$TMP/runs") == "run --strong-share --since $START" ]] && [[ $(cat "$CACHE") == *" 42 $START" ]]'
+out=$(withreset 52)
+check "that share is used for the weekly figure of the same window" '[[ $out == *" f:56% | "* ]]'
+settle
+check "same window, fresh cache: no refresh" '[ "$(runs)" = 1 ]'
+
+reset
+mkdir -p "$STATE"
+echo "$(date +%s) 95 $((START - 604800))" >"$CACHE"
+out=$(withreset 52)
+check "a share from last week's window is not shown" '[[ $out != *"f:"* ]]'
+settle
+check "the reset starts a refresh at once, though the cache is fresh" '[ "$(runs)" = 1 ] && [[ $(cat "$CACHE") == *" 42 $START" ]]'
+
+reset
+mkdir -p "$STATE"
+echo "$(date +%s) 95 $((START - 604800))" >"$CACHE"
+FAKE_SHARE= withreset >/dev/null
+settle
+check "a failed refresh after a reset holds no share, and is not retried every render" \
+    '[[ $(cut -d" " -f2- "$CACHE") == "- $START" ]] && out=$(withreset 52) && [[ $out != *"f:"* ]] && settle && [ "$(runs)" = 1 ]'
+
+reset
+mkdir -p "$STATE"
+echo "$(date +%s) 64 0" >"$CACHE"
+out=$(withreset 44)
+check "reset time unknown before, known now: the trailing-week share is not reused" '[[ $out != *"f:"* ]]'
+settle
+
+reset
+out=$(render)
+settle
+check "no reset time: the trailing seven days, no --since" '[[ $(cat "$TMP/runs") == "run --strong-share" ]]'
 
 reset
 mkdir -p "$STATE/strong-share.lock"
