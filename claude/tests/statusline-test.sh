@@ -110,5 +110,18 @@ rm -f "$TMP/hold"
 for _ in $(seq 1 50); do [ -d "$STATE/strong-share-.claude-work-2.lock" ] || break; sleep 0.1; done
 check "a seat has its own cache, not the shared one" '[[ $out != *" f:33%"* && $(cat "$CACHE") == "1000 33" && -f "$STATE/strong-share-.claude-work-2" ]]'
 
+reset
+rm -f "$TMP/hold"
+USAGE="$STATE/usage-.claude-work-2.json"
+WINDOWS='{"cwd":"/","rate_limits":{"five_hour":{"used_percentage":12.5,"resets_at":1900000000},"seven_day":{"used_percentage":40},"other_weekly":{"used_percentage":7,"resets_at":1900500000}}}'
+CLAUDE_CONFIG_DIR="$HOME/.claude-work-2" bash "$LINE" <<<"$WINDOWS" >/dev/null
+check "every window is saved per seat, its reset time only when sent" \
+    '[[ $(jq -c ".windows" "$USAGE") == "{\"five_hour\":{\"used_percentage\":12.5,\"resets_at\":1900000000},\"seven_day\":{\"used_percentage\":40},\"other_weekly\":{\"used_percentage\":7,\"resets_at\":1900500000}}" ]] && jq -e ".seen_at > 0" "$USAGE" >/dev/null'
+CLAUDE_CONFIG_DIR="$HOME/.claude-work-2" bash "$LINE" <<<'{"cwd":"/"}' >/dev/null
+check "a payload without limits leaves the saved windows alone" 'jq -e ".windows.five_hour" "$USAGE" >/dev/null'
+reset
+render >/dev/null
+check "no config dir: nothing is saved" '[ -z "$(ls "$STATE" | grep "^usage")" ]'
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

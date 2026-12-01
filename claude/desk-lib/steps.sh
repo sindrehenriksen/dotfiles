@@ -150,6 +150,60 @@ desk_write_session_queue() {
 	jq -e 'type == "array"' "$out" > /dev/null 2>&1 || echo '[]' > "$out"
 }
 
+# `usage.json`: one entry per Claude Code seat (config dir name) from the status
+# line's state files in $XDG_STATE_HOME/claude: usage-<seat>.json (each rate-limit
+# window's used percent and reset time as last seen) and strong-share-<seat> (the
+# strong tier's share of the seat's tokens). Per window, `elapsed_percent` is how
+# much of it has passed now (five_hour and seven_day only, whose lengths are known).
+# `stale` is true when no usage was ever seen, a window's reset has passed since
+# it was seen, or a window without a known reset was seen over a day ago.
+desk_write_usage() {
+	local out="$1" dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude" f seat now seats=() entries=()
+	now="$(desk_now)"
+	for f in "$dir"/usage-*.json "$dir"/strong-share-*; do
+		[ -f "$f" ] || continue
+		seat="${f##*/}"
+		seat="${seat#usage-}"
+		seat="${seat%.json}"
+		seat="${seat#strong-share-}"
+		case "${seat#.}" in *.*) continue ;; esac # a half-written temp file
+		case " ${seats[*]:-} " in *" $seat "*) ;; *) seats+=("$seat") ;; esac
+	done
+	for seat in "${seats[@]:-}"; do
+		[ -n "$seat" ] || continue
+		local usage='{}' share=''
+		[ -r "$dir/usage-$seat.json" ] && usage="$(jq -c 'if type == "object" then . else {} end' "$dir/usage-$seat.json" 2> /dev/null || echo '{}')"
+		[ -r "$dir/strong-share-$seat" ] && read -r _ share < "$dir/strong-share-$seat"
+		case "$share" in '' | *[!0-9]*) share='' ;; esac
+		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" '
+			def len: {five_hour: 18000, seven_day: 604800}[.] // null;
+			def pct: . * 10 | round / 10;
+			($usage.seen_at // null) as $seen
+			| ($usage.windows // {}) as $w
+			| ($w | with_entries(
+				.key as $k | .value as $v
+				| .value = ({used_percent: ($v.used_percentage | pct)}
+					+ (if ($v.resets_at | type) == "number" then {resets_at: $v.resets_at} else {} end)
+					+ (if ($v.resets_at | type) == "number" and ($k | len) != null
+						then {elapsed_percent: ((1 - ($v.resets_at - $now) / ($k | len)) * 100 | if . < 0 then 0 elif . > 100 then 100 else . end | pct)}
+						else {} end))
+			)) as $windows
+			| {seat: $seat, seen_at: $seen, windows: $windows}
+				+ (if $share == "" then {} else {strong_share: ($share | tonumber)} end)
+				+ {stale: (
+					$seen == null
+					or ($w | to_entries | any(
+						if (.value.resets_at | type) == "number" then .value.resets_at < $now else $now - $seen > 86400 end))
+				  )}
+				+ (if $seen == null then {} else {age_hours: (($now - $seen) / 3600 | pct)} end)
+		')")
+	done
+	if [ "${#entries[@]}" -gt 0 ]; then
+		printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.seat)' > "$out" 2> /dev/null
+	fi
+	[ -s "$out" ] || echo '[]' > "$out"
+}
+
 # desk_write_open_items <repo> <files-json-array> <out>: `open-items.json`,
 # every suggestion still waiting on the user, in the item shape.
 desk_write_open_items() {
@@ -243,6 +297,9 @@ desk_seed_named_file() {
 			;;
 		session-queue.json)
 			desk_write_session_queue "$dest_dir/session-queue.json"
+			;;
+		usage.json)
+			desk_write_usage "$dest_dir/usage.json"
 			;;
 		*)
 			desk_log - "desk_seed_named_file: unknown file kind: $name (skipped)"

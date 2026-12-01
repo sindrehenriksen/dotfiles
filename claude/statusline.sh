@@ -174,6 +174,28 @@ if [ $((now - strong_at)) -ge "$STRONG_TTL" ]; then
     fi
 fi
 
+# Rate-limit windows as last seen, for readers outside the status line (the desk's
+# usage input): every window Claude Code sends, with its used percentage and
+# reset time (epoch seconds) when present. Same per-config-dir naming as the share
+# cache; nothing for the shared default. Written atomically, and never allowed to
+# break or slow the line: any failure is silent.
+if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+    usage_file="$strong_dir/usage-$(basename "${CLAUDE_CONFIG_DIR%/}").json"
+    {
+        usage_json=$(jq -c --argjson now "$now" '
+            [(.rate_limits // {}) | to_entries[]
+             | select((.value | type) == "object" and (.value.used_percentage | type) == "number")
+             | {key, value: ({used_percentage: .value.used_percentage}
+                 + (if (.value.resets_at | type) == "number" then {resets_at: .value.resets_at} else {} end))}
+            ] | if length == 0 then empty else {seen_at: $now, windows: from_entries} end' <<<"$input")
+        if [ -n "$usage_json" ]; then
+            mkdir -p "$strong_dir" &&
+                printf '%s\n' "$usage_json" >"$usage_file.$$" &&
+                mv -f "$usage_file.$$" "$usage_file"
+        fi
+    } 2>/dev/null || rm -f "$usage_file.$$" 2>/dev/null
+fi
+
 middle=""
 [ -n "$mem" ] && middle="$mem"
 [ -n "$five_rem" ] && middle="${middle:+$middle }5h:${five_rem}%"
