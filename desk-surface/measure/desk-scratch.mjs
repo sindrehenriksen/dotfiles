@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Scratch sessions for the window: starts the server on a state dir and hosts
+// scratch Claude Code sessions in it, put into the states a card shows. The
+// window then runs over the same state dir.
+//
+//   node measure/desk-scratch.mjs start --dir D [--n 6]
+//   node measure/desk-scratch.mjs stop  --dir D
+//
+// s1 idle after a short answer; s2 mid-turn on a long story; s3 at a
+// permission prompt; s4 at a choice dialog; s5 idle with unsent text; s6 and
+// up idle. `stop` ends every session and the holder, and removes the scratch
+// directories, the state dir and the transcripts the sessions left.
+import fs from 'node:fs';
+import path from 'node:path';
+import { client } from '../lib/client.mjs';
+import { parseArgs, connectServer, harness, scratchSession, scratchRoot, finish, sleep } from './rig.mjs';
+
+const [cmd, ...rest] = process.argv.slice(2);
+const opt = parseArgs(rest, { n: '6' });
+if (!opt.dir) {
+  console.error('--dir is required');
+  process.exit(2);
+}
+const dir = path.resolve(opt.dir);
+const record = path.join(dir, 'scratch.json');
+
+if (cmd === 'start') {
+  const root = scratchRoot('desk');
+  const c = await connectServer(dir);
+  const h = harness(c);
+  const n = Number(opt.n);
+  const cwds = [];
+  for (let i = 1; i <= n; i++) {
+    const s = await scratchSession(h, root, `s${i}`);
+    cwds.push(s.cwd);
+    fs.writeFileSync(record, JSON.stringify({ root, cwds }), { mode: 0o600 });
+  }
+  const say = (id, text) => h.act(id, 'reply', { text });
+  const idle = (id) => h.until(id, (s) => s.state === 'idle', 60000);
+  await say('s1', 'In one sentence, say what a ferry timetable is for. No tools.');
+  if (n >= 3) await say('s3', 'Use the Bash tool to run exactly: touch desk-probe.txt');
+  if (n >= 4) await say('s4', 'Use the AskUserQuestion tool once to ask me which colour I prefer, with exactly three options: Red, Green, Blue.');
+  if (n >= 6) await say('s6', 'In two short sentences, say why lighthouses are painted in stripes. No tools.');
+  if (n >= 5) await h.keys('s5', 'half typed for the card');
+  await idle('s1');
+  if (n >= 2) await say('s2', 'Write a 1500-word story about a night ferry. No tools.');
+  const states = {};
+  await sleep(4000);
+  for (let i = 1; i <= n; i++) states[`s${i}`] = (await h.read(`s${i}`, false)).state.state;
+  console.log(JSON.stringify({ dir, root, states }));
+  c.close();
+} else if (cmd === 'stop') {
+  const { root, cwds } = JSON.parse(fs.readFileSync(record, 'utf8'));
+  const c = await client(dir);
+  console.log(JSON.stringify(await finish(c, root, cwds)));
+  c.close();
+  // Only the files the server, the window and this script write; the dir is
+  // removed only if that leaves it empty.
+  for (const f of ['holder.sock', 'server.sock', 'events.log', 'server.out', 'desk.json', 'scratch.json']) fs.rmSync(path.join(dir, f), { force: true });
+  try {
+    fs.rmdirSync(dir);
+  } catch {}
+} else {
+  console.error('usage: desk-scratch.mjs start|stop --dir D [--n 6]');
+  process.exit(2);
+}
