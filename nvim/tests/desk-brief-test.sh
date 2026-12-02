@@ -78,6 +78,10 @@ sessions() { # lines of: id name live
 
 cat > "$FAKEBIN/claude" << 'FAKE'
 #!/usr/bin/env bash
+if [ "${1:-} ${2:-}" = "auth status" ]; then
+	if [ -n "${FAKE_AUTH:-}" ]; then printf '%s\n' "$FAKE_AUTH"; else echo '{"loggedIn":true,"authMethod":"api_key"}'; fi
+	exit 0
+fi
 settings="" tools=""
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
@@ -119,6 +123,16 @@ FAKE
 chmod +x "$FAKEBIN/claude"
 export BRIEF_TEST_SENT="$ROOT/sent.jsonl"
 : > "$BRIEF_TEST_SENT"
+# The desktop notification of a brief that could not be delivered.
+cat > "$FAKEBIN/notify" << FAKE
+#!/usr/bin/env bash
+jq -cn --arg t "\$1" --arg b "\$2" '{title:\$t, body:\$b}' >> "$ROOT/notified.jsonl"
+FAKE
+chmod +x "$FAKEBIN/notify"
+export DESK_NOTIFY_BIN="$FAKEBIN/notify"
+export XDG_STATE_HOME="$ROOT/xdg-state"
+notified_n() { [ -f "$ROOT/notified.jsonl" ] && wc -l < "$ROOT/notified.jsonl" | tr -d ' ' || echo 0; }
+last_notified() { jq -rs '.[-1] | .title + "\n" + .body' "$ROOT/notified.jsonl"; }
 export PATH="$FAKEBIN:$PATH"
 export DESK_CLAUDE_BIN=claude
 
@@ -216,6 +230,16 @@ assert_eq "the sessions' waiting messages are seeded by headline, without their 
 	'[["another session","The release moved."]]' "$(jq -c '[.[].messages[] | [.from, .headline]]' "$R1/inputs/session-queue.json" 2> /dev/null)"
 assert_contains "and how it went" "- How it went: finished ok." "$msg"
 assert_eq "the first brief has no run to compare the notes against" "No earlier brief run is kept, so there is nothing to compare the notes against." "$(cat "$R1/notes-changes.txt")"
+assert_eq "the user is told at once, in one notification" "1" "$(notified_n)"
+n="$(last_notified)"
+assert_contains "saying which brief waits and why" "testpass-2026-10-05: the central session is not running." "$n"
+assert_contains "and, the login being fine, that the cause is unknown" "Cause unknown." "$n"
+
+echo
+echo "=== a later run the same day still finding it not running: told once more, with the ended login as the cause ==="
+FAKE_AUTH='{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2026-10-04T08:00:00.000Z"}' run 2026-10-05
+assert_eq "one more notification, for this run" "2" "$(notified_n)"
+assert_contains "naming the login that ended" "Likely cause: the login of $ROOT/claude-config ended Sun 4 Oct 08:00 UTC." "$(last_notified)"
 
 echo
 echo "=== a later run the same day, the central session live: it is sent ==="
@@ -229,6 +253,7 @@ assert_eq "it is marked sent, confirmed" "true" "$(jq -r '.confirmed' "$R1/brief
 assert_true "and no longer pending" "$([ ! -e "$R1/brief.pending" ] && echo true || echo false)"
 run 2026-10-05
 assert_eq "another run that day sends nothing more" "1" "$(sent_n)"
+assert_eq "and a brief that went tells the user nothing" "2" "$(notified_n)"
 
 echo
 echo "=== the notes' own commits since the last judged brief ==="
@@ -265,11 +290,14 @@ echo "=== a failed send waits; an unconfirmed one is tried once more, then count
 FAKE_SEND_RESULT='{"success":false,"message":"No agent named central-x is reachable."}' run 2026-10-09
 R4="$DESK_RUNS_ROOT/testpass-2026-10-09"
 assert_true "a failed send leaves it pending" "$([ -f "$R4/brief.pending" ] && echo true || echo false)"
+assert_contains "and tells the user" "testpass-2026-10-09: the send to central-x failed." "$(last_notified)"
+before_notified="$(notified_n)"
 held='{"success":true,"message":"“x” → central-x (another Claude session on this machine; the message was held for that session'"'"'s approval)","msg_id":"m2"}'
 FAKE_SEND_RESULT="$held" run 2026-10-09
 assert_eq "an unconfirmed send keeps it pending, counted" "1" "$(jq -r '.unconfirmed_sends' "$R4/brief.pending" 2> /dev/null)"
 FAKE_SEND_RESULT="$held" run 2026-10-09
 assert_eq "the second unconfirmed send counts it as sent, unconfirmed" "false" "$(jq -r '.confirmed' "$R4/brief.sent" 2> /dev/null)"
+assert_eq "an unconfirmed send, which may have landed, tells the user nothing" "$before_notified" "$(notified_n)"
 
 echo
 echo "=== idle sessions reach the message through the close step's list ==="
@@ -293,10 +321,17 @@ EOF
 run 2026-10-13
 assert_true "a shared name holds it, saying why" \
 	"$(grep -q "brief: the name 'central-x' does not address the central session alone" "$ROOT/run.out" && [ -f "$DESK_RUNS_ROOT/testpass-2026-10-13/brief.pending" ] && echo true || echo false)"
+assert_contains "and tells the user" "testpass-2026-10-13: the name 'central-x' does not address the central session alone." "$(last_notified)"
 jq -cn --arg id "$CENTRAL" '{id:$id, name:"", live:true, has_start_event:true, last_activity:0, duplicate_pids:false}' > "$FIX/sessions.jsonl"
 run 2026-10-14
 assert_true "a live session with no name is logged as that, not as not running" \
 	"$(grep -q 'brief: the central session is running but has no name to send to' "$ROOT/run.out" && echo true || echo false)"
+assert_contains "and the user is told every brief waiting, in one notification" \
+	"testpass-2026-10-13, testpass-2026-10-14: the central session has no name to send to." "$(last_notified)"
+before_notified="$(notified_n)"
+jq 'del(.central_session)' "$cfg" > "$ROOT/cfg-nocentral.json"
+DESK_RUNS_ROOT="$ROOT/runs-nocentral" DESK_CONFIG="$ROOT/cfg-nocentral.json" DESK_NOW="$(day 2026-10-26)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+assert_eq "a config with no central_session keeps its brief back on purpose, telling no one" "$before_notified" "$(notified_n)"
 
 echo
 echo "=== a failed pass still briefs, saying where it stopped ==="

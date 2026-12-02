@@ -296,10 +296,13 @@ desk_brief_deliver() {
 	if ! name="$(desk_follow_address "$central")"; then
 		if [ "$name" = "not running" ]; then
 			desk_log "$pass" "brief: the central session is not running — $dates waits for the next run of a pass with a brief"
+			DESK_BRIEF_UNDELIVERED+=("$dates: the central session is not running.")
 		elif [ "$name" = "unnamed" ]; then
 			desk_log "$pass" "brief: the central session is running but has no name to send to — $dates waits for the first run of a pass with a brief after it is named, a later slot or a run by hand"
+			DESK_BRIEF_UNDELIVERED+=("$dates: the central session has no name to send to.")
 		else
 			desk_log "$pass" "brief: the name '${name#ambiguous }' does not address the central session alone — $dates waits for the next run of a pass with a brief"
+			DESK_BRIEF_UNDELIVERED+=("$dates: the name '${name#ambiguous }' does not address the central session alone.")
 		fi
 		return 0
 	fi
@@ -334,20 +337,44 @@ desk_brief_deliver() {
 		desk_log "$pass" "brief: the send of $dates to $name ran but was not confirmed — the next run of a pass with a brief tries once more (result: $detail)"
 	else
 		desk_log "$pass" "brief: the send of $dates to $name failed — it waits for the next run of a pass with a brief (result: $detail)"
+		DESK_BRIEF_UNDELIVERED+=("$dates: the send to $name failed.")
 	fi
 	return 0
 }
 
 # desk_brief_deliver_all <pass> <brief json> <config>: the pass's own
 # pending runs, then every other pass's with a brief, each its own message.
+# What could not go is then told to the user at once (desk_brief_alarm).
 desk_brief_deliver_all() {
 	local pass="$1" brief="$2" config="$3" p
+	DESK_BRIEF_UNDELIVERED=()
 	desk_brief_deliver "$pass" "$brief" "$config"
 	local -a others=()
 	mapfile -t others < <(desk_brief_passes "$config" | grep -vxF -- "$pass")
 	for p in "${others[@]}"; do
 		desk_brief_deliver "$p" "$(jq -c --arg p "$p" '.passes[$p].brief' <<< "$config")" "$config"
 	done
+	[ "${#DESK_BRIEF_UNDELIVERED[@]}" -eq 0 ] || desk_brief_alarm "$pass"
+}
+
+# desk_brief_alarm <pass>: one desktop notification, from this run, for
+# every brief in DESK_BRIEF_UNDELIVERED, with the likely cause when the
+# login desk sends under tells it. It does not go to the central session,
+# which is what could not be reached. A brief that waits through several
+# runs is told once per run, never more. Not for a config without
+# `central_session` (a brief kept back on purpose) or a send that ran
+# unconfirmed (it may have landed).
+desk_brief_alarm() {
+	local pass="$1" cause
+	cause="$(desk_login_cause "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")"
+	if desk_notify "Desk could not deliver a brief" \
+		"$(printf '%s\n' "${DESK_BRIEF_UNDELIVERED[@]}")
+$cause
+From desk's $pass pass. The next pass with a brief tries again." urgent; then
+		desk_log "$pass" "brief: told the user what could not be delivered. $cause"
+	else
+		desk_log "$pass" "brief: the desktop notification of what could not be delivered could not be shown. $cause"
+	fi
 }
 
 # desk_brief_passes <config>: the name of every pass with a brief.
