@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, swap, toggleOpen, slotOfId, apply } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, swap, toggleOpen, slotOfId, apply, notesExited } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -138,4 +138,18 @@ test('the key strip starts shown and one action flips it', () => {
   assert.equal(d.strip, true);
   assert.equal(apply(d, { type: 'strip' }).strip, false);
   assert.equal(apply(apply(d, { type: 'strip' }), { type: 'strip' }).strip, true);
+});
+
+test('when the notes editor exits, the stage goes back to the session staged before the notes', () => {
+  let d = focus(place(empty(), ['a', 'b', 'c', 'notes'], 'notes'), 2);
+  d = apply(d, { type: 'notes' });
+  assert.equal(d.stage, 'notes');
+  assert.equal(notesExited(d).stage, 'b');
+  // Notes staged twice in a row still go back to the session before them.
+  assert.equal(notesExited(apply(d, { type: 'notes' })).stage, 'b');
+  // That session gone meanwhile: the first place held.
+  assert.equal(notesExited(place(d, ['a', 'c'], 'notes')).stage, 'a');
+  // Notes not on the stage: nothing moves.
+  const other = focus(d, 3);
+  assert.equal(notesExited(other), other);
 });

@@ -22,7 +22,7 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`.
 
 ## Decisions
 
-- Notes are a session: the editor on a notes file, pinned at the bottom right, stageable.
+- Notes are a session: the editor on a notes file, pinned at the bottom right, stageable. When the editor quits, the stage goes back to what it held and the editor starts again.
 - After the first swap key the window says what to press next, and Esc cancels.
 - The key strip is shown until hidden, toggled by one key.
 - Restore saves enough state to bring sessions back by command or with Claude's help.

@@ -373,7 +373,7 @@ async function notesCard(s) {
     ...sessionInfo(s),
     kind: 'notes',
     name: path.basename(notesFile),
-    state: s.exited ? 'exited' : asks ? 'asking' : 'editing',
+    state: s.exited ? (s.respawning ? 'starting' : 'exited') : asks ? 'asking' : 'editing',
     needsYou: !!asks,
     now: asks,
     top: notes.top(notesFile) ?? ['(the notes file cannot be read)'],
@@ -523,6 +523,7 @@ async function startNotes() {
 
 function respawnNotes(s) {
   if (s.exited.at - s.meta.startedAt < 5000) return;
+  s.respawning = true;
   setTimeout(() => startNotes().catch((e) => log('notes-error', { error: e.message })), 500);
 }
 

@@ -11,6 +11,7 @@
 //     armed: slot | null        the first key of a swap
 //     open:  [id, ...]          cards showing their last lines
 //     notes: id | null          the notes, pinned below the places, no slot
+//     back:  id | null          what was staged before the notes
 //     strip: bool               the key strip shown
 //     said:  text | null }      what the last swap step did, for a moment
 //
@@ -18,7 +19,7 @@
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, armed: null, open: [], notes: null, strip: true, said: null };
+  return { slots: [], stage: null, armed: null, open: [], notes: null, back: null, strip: true, said: null };
 }
 
 function trim(slots) {
@@ -79,7 +80,15 @@ export function cancel(d) {
 }
 
 export function stageNotes(d) {
-  return d.notes == null ? d : { ...d, stage: d.notes, armed: null };
+  if (d.notes == null) return d;
+  return { ...d, stage: d.notes, back: d.stage === d.notes ? d.back : d.stage, armed: null };
+}
+
+// The editor quit (it is started again in the background): the stage goes
+// back to what it held before the notes.
+export function notesExited(d) {
+  if (d.stage == null || d.stage !== d.notes) return d;
+  return { ...d, stage: d.slots.includes(d.back) ? d.back : (held(d)[0] ?? null), back: null };
 }
 
 export function toggleOpen(d, slot) {

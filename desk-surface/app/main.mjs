@@ -44,7 +44,10 @@ try {
 let win = null;
 let server = null;
 let grid = null;
-const watched = new Set();
+// The pty watched for each session id, by pid: a session started again
+// under the same id (the notes after the editor quits, a restore) is a new
+// pty to watch.
+const watched = new Map();
 
 function save() {
   if (shot) return;
@@ -78,6 +81,7 @@ async function connectServer() {
 // Server events are the pty views asked for with `watch`: a ring, then data.
 function onServerEvent(m) {
   if (m.ev === 'ring' || m.ev === 'data' || m.ev === 'exit' || m.ev === 'gone') toPage('pty', m);
+  if (m.ev === 'exit' && m.id === d.notes) update(desk.notesExited(d));
 }
 
 async function attach() {
@@ -109,9 +113,9 @@ async function poll() {
   const ids = r.cards.filter((c) => c.kind !== 'notes').map((c) => c.id);
   const notesId = r.cards.find((c) => c.kind === 'notes')?.id ?? null;
   // A session gone with the holder has no pty to watch until it is restored.
-  for (const { id, state } of r.cards) {
-    if (watched.has(id) || state === 'gone') continue;
-    watched.add(id);
+  for (const { id, state, pid } of r.cards) {
+    if (watched.get(id) === pid || state === 'gone') continue;
+    watched.set(id, pid);
     await server.request({ op: 'watch', id });
     if (grid) await server.request({ op: 'resize', id, ...grid }).catch(() => {});
   }
@@ -156,7 +160,7 @@ ipcMain.on('size', async (_e, { box, cell }) => {
   toPage('grid', grid);
   // Every pty takes the stage's size, so a session comes on stage without
   // a redraw at a new width.
-  for (const id of watched) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
+  for (const id of watched.keys()) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
 });
 
 ipcMain.on('click', (_e, { slot, kind }) => {
