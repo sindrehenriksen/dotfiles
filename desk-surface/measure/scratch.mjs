@@ -26,7 +26,7 @@ export function claudeBinary() {
   return execFileSync('/bin/sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim() || 'claude';
 }
 
-export function launch({ root, id, configDir, extraSettings, model = 'haiku', permissionMode = 'default', args = [] }) {
+export function launch({ root, id, configDir = process.env.CLAUDE_CONFIG_DIR, extraSettings, model = 'haiku', permissionMode = 'default', args = [] }) {
   const cwd = path.join(root, id);
   fs.mkdirSync(cwd, { recursive: true });
   const state = path.join(root, '.state');
