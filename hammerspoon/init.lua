@@ -841,16 +841,14 @@ function DeskOpenTab(cmd, session_id, cwd, opts)
   -- so no window moves. Each window focused on the way is the open's own
   -- doing, so a focus watch hands it back like the new tab's.
   local candidates = {}
-  if plan.mode == "tab" then
-    local planned
-    for _, w in ipairs(windows) do
-      if w.id == plan.window_id then planned = w end
-    end
-    if planned then candidates[1] = planned end
-    for _, w in ipairs(windows) do
-      if w ~= planned and not (opts.background and user_in_ghostty and w.id == before.window_id) then
-        candidates[#candidates + 1] = w
-      end
+  local planned
+  for _, w in ipairs(windows) do
+    if plan.mode == "tab" and w.id == plan.window_id then planned = w end
+  end
+  if planned then candidates[1] = planned end
+  for _, w in ipairs(windows) do
+    if w ~= planned and not (opts.background and user_in_ghostty and w.id == before.window_id) then
+      candidates[#candidates + 1] = w
     end
   end
 
@@ -876,7 +874,7 @@ function DeskOpenTab(cmd, session_id, cwd, opts)
       console_print(string.format("DeskOpenTab: Ghostty's saved position did not become window %s's; trying another", tostring(target.id)))
     end
   end
-  if plan.mode == "tab" and not tab_in then
+  if not tab_in then
     console_print(string.format("DeskOpenTab: no Ghostty window can take a tab without moving (%d not identifiable to Ghostty); opening a new window", unidentified))
   end
 

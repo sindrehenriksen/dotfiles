@@ -582,7 +582,8 @@ for _, id in ipairs(w.raised) do if id == w.created_id then raised_new = true en
 assert_eq("...the new window was raised", true, raised_new)
 assert_eq("...focus is back on upper_C", 1138, w.focused)
 
--- Typing in upper_C with no lower_C window: a new window.
+-- Typing in upper_C with no lower_C window: the tab goes into another
+-- existing window rather than a new one.
 w = new_world({
   { id = 1138, script_id = "tab-group-a", title = "deploy", frame = UPPER_C, app = "Ghostty" },
   { id = 510, script_id = "tab-group-c", title = "notes", frame = UPPER_R, app = "Ghostty" },
@@ -590,11 +591,23 @@ w = new_world({
 frames0 = w.frames()
 silently(function() return DeskOpenTab("echo hi", nil, nil, { background = true }) end)
 w.run(6)
-assert_eq("typing in upper_C, no lower_C: a new window", true, w.opened_window and w.tab_target == nil)
+assert_eq("typing in upper_C, no lower_C: the tab went into the other window", "tab-group-c", w.tab_target)
+assert_eq("...no new window", nil, w.opened_window)
+assert_eq("...no window moved on screen", 0, #w.moved)
+assert_eq("...focus is back on upper_C", 1138, w.focused)
+frames_unchanged("...every window's frame is unchanged", frames0, w)
+
+-- Typing in the only Ghostty window: a new window.
+w = new_world({
+  { id = 1138, script_id = "tab-group-a", title = "deploy", frame = UPPER_C, app = "Ghostty" },
+}, 1138, "Ghostty")
+frames0 = w.frames()
+silently(function() return DeskOpenTab("echo hi", nil, nil, { background = true }) end)
+w.run(6)
+assert_eq("typing in the only window: a new window", true, w.opened_window and w.tab_target == nil)
 assert_eq("...focus is back on upper_C", 1138, w.focused)
 frames_unchanged("...every window's frame is unchanged", frames0, w, "tab-group-new")
 new_window_checks("...that new window", w, UPPER_C, UPPER_C)
--- The next open finds Ghostty's saved position where it belongs: a tab
 
 
 -- A locked screen: Ghostty has windows, Hammerspoon sees none. Nothing is
