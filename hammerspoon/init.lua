@@ -734,6 +734,7 @@ local function place_new_window(place, now)
   local win = hs.window.get(id)
   if frame and win then
     win:setFrame(frame)
+    place.raise = win
     console_print(string.format("DeskOpenTab: placed the new window %s at %d,%d away from the focused window",
       tostring(id), frame.x, frame.y))
   else
@@ -774,6 +775,9 @@ local function restore_focus_when_taken(before, known, own_id, place)
           tostring(now.window_id), tostring(before.app), tostring(before.window_id), tostring(before.script_id)))
       end
       hand_focus_back(before)
+      -- Raised after the hand-back, which puts the user's window on top; a
+      -- raise orders the window without making it key.
+      if place and place.raise then place.raise:raise() end
     end
     return false
   end)
@@ -831,29 +835,49 @@ function DeskOpenTab(cmd, session_id, cwd, opts)
   local upper, lower = DeskTab.slot_windows(screens, windows, slot_frame_of, front_plain)
   local plan = DeskTab.plan_open(upper, lower, user_in_ghostty and before.window_id or nil, opts.background)
 
-  local tab_in, own_id
+  -- The planned window first, then the other Ghostty windows on this Space,
+  -- front to back; the window being typed in only for a foreground open. A
+  -- candidate is used only once Ghostty's saved position is its own frame,
+  -- so no window moves. Each window focused on the way is the open's own
+  -- doing, so a focus watch hands it back like the new tab's.
+  local candidates = {}
   if plan.mode == "tab" then
-    local target
+    local planned
     for _, w in ipairs(windows) do
-      if w.id == plan.window_id then target = w end
+      if w.id == plan.window_id then planned = w end
     end
-    tab_in = target and script_windows and DeskTab.match_script_window(target.id, windows, script_windows)
-    if not tab_in then
+    if planned then candidates[1] = planned end
+    for _, w in ipairs(windows) do
+      if w ~= planned and not (opts.background and user_in_ghostty and w.id == before.window_id) then
+        candidates[#candidates + 1] = w
+      end
+    end
+  end
+
+  local tab_in, own_id
+  local unidentified = 0
+  for _, target in ipairs(candidates) do
+    local script_id = script_windows and DeskTab.match_script_window(target.id, windows, script_windows)
+    if not script_id then
       -- Without `in`, Ghostty adds the tab to its own last-focused window,
-      -- which may be the one being typed in: a new window is the safe fallback.
-      console_print("DeskOpenTab: could not identify the target window to Ghostty; opening a new window")
+      -- which may be the one being typed in, so a window Ghostty cannot be
+      -- told apart is never a target.
+      unidentified = unidentified + 1
     else
-      local safe, activated = make_saved_position(target.frame, tab_in)
+      local safe, activated = make_saved_position(target.frame, script_id)
       if activated then
-        -- Focus on the target is this open's own doing, to be handed back.
         known[target.id] = nil
         own_id = target.id
       end
-      if not safe then
-        console_print("DeskOpenTab: Ghostty's saved position did not become the target window's; opening a new window so nothing moves")
-        tab_in = nil
+      if safe then
+        tab_in = script_id
+        break
       end
+      console_print(string.format("DeskOpenTab: Ghostty's saved position did not become window %s's; trying another", tostring(target.id)))
     end
+  end
+  if plan.mode == "tab" and not tab_in then
+    console_print(string.format("DeskOpenTab: no Ghostty window can take a tab without moving (%d not identifiable to Ghostty); opening a new window", unidentified))
   end
 
   local config = tab_configuration(cmd, cwd, opts.close_on_exit)

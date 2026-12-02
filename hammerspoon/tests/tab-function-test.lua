@@ -293,7 +293,7 @@ local wide = { id = function() return "wide" end,
 local PRIMARY_H = 982
 local function new_world(recs, focused, front_app)
   local world = { recs = recs, focused = focused, front_app = front_app, clock = 0,
-    timers = {}, events = {}, set_frames = {}, next_id = 2001, moved = {} }
+    timers = {}, events = {}, set_frames = {}, next_id = 2001, moved = {}, raised = {} }
   -- Ghostty's saved last position: the frame of the Ghostty window it last
   -- focused. It starts as the frontmost Ghostty window's.
   for _, r in ipairs(recs) do
@@ -304,7 +304,7 @@ local function new_world(recs, focused, front_app)
   end
   local function focus_rec(r)
     world.focused, world.front_app = r.id, r.app
-    if r.app == "Ghostty" and not world.freeze_saved then world.saved = r.frame end
+    if r.app == "Ghostty" and not world.freeze_saved and not r.no_save then world.saved = r.frame end
     for i, x in ipairs(world.recs) do
       if x == r then table.remove(world.recs, i) break end
     end
@@ -325,6 +325,7 @@ local function new_world(recs, focused, front_app)
         if r.app == "Ghostty" and not world.freeze_saved then world.saved = f end
       end,
       focus = function() focus_rec(r) end,
+      raise = function() world.raised[#world.raised + 1] = r.id end,
     }
   end
   local function at(dt, fn) world.events[#world.events + 1] = { at = world.clock + dt, fn = fn } end
@@ -548,6 +549,38 @@ new_window_checks("...that new window", w, UPPER_C, nil)
 assert_eq("...no window moved on screen", 0, #w.moved)
 assert_eq("...focus is back on upper_C", 1138, w.focused)
 frames_unchanged("...every window's frame is unchanged", frames0, w, "tab-group-new")
+
+-- The first-choice target never takes Ghostty's saved position (its focus
+-- does not save its frame), but another window does: the tab goes into that
+-- one instead of a new window, nothing moves, focus comes back.
+w = new_world({
+  { id = 510, script_id = "tab-group-c", title = "notes", frame = UPPER_R, app = "Ghostty" },
+  { id = 1138, script_id = "tab-group-a", title = "deploy", frame = UPPER_C, app = "Ghostty", no_save = true },
+  { id = 175, script_id = "tab-group-b", title = "~/dev", frame = LOWER_C, app = "Ghostty" },
+}, 510, "Ghostty")
+frames0 = w.frames()
+silently(function() return DeskOpenTab("echo hi", nil, nil, { background = true }) end)
+w.run(6)
+assert_eq("target unusable: the tab went into another window", "tab-group-b", w.tab_target)
+assert_eq("...no new window", nil, w.opened_window)
+assert_eq("...no window moved on screen", 0, #w.moved)
+assert_eq("...focus is back on the window typed in", 510, w.focused)
+assert_eq("...no window was given a frame by the opener", 0, #w.set_frames)
+frames_unchanged("...every window's frame is unchanged", frames0, w)
+
+-- No window can take a tab: a new window, raised above the others.
+w = new_world({
+  { id = 1138, script_id = "tab-group-a", title = "deploy", frame = UPPER_C, app = "Ghostty" },
+  { id = 175, script_id = "tab-group-b", title = "~/dev", frame = LOWER_C, app = "Ghostty" },
+}, 1138, "Ghostty")
+w.freeze_saved = true
+silently(function() return DeskOpenTab("echo hi", nil, nil, { background = true }) end)
+w.run(6)
+assert_eq("no window can take a tab: a new window", true, w.opened_window and w.tab_target == nil)
+local raised_new = false
+for _, id in ipairs(w.raised) do if id == w.created_id then raised_new = true end end
+assert_eq("...the new window was raised", true, raised_new)
+assert_eq("...focus is back on upper_C", 1138, w.focused)
 
 -- Typing in upper_C with no lower_C window: a new window.
 w = new_world({
