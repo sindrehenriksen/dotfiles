@@ -5,7 +5,8 @@
 //
 //   electron app/main.mjs --dir D [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
-//                         [--press Ctrl+Opt+Digit9,...]
+//                         [--press Ctrl+Opt+Digit9,...] [--gap ms] [--after ms]
+//                         [--frames DIR]
 //
 // Keys are taken in `before-input-event`, before the page sees them, by
 // physical position (lib/keys.mjs). Everything else goes to the stage.
@@ -198,8 +199,13 @@ function createWindow() {
 
 // "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
 // the US layout names it, from which Chromium derives the physical code.
-const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`' };
+// "Text:abc" types abc as characters.
+const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
 function press(spec) {
+  if (spec.startsWith('Text:')) {
+    for (const ch of spec.slice(5)) win.webContents.sendInputEvent({ type: 'char', keyCode: ch });
+    return;
+  }
   const parts = spec.split('+');
   const code = parts.pop();
   const modifiers = parts.map((m) => ({ Ctrl: 'control', Opt: 'alt', Shift: 'shift', Cmd: 'meta' })[m]);
@@ -208,15 +214,52 @@ function press(spec) {
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
 }
 
+// --frames DIR: what moves on screen around the presses. paint.ndjson has
+// every painted frame's dirty rectangle, ms from the first press; frames
+// are saved as PNGs at most every 100 ms; page.ndjson has, every 50 ms, the
+// running CSS animations and how many nodes the page replaced.
+function recordFrames(framesDir, t0) {
+  fs.mkdirSync(framesDir, { recursive: true });
+  let lastSaved = -Infinity;
+  win.webContents.on('paint', (_e, dirty, image) => {
+    const ms = Date.now() - t0();
+    fs.appendFileSync(path.join(framesDir, 'paint.ndjson'), JSON.stringify({ ms, dirty }) + '\n');
+    if (ms - lastSaved < 100) return;
+    lastSaved = ms;
+    fs.writeFileSync(path.join(framesDir, `${String(ms + 100000).padStart(7, '0')}.png`), image.toPNG());
+  });
+  return win.webContents.executeJavaScript(`(() => {
+    window.__frames = [];
+    let replaced = 0;
+    new MutationObserver((ms) => { for (const m of ms) replaced += m.addedNodes.length; }).observe(document.body, { childList: true, subtree: true });
+    setInterval(() => {
+      const anims = document.getAnimations().map((a) => (a.animationName || a.transitionProperty) + ' ' + (a.effect?.target?.closest?.('[data-slot]')?.dataset.slot ?? a.effect?.target?.id ?? ''));
+      window.__frames.push({ at: Date.now(), anims, replaced });
+      replaced = 0;
+    }, 50);
+  })()`);
+}
+
 async function takeShot() {
   if (opt.open) d = { ...d, open: opt.open.split(',').map((n) => d.slots[Number(n) - 1]).filter(Boolean) };
   toPage('desk', d);
+  let pressedAt = null;
+  const framesDir = opt.frames && path.resolve(opt.frames);
   await new Promise((r) => setTimeout(r, Number(opt.wait || 4000)));
+  if (framesDir) {
+    pressedAt = Date.now() + 1000;
+    await recordFrames(framesDir, () => pressedAt);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
   for (const p of opt.press ? opt.press.split(',') : []) {
     press(p);
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, Number(opt.gap || 300)));
   }
-  if (opt.press) await new Promise((r) => setTimeout(r, 1000));
+  if (opt.press) await new Promise((r) => setTimeout(r, Number(opt.after || 1000)));
+  if (framesDir) {
+    const page = await win.webContents.executeJavaScript('window.__frames');
+    fs.writeFileSync(path.join(framesDir, 'page.ndjson'), page.map((f) => JSON.stringify({ ms: f.at - pressedAt, anims: f.anims, replaced: f.replaced })).join('\n') + '\n');
+  }
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
   console.log(JSON.stringify({ shot, size: img.getSize() }));
