@@ -326,7 +326,8 @@ desk_test_live_locks_release() {
 # CLAUDE_SESSION_READER_CACHE, DESK_TICKET_CACHE, DESK_STATUS_FILE,
 # CLAUDE_CONFIG_DIR), plus refusing stubs for the executables a forgotten
 # override would otherwise let a test actually run for real (DESK_CLAUDE_BIN
-# — a live model call; DESK_OPEN_TAB_BIN/DESK_FOCUS_TAB_BIN/DESK_CLOSE_TAB_BIN/
+# — a live model call; LOGIN_EXPIRY_CLAUDE_BIN — a real login looked up;
+# DESK_OPEN_TAB_BIN/DESK_FOCUS_TAB_BIN/DESK_CLOSE_TAB_BIN/
 # DESK_OPEN_URL — a real tab focused or closed, or a URL opened;
 # DESK_WINDOW_BIN — the user's window resized, by the review overview;
 # DESK_GHOSTTY_BIN — a real window, through the Linux tab helpers;
@@ -366,6 +367,7 @@ desk_test_safe_env_init() {
 	export DESK_QUEUE_DIR="$dest/state/session-queue"
 	export CLAUDE_CONFIG_DIR="$dest/claude-config"
 	export DESK_CLAUDE_BIN="$dest/bin/claude"
+	export LOGIN_EXPIRY_CLAUDE_BIN="$dest/bin/claude"
 	export DESK_OPEN_TAB_BIN="$dest/bin/desk-open-tab.sh"
 	export DESK_WINDOW_BIN="$dest/bin/desk-window.sh"
 	export DESK_OPEN_URL="$dest/bin/open-url"
