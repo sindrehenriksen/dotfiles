@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SLOTS, slotOf, action, chord } from '../lib/keys.mjs';
+import { SLOTS, MOVE_KEY, slotOf, action, chord } from '../lib/keys.mjs';
 
 const down = (code, mods = {}) => ({ type: 'keyDown', code, key: '', control: false, alt: false, shift: false, meta: false, isAutoRepeat: false, ...mods });
 
@@ -21,6 +21,12 @@ test('slot keys follow where the digits live on Programmer Dvorak', () => {
       [10, '*', 'Digit7'],
     ],
   );
+});
+
+test('the move key is no slot key and none of the keys beside them', () => {
+  assert.equal(slotOf(MOVE_KEY.code), null);
+  assert.notEqual(MOVE_KEY.code, 'Digit1');
+  assert.notEqual(MOVE_KEY.code, 'Equal');
 });
 
 test('every slot key is a distinct physical key, and Digit1 and Equal are not slots', () => {
@@ -56,17 +62,28 @@ test('Ctrl + the keys at either end of the slots: # stages the notes, & shows or
   assert.equal(action(down('Equal')), null);
 });
 
-test('while a swap waits, any slot key finishes it, Esc cancels, and other keys cancel and pass on', () => {
-  const armed = { armed: 4 };
-  assert.deepEqual(action(down('Digit8'), armed), { type: 'swap', slot: 2 });
-  assert.deepEqual(action(down('Digit8', { control: true }), armed), { type: 'swap', slot: 2 });
-  assert.deepEqual(action(down('Digit8', { control: true, alt: true }), armed), { type: 'swap', slot: 2 });
-  assert.deepEqual(action(down('Digit8', { alt: true }), armed), { type: 'swap', slot: 2 });
-  assert.deepEqual(action(down('Escape'), armed), { type: 'cancel' });
-  assert.deepEqual(action(down('KeyA', { key: 'a' }), armed), { type: 'cancel', pass: true });
-  assert.equal(action(down('ControlLeft', { control: true }), armed), null);
-  assert.equal(action(down('AltLeft', { alt: true }), armed), null);
-  assert.deepEqual(action({ ...down('Escape'), type: 'keyUp' }, armed), { type: 'none' });
+test('Cmd + m starts a move; with other modifiers it is not the window\'s', () => {
+  assert.deepEqual(action(down('KeyM', { meta: true, key: 'm' })), { type: 'move' });
+  assert.equal(action(down('KeyM', { meta: true, shift: true })), null);
+  assert.equal(action(down('KeyM', { meta: true, control: true })), null);
+  assert.equal(action(down('KeyM', { control: true })), null);
+  assert.equal(action(down('KeyM')), null);
+});
+
+test('while a move waits, a plain slot key finishes it, Esc cancels, and other keys cancel and pass on', () => {
+  const moving = { moving: true };
+  assert.deepEqual(action(down('Digit8', { key: ')' }), moving), { type: 'move', slot: 2 });
+  assert.deepEqual(action(down('Minus', { key: '!' }), moving), { type: 'move', slot: 8 });
+  assert.deepEqual(action(down('Escape'), moving), { type: 'cancel' });
+  // A slot key with a modifier does what it always does, and the move is off.
+  assert.deepEqual(action(down('Digit8', { control: true }), moving), { type: 'focus', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { alt: true }), moving), { type: 'open', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { shift: true }), moving), { type: 'cancel', pass: true });
+  assert.deepEqual(action(down('KeyA', { key: 'a' }), moving), { type: 'cancel', pass: true });
+  assert.equal(action(down('MetaLeft', { meta: true }), moving), null);
+  assert.equal(action(down('ShiftLeft', { shift: true }), moving), null);
+  assert.deepEqual(action({ ...down('Escape'), type: 'keyUp' }, moving), { type: 'none' });
+  assert.deepEqual(action({ ...down('KeyM', { meta: true }), type: 'keyUp' }), { type: 'none' });
   assert.equal(action(down('Escape')), null);
   assert.equal(action(down('Digit8')), null);
 });
@@ -79,8 +96,8 @@ test('Ctrl+Tab and Ctrl+Shift+Tab cycle', () => {
   assert.equal(action(down('Tab', { control: true, alt: true })), null);
 });
 
-test('Ctrl+Opt + a slot key is a swap step; Opt alone opens the card', () => {
-  assert.deepEqual(action(down('Digit8', { control: true, alt: true })), { type: 'swap', slot: 2 });
+test('Opt + a slot key opens the card; Ctrl+Opt + a slot key is not the window\'s', () => {
+  assert.equal(action(down('Digit8', { control: true, alt: true })), null);
   assert.deepEqual(action(down('Digit8', { alt: true })), { type: 'open', slot: 2 });
   assert.equal(action(down('Digit8', { alt: true, shift: true })), null);
 });

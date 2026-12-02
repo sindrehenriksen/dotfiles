@@ -23,12 +23,12 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`.
 ## Decisions
 
 - Notes are a session: the editor on a notes file, pinned at the bottom right, stageable. When the editor quits, the stage goes back to what it held and the editor starts again.
-- After the first swap key the window says what to press next, and Esc cancels.
-- The key strip is shown until hidden, toggled by one key.
+- A move is Cmd + m, then a plain slot key: the staged session trades places with that slot, as in the Hammerspoon layout picker. While it waits, the stage's head says what to press; Esc cancels, any other key cancels and does what it always does; no timeout.
+- The key strip is one line, shown until hidden, toggled by one key; a narrow window clips it.
+- Nothing moves on its own: guidance sits in the stage's head, nothing pulses, and an unchanged poll draws nothing.
 - Restore saves enough state to bring sessions back by command or with Claude's help.
 - Restore is a command, not run on start.
 - A session that never sent a message comes back under its own id, without history.
 - Sessions ended with /exit or closed from the desk come back only when asked for by id.
 - The editor runs as configured; a notes file changing under it is the editor config's job.
 - The keys beside the slot keys take the notes (Ctrl + #) and the strip (Ctrl + &).
-- While a swap waits, any slot key finishes it and any other key cancels it.

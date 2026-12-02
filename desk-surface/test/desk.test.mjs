@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, swap, toggleOpen, slotOfId, apply, notesExited } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -56,45 +56,56 @@ test('cycling reaches places past ten', () => {
   assert.equal(slotOfId(d, 's11'), 11);
 });
 
-test('swap: the first key arms, the second trades the two places, the stage stays on its session', () => {
+test('move: the first step waits, the slot key trades the staged session\'s place with that one', () => {
   let d = desk(['a', 'b', 'c', 'd', 'e'], 'e');
-  d = swap(d, 5);
-  assert.equal(d.armed, 5);
+  d = move(d);
+  assert.equal(d.moving, true);
   assert.deepEqual(d.slots, ['a', 'b', 'c', 'd', 'e']);
-  d = swap(d, 3);
-  assert.equal(d.armed, null);
+  d = move(d, 3);
+  assert.equal(d.moving, false);
   assert.deepEqual(d.slots, ['a', 'b', 'e', 'd', 'c']);
   assert.equal(d.stage, 'e');
   assert.equal(slotOfId(d, 'e'), 3);
+  assert.equal(d.said, 'swapped places 5 and 3');
 });
 
-test('swap into an empty place moves the session there', () => {
+test('a move into an empty place moves the session there', () => {
   let d = place(desk(['a', 'b', 'c']), ['a', 'c']);
-  d = swap(swap(d, 3), 2);
-  assert.deepEqual(d.slots, ['a', 'c']);
-  d = swap(swap(d, 1), 4);
-  assert.deepEqual(d.slots, [null, 'c', null, 'a']);
+  d = move(move(d), 2);
+  assert.deepEqual(d.slots, [null, 'a', 'c']);
+  assert.equal(d.said, 'moved to place 2');
+  d = move(move(d), 5);
+  assert.deepEqual(d.slots, [null, null, 'c', null, 'a']);
 });
 
-test('the same swap key twice disarms; any other action disarms too', () => {
+test('a move to its own place, or with the notes staged, moves nothing and says why', () => {
   const d = desk(['a', 'b']);
-  assert.equal(swap(swap(d, 1), 1).armed, null);
-  assert.equal(focus(swap(d, 1), 2).armed, null);
-  assert.equal(cycle(swap(d, 1), 1).armed, null);
+  const same = move(move(d), 1);
+  assert.deepEqual(same.slots, ['a', 'b']);
+  assert.equal(same.moving, false);
+  assert.equal(same.said, 'already in place 1');
+  const n = apply(place(empty(), ['a', 'notes'], 'notes'), { type: 'notes' });
+  const r = move(n);
+  assert.equal(r.moving, false);
+  assert.equal(r.said, 'the notes have no place to move');
 });
 
-test('swapping two empty places is a no-op that still disarms', () => {
-  const d = desk(['a']);
-  const r = swap(swap(d, 5), 6);
-  assert.deepEqual(r.slots, ['a']);
-  assert.equal(r.armed, null);
+test('any other action ends a waiting move', () => {
+  const d = move(desk(['a', 'b']));
+  assert.equal(focus(d, 2).moving, false);
+  assert.equal(cycle(d, 1).moving, false);
+  assert.equal(apply(d, { type: 'open', slot: 2 }).moving, false);
+  assert.equal(apply(d, { type: 'notes' }).moving, false);
+  assert.equal(apply(d, { type: 'focus', slot: 9 }).moving, false);
+  // A key-up or a held repeat is no action.
+  assert.equal(apply(d, { type: 'none' }).moving, true);
 });
 
-test('a card opens and closes by its slot, and stays open with its session through a swap', () => {
+test('a card opens and closes by its slot, and stays open with its session through a move', () => {
   let d = desk(['a', 'b', 'c']);
   d = toggleOpen(d, 2);
   assert.deepEqual(d.open, ['b']);
-  d = swap(swap(d, 2), 3);
+  d = move(move(focus(d, 2)), 3);
   assert.deepEqual(d.open, ['b']);
   d = toggleOpen(d, 3);
   assert.deepEqual(d.open, []);
@@ -107,15 +118,15 @@ test('apply routes key actions; none and unknown leave the desk as it was', () =
   assert.equal(apply(d, { type: 'none' }), d);
 });
 
-test('a swap says what it did, and Esc (cancel) disarms and says so', () => {
+test('a move step through apply, and Esc (cancel) ends it and says so', () => {
   const d = desk(['a', 'b', 'c']);
-  const armed = apply(d, { type: 'swap', slot: 1 });
-  assert.equal(armed.armed, 1);
-  assert.equal(armed.said, null);
-  assert.equal(apply(armed, { type: 'swap', slot: 3 }).said, 'swapped places 1 and 3');
-  const off = apply(armed, { type: 'cancel' });
-  assert.equal(off.armed, null);
-  assert.equal(off.said, 'swap cancelled');
+  const waiting = apply(d, { type: 'move' });
+  assert.equal(waiting.moving, true);
+  assert.equal(waiting.said, null);
+  assert.equal(apply(waiting, { type: 'move', slot: 3 }).said, 'swapped places 1 and 3');
+  const off = apply(waiting, { type: 'cancel' });
+  assert.equal(off.moving, false);
+  assert.equal(off.said, 'move cancelled');
   assert.equal(apply(off, { type: 'focus', slot: 2 }).said, null);
   assert.equal(apply(d, { type: 'cancel' }).said, null);
 });

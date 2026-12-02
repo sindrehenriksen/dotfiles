@@ -12,7 +12,7 @@ const THEME = {
 
 const $ = (id) => document.getElementById(id);
 const terms = new Map();
-let d = { slots: [], stage: null, armed: null, open: [] };
+let d = { slots: [], stage: null, moving: false, open: [] };
 let cards = new Map();
 let grid = null;
 const seenNow = new Map();
@@ -100,19 +100,21 @@ window.desk.on('status', (s) => ($('status').textContent = s));
 // The slot keys as they sit on the number row, left to right.
 const ROW = ['Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus'];
 const keyNames = { notes: '#', strip: '&' };
-window.desk.on('legend', ({ slots, notes, strip }) => {
+// One line: the hide key leads, so a window too narrow for the rest still
+// shows it.
+window.desk.on('legend', ({ slots, notes, strip, move }) => {
   keyNames.notes = notes.symbol;
   keyNames.strip = strip.symbol;
   const by = new Map(slots.map((s) => [s.code, s]));
   const keys = ROW.map((c) => by.get(c)).filter(Boolean).map((s) => `<span class="kc"><span class="sym">${esc(s.symbol)}</span><span class="sl">${s.slot}</span></span>`);
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   $('strip').innerHTML = [
-    `<span>Ctrl +</span>${keys.join('')}<span>on the stage</span>`,
+    `<span>Keys (Ctrl + ${kbd(strip.symbol)} hides):</span>`,
+    `<span>Ctrl +</span>${keys.join('')}<span>stage</span>`,
+    `<span>${esc(move.label)}, then slot key: move it there</span>`,
+    `<span>Opt + slot key: card</span>`,
     `<span>Ctrl + ${kbd(notes.symbol)} notes</span>`,
-    `<span>Ctrl+Tab next, Ctrl+Shift+Tab previous</span>`,
-    `<span>Ctrl+Opt + slot key, then another: swap places</span>`,
-    `<span>Opt + slot key: open a card</span>`,
-    `<span>Ctrl + ${kbd(strip.symbol)} hides this</span>`,
+    `<span>Ctrl+Tab, Ctrl+Shift+Tab: next, previous</span>`,
   ].join('<span class="sep">·</span>');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
   draw();
@@ -133,23 +135,19 @@ function esc(s) {
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again' };
 
-// What a half-done swap waits for, and what the last step did, in words.
-// Said in the stage's head, which keeps its height, so nothing moves.
-let saidUntil = 0;
-let saidShown = null;
-function swapLine() {
-  if (d.armed != null) {
-    const c = cards.get(d.slots[d.armed - 1]);
-    const what = c ? `${d.armed} <b>${esc(c.name || c.id)}</b>` : `${d.armed} (empty)`;
-    return `<span class="say asking">Swap place ${what} with: press another slot key · Esc cancels</span>`;
+// What a waiting move needs, and what the last step did, in words. Said in
+// the stage's head, which keeps its height, so nothing moves.
+let saidTimer = null;
+function moveLine() {
+  if (d.moving) {
+    const c = cards.get(d.stage);
+    return `<span class="say asking">Move <b>${esc(c?.name || d.stage)}</b> to: press a slot key · Esc cancels</span>`;
   }
-  if (d.said && d.said !== saidShown) {
-    saidShown = d.said;
-    saidUntil = Date.now() + 3000;
-    setTimeout(draw, 3100);
-  }
-  if (!d.said) saidShown = null;
-  return d.said && Date.now() < saidUntil ? `<span class="say">${esc(d.said)}</span>` : '';
+  const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
+  if (left <= 0) return '';
+  clearTimeout(saidTimer);
+  saidTimer = setTimeout(draw, left + 50);
+  return `<span class="say">${esc(d.said)}</span>`;
 }
 
 function notesCard() {
@@ -178,14 +176,13 @@ function draw() {
   const staged = cards.get(d.stage);
   const n = d.stage === d.notes ? keyNames.notes : d.slots.indexOf(d.stage) + 1;
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>` : '<span>nothing on the stage</span>';
-  put('stage-head', head + swapLine());
+  put('stage-head', head + moveLine());
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
   const html = d.slots.map((id, i) => {
     const slot = i + 1;
     const cls = ['card'];
-    if (d.armed === slot) cls.push('armed');
     if (id == null) return `<div class="${cls.concat('hole').join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><span class="dim">empty</span></div></div>`;
     const c = cards.get(id);
     if (!c) return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${esc(id)}</b></div></div>`;
@@ -193,6 +190,7 @@ function draw() {
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
+      if (d.moving) cls.push('moving');
       return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">on the stage</span></div></div>`;
     }
     if (c.needsYou) cls.push('needs');

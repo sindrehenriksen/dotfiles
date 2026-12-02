@@ -5,13 +5,14 @@
 //
 //   electron app/main.mjs --dir D [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
-//                         [--press Ctrl+Opt+Digit9,...] [--gap ms] [--after ms]
+//                         [--press Cmd+KeyM,Digit8,Text:abc,...] [--gap ms] [--after ms]
 //                         [--frames DIR]
 //
 // Keys are taken in `before-input-event`, before the page sees them, by
 // physical position (lib/keys.mjs). Everything else goes to the stage.
-// --log-keys appends every press with Ctrl, Opt or Cmd held, and every Tab,
-// to F as NDJSON, with the action it made; plain typing is never logged.
+// --log-keys appends every press with Ctrl, Opt or Cmd held, every Tab and
+// every plain key the window takes (a move's slot key) to F as NDJSON, with
+// the action it made; plain typing is never logged.
 // --shot draws the window at WxH, saves it and quits. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus.
@@ -21,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer } from '../lib/client.mjs';
-import { action, chord, SLOTS, NOTES_KEY, STRIP_KEY } from '../lib/keys.mjs';
+import { action, chord, SLOTS, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 
@@ -39,7 +40,7 @@ const shot = opt.shot ? path.resolve(opt.shot) : null;
 
 let d = desk.empty();
 try {
-  d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), armed: null, said: null };
+  d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), moving: false, said: null };
 } catch {}
 let win = null;
 let server = null;
@@ -128,7 +129,7 @@ async function poll() {
 
 function logKey(input, a) {
   if (!opt['log-keys'] || input.type !== 'keyDown') return;
-  if (!(input.control || input.alt || input.meta || input.code === 'Tab')) return;
+  if (!(input.control || input.alt || input.meta || input.code === 'Tab' || (a && !a.pass))) return;
   const { type, code, key, control, alt, shift, meta, isAutoRepeat } = input;
   const line = { t: new Date().toISOString(), type, code, key, control, alt, shift, meta, isAutoRepeat, chord: chord(input), action: a, stage: d.stage, slots: d.slots };
   fs.appendFileSync(path.resolve(opt['log-keys']), JSON.stringify(line) + '\n');
@@ -136,9 +137,13 @@ function logKey(input, a) {
 }
 
 function onInput(event, input) {
-  const a = action(input, { armed: d.armed });
+  const a = action(input, { moving: d.moving });
   if (a && !a.pass) event.preventDefault();
-  if (a && a.type !== 'none') update(desk.apply(d, a));
+  if (a && a.type !== 'none') {
+    const next = desk.apply(d, a);
+    // When it was said, so the page shows each saying for a moment.
+    update(next.said ? { ...next, saidAt: Date.now() } : next);
+  }
   logKey(input, a);
 }
 
@@ -191,7 +196,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('before-input-event', onInput);
   win.webContents.on('did-finish-load', () => {
-    toPage('legend', { slots: SLOTS, notes: NOTES_KEY, strip: STRIP_KEY });
+    toPage('legend', { slots: SLOTS, notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY });
     toPage('desk', d);
     if (opt['log-keys']) toPage('key', null);
   });

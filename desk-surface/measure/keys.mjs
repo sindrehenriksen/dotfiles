@@ -34,7 +34,7 @@ const pidFile = path.join(out, 'pid');
 fs.rmSync(log, { force: true });
 
 // macOS virtual key codes of the US-named positions.
-const VK = { Digit2: 19, Digit3: 20, Digit4: 21, Digit5: 23, Digit6: 22, Digit7: 26, Digit8: 28, Digit9: 25, Digit0: 29, Minus: 27, Tab: 48 };
+const VK = { Digit2: 19, Digit3: 20, Digit4: 21, Digit5: 23, Digit6: 22, Digit7: 26, Digit8: 28, Digit9: 25, Digit0: 29, Minus: 27, Tab: 48, KeyM: 46 };
 
 const app = spawn(electron, [path.join(here, '..', 'app', 'main.mjs'), '--dir', opt.dir, '--log-keys', log, '--pid-file', pidFile], { stdio: 'ignore' });
 for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await sleep(100);
@@ -75,17 +75,19 @@ async function check(name, send, want) {
   const sent = send();
   await sleep(700);
   const got = lines().slice(before).filter((l) => l.type === 'keyDown');
-  const hit = got.find((l) => l.code === want.code && !!l.control === !!want.control && !!l.alt === !!want.alt && !!l.shift === !!want.shift);
+  const hit = got.find((l) => l.code === want.code && !!l.control === !!want.control && !!l.alt === !!want.alt && !!l.shift === !!want.shift && !!l.meta === !!want.meta);
   results.push({ name, sent, arrived: !!hit, action: hit?.action ?? null, stageAfter: hit?.stage ?? null, seen: got.map((l) => l.chord) });
 }
 
 for (const s of SLOTS) await check(`Ctrl+${s.symbol} (slot ${s.slot})`, () => stroke(['ctrl'], s.code), { code: s.code, control: true });
 await check('Ctrl+Tab', () => stroke(['ctrl'], 'Tab'), { code: 'Tab', control: true });
 await check('Ctrl+Shift+Tab', () => stroke(['ctrl', 'shift'], 'Tab'), { code: 'Tab', control: true, shift: true });
-await check('Ctrl+Opt+( (swap, first)', () => stroke(['ctrl', 'alt'], 'Digit5'), { code: 'Digit5', control: true, alt: true });
-await check('Ctrl+Opt+) (swap, second)', () => stroke(['ctrl', 'alt'], 'Digit8'), { code: 'Digit8', control: true, alt: true });
-await check('Ctrl+Opt+( (swap back, first)', () => stroke(['ctrl', 'alt'], 'Digit5'), { code: 'Digit5', control: true, alt: true });
-await check('Ctrl+Opt+) (swap back, second)', () => stroke(['ctrl', 'alt'], 'Digit8'), { code: 'Digit8', control: true, alt: true });
+// Ctrl+( first, so the session in place 1 is the one moved, and back.
+await check('Ctrl+( (stage 1 to move it)', () => stroke(['ctrl'], 'Digit5'), { code: 'Digit5', control: true });
+await check('Cmd+m (move, first)', () => stroke(['cmd'], 'KeyM'), { code: 'KeyM', meta: true });
+await check(') (move to place 2)', () => stroke([], 'Digit8'), { code: 'Digit8' });
+await check('Cmd+m (move back, first)', () => stroke(['cmd'], 'KeyM'), { code: 'KeyM', meta: true });
+await check('( (move back to place 1)', () => stroke([], 'Digit5'), { code: 'Digit5' });
 await check('Opt+} (open card 3)', () => stroke(['alt'], 'Digit4'), { code: 'Digit4', alt: true });
 await check('Opt+} (close card 3)', () => stroke(['alt'], 'Digit4'), { code: 'Digit4', alt: true });
 await sleep(400);
