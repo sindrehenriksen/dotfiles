@@ -1,14 +1,19 @@
 #!/usr/bin/env node
 // The server: one headless terminal per pty the holder keeps, the screen
 // reading and the reply recipe, and a control socket for the driver and the
-// window (cards, pty views, which session is staged). It holds no state the
-// holder does not, so it can be killed and started again; on start it
-// attaches to every pty the holder has and rebuilds each screen.
+// window (cards, pty views, which session is staged). Apart from the
+// restore file it holds no state the holder does not, so it can be killed
+// and started again; on start it attaches to every pty the holder has and
+// rebuilds each screen. When the holder goes, so does the server: whoever
+// starts it next gets a fresh holder, and `restore` brings the sessions
+// back from the restore file (lib/restore.mjs).
 //
 //   node server.mjs --dir <state dir>
 //
-// <state dir> holds holder.sock, server.sock and events.log. The holder is
-// started (detached) when its socket does not answer.
+// <state dir> holds holder.sock, server.sock, events.log and restore.json.
+// The holder is started (detached) when its socket does not answer. The
+// notes pty (lib/notes.mjs) is started whenever it is configured and not
+// running.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -17,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { lines, send, listen, connect } from './lib/wire.mjs';
 import * as claude from './lib/claude.mjs';
+import * as restore from './lib/restore.mjs';
+import * as notes from './lib/notes.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -64,9 +71,16 @@ async function holder() {
 }
 
 const h = await holder();
+h.socket.on('close', () => {
+  log('holder-gone', { pid: process.pid });
+  process.exit(1);
+});
 const sessions = new Map();
 // The session the window shows on its stage, as the window last said.
 let staged = null;
+const records = restore.load(dir);
+const saveRecords = () => restore.save(dir, records);
+const notesFile = notes.file(dir);
 
 // Writes to one pty go through one queue, so a read-then-send never
 // interleaves with another send to the same session.
@@ -128,6 +142,12 @@ h.onEvent((msg) => {
   } else if (msg.ev === 'exit') {
     s.exited = { exitCode: msg.exitCode, signal: msg.signal, at: msg.at };
     log('exit', { id: s.id, exitCode: msg.exitCode, signal: msg.signal });
+    const rec = records[s.id];
+    if (rec && !rec.exited) {
+      rec.exited = s.exited;
+      saveRecords();
+    }
+    if (s.id === notes.ID) respawnNotes(s);
   }
 });
 
@@ -216,66 +236,291 @@ async function resize(s, cols, rows) {
 // screen no longer says what the step expects.
 async function runRecipe(s, kind, params) {
   return enqueue(s, async () => {
-    const steps = [];
-    const before = await settle(s);
-    // A card never writes to the session on the stage: the owner may be
-    // typing there.
-    if (s.id === staged) {
-      log('refusal', { id: s.id, kind, reason: 'on the stage' });
-      return { ok: false, refused: true, reason: 'on the stage', before };
+    // The box goes through states nobody typed while a recipe runs (empty
+    // after a stash, the reply before its Enter); none of them is saved.
+    s.acting = true;
+    try {
+      return await recipe(s, kind, params);
+    } finally {
+      s.acting = false;
     }
-    const plan = claude.plan(kind, params, before);
-    if (!plan.ok) {
-      log('refusal', { id: s.id, kind, reason: plan.reason });
-      return { ok: false, refused: true, reason: plan.reason, before };
-    }
-    let screen = before;
-    let sentAt = 0;
-    for (const step of plan.steps) {
-      if (step.expect) {
-        screen = await settle(s, step.quietMs ?? 250, 3000, sentAt);
-        const check = step.expect(claude.classify(screen), screen);
-        if (check !== true) {
-          log('refusal', { id: s.id, kind, step: step.name, reason: check });
-          return { ok: false, refused: true, step: step.name, reason: check, before, at: screen, steps };
-        }
-      }
-      sentAt = Date.now();
-      if (step.keys) {
-        // The holder refuses the write if the pty printed anything after the
-        // screen this step checked, which closes the read-then-send race at
-        // the one place that sees both.
-        try {
-          await write(s, step.keys, step.expect ? screen.out : undefined);
-        } catch (e) {
-          if (!/output since read/.test(e.message)) throw e;
-          log('refusal', { id: s.id, kind, step: step.name, reason: 'screen changed after it was read' });
-          return { ok: false, refused: true, step: step.name, reason: 'screen changed after it was read', before, at: screen, steps };
-        }
-      }
-      steps.push(step.name);
-      if (step.waitMs) await new Promise((r) => setTimeout(r, step.waitMs));
-    }
-    const after = await settle(s, 400, 4000, sentAt);
-    log('sent', { id: s.id, kind, steps });
-    return { ok: true, steps, before, after };
   });
+}
+
+async function recipe(s, kind, params) {
+  const steps = [];
+  const before = await settle(s);
+  // A card never writes to the session on the stage: the owner may be
+  // typing there. Putting unsent text back is not a card's write, and
+  // only goes into an empty box.
+  if (s.id === notes.ID) return { ok: false, refused: true, reason: 'the notes are not a Claude Code session', before };
+  if (s.id === staged && kind !== 'restore') {
+    log('refusal', { id: s.id, kind, reason: 'on the stage' });
+    return { ok: false, refused: true, reason: 'on the stage', before };
+  }
+  const plan = claude.plan(kind, params, before);
+  if (!plan.ok) {
+    log('refusal', { id: s.id, kind, reason: plan.reason });
+    return { ok: false, refused: true, reason: plan.reason, before };
+  }
+  let screen = before;
+  let sentAt = 0;
+  for (const step of plan.steps) {
+    if (step.expect) {
+      screen = await settle(s, step.quietMs ?? 250, 3000, sentAt);
+      const check = step.expect(claude.classify(screen), screen);
+      if (check !== true) {
+        log('refusal', { id: s.id, kind, step: step.name, reason: check });
+        return { ok: false, refused: true, step: step.name, reason: check, before, at: screen, steps };
+      }
+    }
+    sentAt = Date.now();
+    if (step.keys) {
+      // The holder refuses the write if the pty printed anything after the
+      // screen this step checked, which closes the read-then-send race at
+      // the one place that sees both.
+      try {
+        await write(s, step.keys, step.expect ? screen.out : undefined);
+      } catch (e) {
+        if (!/output since read/.test(e.message)) throw e;
+        log('refusal', { id: s.id, kind, step: step.name, reason: 'screen changed after it was read' });
+        return { ok: false, refused: true, step: step.name, reason: 'screen changed after it was read', before, at: screen, steps };
+      }
+    }
+    steps.push(step.name);
+    if (step.waitMs) await new Promise((r) => setTimeout(r, step.waitMs));
+  }
+  const after = await settle(s, 400, 4000, sentAt);
+  log('sent', { id: s.id, kind, steps });
+  return { ok: true, steps, before, after };
 }
 
 function sessionInfo(s) {
   return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt };
 }
 
+// The transcript's last message, re-read only when the file has changed.
+// Only its tail is read: transcripts grow to many megabytes.
+function lastFromTranscript(holder, rec) {
+  let st;
+  try {
+    st = fs.statSync(rec.transcript);
+  } catch {
+    return undefined;
+  }
+  const c = holder.lastCache;
+  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.last;
+  const len = Math.min(st.size, 512 * 1024);
+  const fd = fs.openSync(rec.transcript, 'r');
+  const buf = Buffer.alloc(len);
+  fs.readSync(fd, buf, 0, len, st.size - len);
+  fs.closeSync(fd);
+  const last = claude.firstParagraph(claude.lastFromTranscript(buf.toString('utf8')));
+  holder.lastCache = { size: st.size, mtimeMs: st.mtimeMs, last };
+  return last;
+}
+
 // A card per session, with the time its state last changed. Read without
 // waiting for the screen to settle: a card is redrawn on the next poll.
+// "last" comes from the transcript when there is one: the screen shows only
+// what has not scrolled off.
 async function cardOf(s) {
+  if (s.id === notes.ID) return notesCard(s);
   const c = claude.card(await readScreen(s));
   const state = s.exited ? 'exited' : c.state;
   if (state !== s.cardState) {
     s.cardState = state;
     s.cardSince = Date.now();
   }
-  return { ...sessionInfo(s), ...c, state, since: s.cardSince, staged: s.id === staged };
+  const rec = records[s.id];
+  if (rec) {
+    const last = lastFromTranscript(s, rec);
+    if (last !== undefined) c.last = last;
+    if (c.name && rec.name !== c.name) {
+      rec.name = c.name;
+      saveRecords();
+    }
+    c.unrestored = rec.unrestored ?? null;
+  }
+  return { ...sessionInfo(s), kind: 'claude', ...c, state, since: s.cardSince, staged: s.id === staged };
+}
+
+// A session the restore file has and the holder does not: gone with the
+// holder, waiting for `restore`.
+function goneCard(rec) {
+  const cache = (goneCard.cache[rec.id] ??= {});
+  return {
+    id: rec.id,
+    kind: 'claude',
+    cwd: rec.cwd,
+    name: rec.name,
+    state: 'gone',
+    needsYou: false,
+    now: 'gone with the holder; restore brings it back',
+    last: lastFromTranscript(cache, rec) ?? null,
+    tail: [],
+    detail: [],
+    unsent: rec.unsent || rec.unrestored || '',
+    since: rec.goneAt ?? null,
+    staged: false,
+  };
+}
+goneCard.cache = {};
+
+function notesCard(s) {
+  return {
+    ...sessionInfo(s),
+    kind: 'notes',
+    name: path.basename(notesFile),
+    state: s.exited ? 'exited' : 'editing',
+    top: notes.top(notesFile) ?? ['(the notes file cannot be read)'],
+    staged: s.id === staged,
+  };
+}
+
+// Saves what each prompt box holds, when it changes, read off the screen the
+// server already keeps. Only a box read confidently counts; a dialog or an
+// unreadable screen keeps the text saved before it.
+async function saveUnsent() {
+  let changed = false;
+  for (const s of sessions.values()) {
+    const rec = records[s.id];
+    if (!rec || s.exited || s.acting || s.restoring) continue;
+    const c = claude.classify(await readScreen(s));
+    if (c.state !== 'idle' && c.state !== 'working') continue;
+    if (c.box.text === rec.unsent) continue;
+    rec.unsent = c.box.text;
+    rec.unsentAt = Date.now();
+    changed = true;
+  }
+  if (changed) saveRecords();
+}
+
+function startedRecord(id, launch, meta) {
+  const sessionId = claude.sessionIdOf(launch.args || []);
+  if (!sessionId) return;
+  const env = launch.env || process.env;
+  const seat = env.CLAUDE_CONFIG_DIR;
+  records[id] = {
+    ...records[id],
+    id,
+    sessionId,
+    cwd: launch.cwd,
+    seat,
+    transcript: seat ? claude.transcriptFile(seat, fs.realpathSync(launch.cwd), sessionId) : null,
+    slot: records[id]?.slot ?? null,
+    unsent: records[id]?.unsent ?? '',
+    unsentAt: records[id]?.unsentAt ?? null,
+    file: launch.file,
+    args: records[id]?.args ?? launch.args,
+    env: records[id]?.env ?? restore.envDelta(env),
+    cols: launch.cols,
+    rows: launch.rows,
+    pid: meta.pid,
+    startedAt: meta.startedAt,
+    goneAt: null,
+    exited: null,
+    closed: null,
+  };
+  saveRecords();
+}
+
+// An exit that reads as the owner's /exit rather than a kill: code 0, no
+// signal (SIGTERM, as at a logout, exits 143). Not brought back unasked.
+const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
+
+async function spawnSession(launch) {
+  const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args: launch.args, cwd: launch.cwd, env: launch.env, cols: launch.cols, rows: launch.rows });
+  if (!r.ok) throw new Error(r.error);
+  await attach(launch.id);
+  return r.session;
+}
+
+async function until(s, pred, timeoutMs) {
+  const start = Date.now();
+  for (;;) {
+    const c = claude.classify(await readScreen(s));
+    if (pred(c)) return c;
+    if (s.exited || Date.now() - start > timeoutMs) return null;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+// Brings one session back from its record: resumed by its session id in its
+// own directory and seat, then its unsent text put back. Refuses while any
+// process still runs with that session id.
+async function restoreOne(rec) {
+  const t0 = Date.now();
+  const text = rec.unsent || rec.unrestored || '';
+  const out = { id: rec.id, unsent: text };
+  const live = sessions.get(rec.id);
+  if (live && !live.exited) return { ...out, skipped: 'running' };
+  const running = restore.runningWith(rec.sessionId);
+  if (running.length) return { ...out, refused: `still running as pid ${running.join(', ')}` };
+  let real;
+  try {
+    real = fs.realpathSync(rec.cwd);
+  } catch {
+    return { ...out, refused: 'its directory is gone' };
+  }
+  if (live) {
+    await h.request({ op: 'forget', id: rec.id });
+    sessions.delete(rec.id);
+  }
+  const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
+  out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
+  const launch = { id: rec.id, file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
+  const meta = await spawnSession(launch);
+  startedRecord(rec.id, launch, meta);
+  log('restore-spawn', { id: rec.id, how: out.how });
+  const s = sessions.get(rec.id);
+  // Text that does not make it back is kept apart from what the box holds
+  // now, which the saver keeps current, and shown on the card.
+  const keep = (ok, reason) => {
+    records[rec.id].unrestored = ok ? null : text;
+    saveRecords();
+    if (!ok) log('restore-text-kept', { id: rec.id, reason });
+  };
+  s.restoring = !!text;
+  try {
+    // The status line, which carries the vim mode, is drawn a moment after
+    // the box.
+    const at = await until(s, (c) => c.state === 'idle' && !!c.vim, 60000);
+    out.upMs = Date.now() - t0;
+    if (!at) {
+      out.reason = 'never reached an idle prompt box';
+      if (text) keep(false, out.reason);
+      return out;
+    }
+    if (!text) return { ...out, restored: null };
+    const r = await runRecipe(s, 'restore', { text });
+    out.restored = r.ok;
+    if (!r.ok) out.reason = r.reason;
+    keep(r.ok, r.reason);
+    out.textMs = Date.now() - t0;
+    return out;
+  } finally {
+    s.restoring = false;
+  }
+}
+
+// The notes pty, started when configured and not running. An editor that
+// quits is started again, unless it quit within seconds of starting (a bad
+// $EDITOR), which leaves a red card.
+async function startNotes() {
+  if (!notesFile || (sessions.has(notes.ID) && !sessions.get(notes.ID).exited)) return;
+  if (sessions.has(notes.ID)) {
+    await h.request({ op: 'forget', id: notes.ID });
+    sessions.delete(notes.ID);
+  }
+  const grid = staged && sessions.get(staged)?.term;
+  await spawnSession({ ...notes.launch(notesFile), cols: grid?.cols || 120, rows: grid?.rows || 40 });
+  log('notes-start', {});
+}
+
+function respawnNotes(s) {
+  if (s.exited.at - s.meta.startedAt < 5000) return;
+  setTimeout(() => startNotes().catch((e) => log('notes-error', { error: e.message })), 500);
 }
 
 // A window's view of one pty: its ring, then its output as it comes. Each
@@ -309,24 +554,18 @@ async function handle(sock, msg) {
       case 'ping':
         return reply({ pid: process.pid, startedAt: t0, attached: sessions.size });
       case 'spawn': {
-        const r = await h.request({
-          op: 'spawn',
-          id: msg.id,
-          file: msg.file,
-          args: msg.args,
-          cwd: msg.cwd,
-          env: msg.env,
-          cols: msg.cols,
-          rows: msg.rows,
-        });
-        if (!r.ok) throw new Error(r.error);
-        await attach(msg.id);
-        return reply({ session: r.session });
+        if (msg.id === notes.ID) throw new Error(`id reserved for the notes: ${msg.id}`);
+        const launch = { id: msg.id, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
+        const session = await spawnSession(launch);
+        startedRecord(msg.id, launch, session);
+        return reply({ session });
       }
       case 'list':
         return reply({ sessions: [...sessions.values()].map(sessionInfo) });
-      case 'cards':
-        return reply({ cards: await Promise.all([...sessions.values()].map(cardOf)) });
+      case 'cards': {
+        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed);
+        return reply({ cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)] });
+      }
       case 'watch':
         get(msg.id);
         watch(sock, msg.id);
@@ -334,7 +573,24 @@ async function handle(sock, msg) {
       case 'stage':
         staged = msg.id ?? null;
         log('stage', { id: staged });
+        if (msg.slots) {
+          let changed = false;
+          for (const rec of Object.values(records)) {
+            const slot = msg.slots.indexOf(rec.id) + 1 || null;
+            if (rec.slot !== slot) (rec.slot = slot), (changed = true);
+          }
+          if (changed) saveRecords();
+        }
         return reply({});
+      case 'restore': {
+        // Every session in the restore file the holder does not run, or the
+        // ids asked for. One the desk closed, or that exited while the
+        // holder lived, comes back only when asked for by id.
+        const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter((r) => !r.closed && !isEnd(r.exited));
+        const results = await Promise.all(want.map((rec) => restoreOne(rec).catch((e) => ({ id: rec.id, error: e.message }))));
+        log('restore', { results: results.map(({ unsent, ...r }) => r) });
+        return reply({ results });
+      }
       case 'screen': {
         const s = get(msg.id);
         const screen = msg.settle ? await settle(s) : await readScreen(s);
@@ -370,6 +626,10 @@ async function handle(sock, msg) {
       case 'kill': {
         const r = await h.request({ op: 'kill', id: msg.id, signal: msg.signal });
         if (!r.ok) throw new Error(r.error);
+        if (records[msg.id]) {
+          records[msg.id].closed = Date.now();
+          saveRecords();
+        }
         return reply({});
       }
       case 'holder-list': {
@@ -390,12 +650,23 @@ async function handle(sock, msg) {
   }
 }
 
-// Attach to whatever the holder already has, then take requests.
+// Attach to whatever the holder already has, then take requests. A session
+// in the restore file that the holder does not have went with an earlier
+// holder.
 const existing = await h.request({ op: 'list' });
 for (const m of existing.sessions) await attach(m.id);
 const attachedAt = Date.now();
+let gone = 0;
+for (const rec of Object.values(records)) {
+  if (sessions.has(rec.id) || rec.goneAt) continue;
+  rec.goneAt = attachedAt;
+  gone++;
+}
+if (gone) saveRecords();
 await listen(serverSock, (sock) => {
   sock.on('error', () => {});
   lines(sock, (msg) => handle(sock, msg));
 });
-log('server-start', { pid: process.pid, attached: existing.sessions.length, attachMs: attachedAt - t0 });
+log('server-start', { pid: process.pid, attached: existing.sessions.length, attachMs: attachedAt - t0, gone });
+await startNotes().catch((e) => log('notes-error', { error: e.message }));
+setInterval(() => saveUnsent().catch(() => {}), 1000);

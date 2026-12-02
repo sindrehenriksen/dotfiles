@@ -36,6 +36,22 @@ test('a permission card on a screen full of warnings shows none of them', () => 
   assert.ok(!c.tail.some((l) => /use an exact value/.test(l)));
 });
 
+// A 120-column prompt box holding `rows`, cursor on its last row.
+function boxScreen(rows) {
+  const lines = ['─'.repeat(120), `❯ ${rows[0]}`, ...rows.slice(1).map((r) => `  ${r}`), '─'.repeat(120), '  [I] status'];
+  return { lines, bright: lines, cursor: { x: 4, y: rows.length }, cols: 120, rows: lines.length, title: '' };
+}
+
+test('a line the box wrapped reads back as one line; a typed newline stays', () => {
+  // As a scratch session's box showed it: wrapped at the space before "from".
+  const long = 'a draft long enough to wrap in the prompt box: the ferry leaves at seven, the second one at nine, and the last one';
+  assert.equal(classify(boxScreen([long, 'from the north pier'])).box.text, `${long} from the north pier`);
+  assert.equal(classify(boxScreen(['first line', 'second line'])).box.text, 'first line\nsecond line');
+  const word = 'x'.repeat(118);
+  assert.equal(classify(boxScreen([word, 'yz'])).box.text, `${word}yz`);
+  assert.equal(classify(boxScreen(['before a blank', '', 'after'])).box.text, 'before a blank\n\nafter');
+});
+
 test('the session id is read from --session-id or --resume', () => {
   assert.equal(sessionIdOf(['--model', 'haiku', '--session-id', 'abc']), 'abc');
   assert.equal(sessionIdOf(['--resume', 'def', '-n', 'x']), 'def');

@@ -12,6 +12,9 @@
 //   cli.mjs keys   --dir D --id X --data JSON   raw keystrokes (a JSON string)
 //   cli.mjs kill   --dir D --id X               hang up one session
 //   cli.mjs stop   --dir D                      end every session and the holder
+//   cli.mjs restore --dir D [--ids X,Y]         bring back what the restore file
+//                                               has and the holder does not,
+//                                               unsent text included
 import fs from 'node:fs';
 import { client, startServer } from './lib/client.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
@@ -37,6 +40,8 @@ if (cmd === 'serve') {
   console.log(JSON.stringify(await startServer(opt.dir)));
   process.exit(0);
 }
+// After a crash or a restart nothing may be running; restore starts it.
+if (cmd === 'restore') await client(opt.dir).then((x) => x.close(), () => startServer(opt.dir));
 
 const c = await client(opt.dir);
 let r;
@@ -82,6 +87,10 @@ switch (cmd) {
     break;
   case 'stop':
     await c.call({ op: 'holder-shutdown' });
+    break;
+  case 'restore':
+    r = await c.call({ op: 'restore', ids: opt.ids?.split(',') }, 180000);
+    for (const x of r.results) console.log(JSON.stringify(x));
     break;
   default:
     console.error(`unknown command: ${cmd}`);

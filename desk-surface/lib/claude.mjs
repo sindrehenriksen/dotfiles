@@ -56,8 +56,24 @@ function readBox(screen) {
   const inside = cursor.y > top && cursor.y < bottom;
   const rows = [];
   for (let y = top + 1; y < bottom; y++) rows.push((bright?.[y] ?? lines[y]).slice(2).trimEnd());
-  const text = rows.join('\n').replace(/\s+$/, '');
+  const text = joinRows(rows, (screen.cols ?? lines[bottom].length) - 2).replace(/\s+$/, '');
   return { top, bottom, text, inside, status: lines.slice(bottom + 1) };
+}
+
+// The box wraps long lines at a space, dropping it, or mid-word when a word
+// fills the row. A row break counts as the box's own when the next row's
+// first word would not have fitted after it, and as a typed newline
+// otherwise. A newline typed exactly where the box would wrap reads as a
+// space; nothing on screen tells the two apart.
+function joinRows(rows, width) {
+  let text = rows[0] ?? '';
+  for (let i = 1; i < rows.length; i++) {
+    const prev = rows[i - 1];
+    const word = rows[i].split(' ')[0];
+    const sep = !rows[i] || !prev ? '\n' : prev.length >= width ? '' : prev.length + 1 + word.length > width ? ' ' : '\n';
+    text += sep + rows[i];
+  }
+  return text;
 }
 
 function readVim(statusRows) {
