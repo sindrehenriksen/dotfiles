@@ -45,7 +45,30 @@ test('Shift, Cmd or a non-slot key leaves the press to the terminal', () => {
   assert.equal(action(down('Digit5', { control: true, meta: true })), null);
   assert.equal(action(down('Digit5')), null);
   assert.equal(action(down('KeyS', { control: true, key: 's' })), null);
-  assert.equal(action(down('Digit1', { control: true })), null);
+  assert.equal(action(down('Backquote', { control: true })), null);
+  assert.equal(action(down('Digit1', { control: true, alt: true })), null);
+});
+
+test('Ctrl + the keys at either end of the slots: # stages the notes, & shows or hides the strip', () => {
+  assert.deepEqual(action(down('Equal', { control: true, key: '#' })), { type: 'notes' });
+  assert.deepEqual(action(down('Digit1', { control: true, key: '&' })), { type: 'strip' });
+  assert.equal(action(down('Equal', { control: true, shift: true })), null);
+  assert.equal(action(down('Equal')), null);
+});
+
+test('while a swap waits, any slot key finishes it, Esc cancels, and other keys cancel and pass on', () => {
+  const armed = { armed: 4 };
+  assert.deepEqual(action(down('Digit8'), armed), { type: 'swap', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { control: true }), armed), { type: 'swap', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { control: true, alt: true }), armed), { type: 'swap', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { alt: true }), armed), { type: 'swap', slot: 2 });
+  assert.deepEqual(action(down('Escape'), armed), { type: 'cancel' });
+  assert.deepEqual(action(down('KeyA', { key: 'a' }), armed), { type: 'cancel', pass: true });
+  assert.equal(action(down('ControlLeft', { control: true }), armed), null);
+  assert.equal(action(down('AltLeft', { alt: true }), armed), null);
+  assert.deepEqual(action({ ...down('Escape'), type: 'keyUp' }, armed), { type: 'none' });
+  assert.equal(action(down('Escape')), null);
+  assert.equal(action(down('Digit8')), null);
 });
 
 test('Ctrl+Tab and Ctrl+Shift+Tab cycle', () => {

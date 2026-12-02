@@ -106,3 +106,36 @@ test('apply routes key actions; none and unknown leave the desk as it was', () =
   assert.equal(apply(d, { type: 'cycle', dir: -1 }).stage, 'b');
   assert.equal(apply(d, { type: 'none' }), d);
 });
+
+test('a swap says what it did, and Esc (cancel) disarms and says so', () => {
+  const d = desk(['a', 'b', 'c']);
+  const armed = apply(d, { type: 'swap', slot: 1 });
+  assert.equal(armed.armed, 1);
+  assert.equal(armed.said, null);
+  assert.equal(apply(armed, { type: 'swap', slot: 3 }).said, 'swapped places 1 and 3');
+  const off = apply(armed, { type: 'cancel' });
+  assert.equal(off.armed, null);
+  assert.equal(off.said, 'swap cancelled');
+  assert.equal(apply(off, { type: 'focus', slot: 2 }).said, null);
+  assert.equal(apply(d, { type: 'cancel' }).said, null);
+});
+
+test('the notes take no place, can be staged, and stay staged while they exist', () => {
+  let d = place(empty(), ['a', 'notes', 'b'], 'notes');
+  assert.deepEqual(d.slots, ['a', 'b']);
+  assert.equal(d.notes, 'notes');
+  d = apply(d, { type: 'notes' });
+  assert.equal(d.stage, 'notes');
+  d = place(d, ['a', 'b'], 'notes');
+  assert.equal(d.stage, 'notes');
+  assert.equal(cycle(d, 1).stage, 'a');
+  assert.equal(place(d, ['a', 'b'], null).stage, 'a');
+  assert.equal(apply(place(empty(), ['a']), { type: 'notes' }).stage, 'a');
+});
+
+test('the key strip starts shown and one action flips it', () => {
+  const d = place(empty(), ['a']);
+  assert.equal(d.strip, true);
+  assert.equal(apply(d, { type: 'strip' }).strip, false);
+  assert.equal(apply(apply(d, { type: 'strip' }), { type: 'strip' }).strip, true);
+});

@@ -5,19 +5,22 @@
 //
 //   electron app/main.mjs --dir D [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
+//                         [--press Ctrl+Opt+Digit9,...]
 //
 // Keys are taken in `before-input-event`, before the page sees them, by
 // physical position (lib/keys.mjs). Everything else goes to the stage.
 // --log-keys appends every press with Ctrl, Opt or Cmd held, and every Tab,
 // to F as NDJSON, with the action it made; plain typing is never logged.
-// --shot draws the window at WxH, saves it and quits.
+// --shot draws the window at WxH, saves it and quits. --press first sends
+// those presses through the window's own input path (sendInputEvent, so
+// before-input-event sees them as typed), which needs no focus.
 import { app, BrowserWindow, ipcMain, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer } from '../lib/client.mjs';
-import { action, chord, SLOTS } from '../lib/keys.mjs';
+import { action, chord, SLOTS, NOTES_KEY, STRIP_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 
@@ -35,7 +38,7 @@ const shot = opt.shot ? path.resolve(opt.shot) : null;
 
 let d = desk.empty();
 try {
-  d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), armed: null };
+  d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), armed: null, said: null };
 } catch {}
 let win = null;
 let server = null;
@@ -44,20 +47,23 @@ const watched = new Set();
 
 function save() {
   if (shot) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip }), { mode: 0o600 });
 }
 
 const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.send(channel, msg);
 
-// Applies a change to the desk and tells the page and, when the stage moved,
-// the server (which keeps card answers off the staged session).
+// Applies a change to the desk and tells the page and, when the stage or a
+// place moved, the server (which keeps card answers off the staged session
+// and each session's place in the restore file).
 function update(next) {
-  const staged = d.stage;
+  const was = d;
   d = next;
   save();
   toPage('desk', d);
-  if (d.stage !== staged) server?.request({ op: 'stage', id: d.stage }).catch(() => {});
+  if (d.stage !== was.stage || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
 }
+
+const tellServer = () => server?.request({ op: 'stage', id: d.stage, slots: d.slots }).catch(() => {});
 
 async function connectServer() {
   try {
@@ -83,7 +89,7 @@ async function attach() {
     setTimeout(reattach, 1000);
   });
   toPage('status', '');
-  await server.request({ op: 'stage', id: d.stage });
+  await tellServer();
 }
 
 async function reattach() {
@@ -99,14 +105,18 @@ async function poll() {
   if (!server) return;
   const r = await server.request({ op: 'cards' });
   if (!r.ok) return;
-  const ids = r.cards.map((c) => c.id);
-  for (const id of ids) {
-    if (watched.has(id)) continue;
+  const ids = r.cards.filter((c) => c.kind !== 'notes').map((c) => c.id);
+  const notesId = r.cards.find((c) => c.kind === 'notes')?.id ?? null;
+  // A session gone with the holder has no pty to watch until it is restored.
+  for (const { id, state } of r.cards) {
+    if (watched.has(id) || state === 'gone') continue;
     watched.add(id);
     await server.request({ op: 'watch', id });
     if (grid) await server.request({ op: 'resize', id, ...grid }).catch(() => {});
   }
-  const next = desk.place(d, ids);
+  const gone = r.cards.filter((c) => c.state === 'gone').length;
+  toPage('status', gone ? `${gone} gone with the holder: node cli.mjs restore --dir ${dir} brings them back` : '');
+  const next = desk.place(d, ids, notesId);
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   toPage('cards', r.cards);
 }
@@ -121,15 +131,20 @@ function logKey(input, a) {
 }
 
 function onInput(event, input) {
-  const a = action(input);
-  if (a) event.preventDefault();
+  const a = action(input, { armed: d.armed });
+  if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') update(desk.apply(d, a));
   logKey(input, a);
 }
 
+// The stage's focus reports, for the session that just left it too: an
+// editor saves on losing focus and checks the file on gaining it.
+const FOCUS = /^\x1b\[[IO]$/;
+
 ipcMain.on('input', (_e, { id, data }) => {
   // Only the staged session takes typing; the other terminals only replay.
-  if (!server || id !== d.stage || isReport(data)) return;
+  if (!server || isReport(data) || !watched.has(id)) return;
+  if (id !== d.stage && !FOCUS.test(data)) return;
   server.request({ op: 'keys', id, data }).catch(() => {});
 });
 
@@ -143,7 +158,9 @@ ipcMain.on('size', async (_e, { box, cell }) => {
   for (const id of watched) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
 });
 
-ipcMain.on('click', (_e, { slot, kind }) => update(desk.apply(d, { type: kind, slot })));
+ipcMain.on('click', (_e, { slot, kind }) => {
+  if (kind === 'open' || kind === 'notes') update(desk.apply(d, { type: kind, slot }));
+});
 
 function createWindow() {
   const [w, h] = (opt.size || '1512x982').split('x').map(Number);
@@ -169,7 +186,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('before-input-event', onInput);
   win.webContents.on('did-finish-load', () => {
-    toPage('legend', SLOTS);
+    toPage('legend', { slots: SLOTS, notes: NOTES_KEY, strip: STRIP_KEY });
     toPage('desk', d);
     if (opt['log-keys']) toPage('key', null);
   });
@@ -179,10 +196,27 @@ function createWindow() {
   if (!shot) win.once('ready-to-show', () => win.showInactive());
 }
 
+// "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
+// the US layout names it, from which Chromium derives the physical code.
+const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`' };
+function press(spec) {
+  const parts = spec.split('+');
+  const code = parts.pop();
+  const modifiers = parts.map((m) => ({ Ctrl: 'control', Opt: 'alt', Shift: 'shift', Cmd: 'meta' })[m]);
+  const keyCode = KEY_OF_CODE[code] ?? code.replace(/^Digit|^Key/, '');
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+}
+
 async function takeShot() {
   if (opt.open) d = { ...d, open: opt.open.split(',').map((n) => d.slots[Number(n) - 1]).filter(Boolean) };
   toPage('desk', d);
   await new Promise((r) => setTimeout(r, Number(opt.wait || 4000)));
+  for (const p of opt.press ? opt.press.split(',') : []) {
+    press(p);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (opt.press) await new Promise((r) => setTimeout(r, 1000));
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
   console.log(JSON.stringify({ shot, size: img.getSize() }));
@@ -190,6 +224,9 @@ async function takeShot() {
 }
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+// A screenshot run is no app on the desktop at all: no Dock icon, never
+// active, so it cannot come in front of anything or take focus.
+if (shot) app.dock?.hide();
 app.on('window-all-closed', () => app.quit());
 app.whenReady().then(async () => {
   await attach();

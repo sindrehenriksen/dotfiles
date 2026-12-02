@@ -9,10 +9,16 @@
 //   { slots: [id | null, ...]   slot N is slots[N - 1]
 //     stage: id | null
 //     armed: slot | null        the first key of a swap
-//     open:  [id, ...] }        cards showing their last lines
+//     open:  [id, ...]          cards showing their last lines
+//     notes: id | null          the notes, pinned below the places, no slot
+//     strip: bool               the key strip shown
+//     said:  text | null }      what the last swap step did, for a moment
+//
+// A session gone with the holder keeps its place until it is restored,
+// since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, armed: null, open: [] };
+  return { slots: [], stage: null, armed: null, open: [], notes: null, strip: true, said: null };
 }
 
 function trim(slots) {
@@ -28,12 +34,14 @@ export function slotOfId(d, id) {
   return i < 0 ? null : i + 1;
 }
 
-// Brings the places in line with the sessions that exist.
-export function place(d, ids) {
-  const live = new Set(ids);
+// Brings the places in line with the sessions that exist, and the notes
+// (`notes`, an id or null), which take no place but can be staged.
+export function place(d, ids, notes = null) {
+  d = { ...d, notes };
+  const live = new Set(notes ? [...ids, notes] : ids);
   const slots = d.slots.map((id) => (id != null && live.has(id) ? id : null));
   for (const id of ids) {
-    if (slots.includes(id)) continue;
+    if (id === notes || slots.includes(id)) continue;
     const free = slots.indexOf(null);
     if (free >= 0) slots[free] = id;
     else slots.push(id);
@@ -58,12 +66,20 @@ export function cycle(d, dir) {
 }
 
 export function swap(d, slot) {
-  if (d.armed == null) return { ...d, armed: slot };
-  if (d.armed === slot) return { ...d, armed: null };
+  if (d.armed == null) return { ...d, armed: slot, said: null };
+  if (d.armed === slot) return { ...d, armed: null, said: 'swap cancelled' };
   const slots = [...d.slots];
   while (slots.length < Math.max(d.armed, slot)) slots.push(null);
   [slots[d.armed - 1], slots[slot - 1]] = [slots[slot - 1], slots[d.armed - 1]];
-  return { ...d, slots: trim(slots), armed: null };
+  return { ...d, slots: trim(slots), armed: null, said: `swapped places ${d.armed} and ${slot}` };
+}
+
+export function cancel(d) {
+  return d.armed == null ? d : { ...d, armed: null, said: 'swap cancelled' };
+}
+
+export function stageNotes(d) {
+  return d.notes == null ? d : { ...d, stage: d.notes, armed: null };
 }
 
 export function toggleOpen(d, slot) {
@@ -73,16 +89,24 @@ export function toggleOpen(d, slot) {
   return { ...d, open, armed: null };
 }
 
+// What a swap step said lasts until the next action.
 export function apply(d, a) {
+  const was = { ...d, said: null };
   switch (a.type) {
     case 'focus':
-      return focus(d, a.slot);
+      return focus(was, a.slot);
     case 'cycle':
-      return cycle(d, a.dir);
+      return cycle(was, a.dir);
     case 'swap':
-      return swap(d, a.slot);
+      return swap(was, a.slot);
     case 'open':
-      return toggleOpen(d, a.slot);
+      return toggleOpen(was, a.slot);
+    case 'cancel':
+      return cancel(was);
+    case 'notes':
+      return stageNotes(was);
+    case 'strip':
+      return { ...was, strip: !d.strip };
     default:
       return d;
   }
