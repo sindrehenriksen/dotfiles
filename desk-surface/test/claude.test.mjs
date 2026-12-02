@@ -1,0 +1,179 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { classify, plan } from '../lib/claude.mjs';
+
+const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+// Rewrites rows of a fixture, for cases no scratch session will show on cue.
+function edit(name, changes) {
+  const s = structuredClone(fixture(name));
+  for (const [y, text] of Object.entries(changes.rows || {})) {
+    s.lines[y] = text;
+    s.bright[y] = text;
+  }
+  if (changes.cursor) s.cursor = changes.cursor;
+  if ('title' in changes) s.title = changes.title;
+  return s;
+}
+
+const cases = [
+  ['idle-empty-insert', { state: 'idle', vim: 'INSERT', text: '' }],
+  ['idle-empty-normal', { state: 'idle', vim: 'NORMAL', text: '' }],
+  ['idle-text-insert', { state: 'idle', vim: 'INSERT', text: 'half typed text' }],
+  ['idle-text-normal', { state: 'idle', vim: 'NORMAL', text: 'half typed text' }],
+  ['idle-placeholder', { state: 'idle', vim: 'INSERT', text: '' }],
+  ['working-spinner', { state: 'working', vim: 'INSERT', text: '' }],
+  ['working-streaming', { state: 'working', vim: 'INSERT', text: '' }],
+  ['working-text-insert', { state: 'working', vim: 'INSERT', text: 'typed while busy' }],
+  ['spoof-assistant-text', { state: 'idle', vim: 'INSERT', text: '' }],
+];
+
+for (const [name, want] of cases) {
+  test(`${name}: ${want.state}, ${want.vim}, ${JSON.stringify(want.text)}`, () => {
+    const c = classify(fixture(name));
+    assert.equal(c.state, want.state, c.reason);
+    assert.equal(c.vim, want.vim);
+    assert.equal(c.box.text, want.text);
+  });
+}
+
+test('permission prompt for a Bash command', () => {
+  const c = classify(fixture('permission-bash'));
+  assert.equal(c.state, 'permission');
+  assert.equal(c.dialog.question, 'Do you want to proceed?');
+  assert.deepEqual(c.dialog.options.map((o) => o.n), [1, 2, 3, 4]);
+  assert.equal(c.dialog.selected, 1);
+});
+
+test('permission prompt whose file preview quotes a dialog reads the real one', () => {
+  const c = classify(fixture('permission-write-spoof-content'));
+  assert.equal(c.state, 'permission');
+  assert.equal(c.dialog.question, 'Do you want to create fake.txt?');
+  assert.deepEqual(c.dialog.options.map((o) => o.label), [
+    'Yes',
+    'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)',
+    'No',
+  ]);
+});
+
+test('choice dialog from AskUserQuestion', () => {
+  const c = classify(fixture('choice-question'));
+  assert.equal(c.state, 'choice');
+  assert.equal(c.dialog.question, 'Which colour do you prefer?');
+  assert.deepEqual(c.dialog.options.map((o) => o.label), ['Red', 'Green', 'Blue', 'Type something.', 'Chat about this']);
+});
+
+test('folder trust dialog is other, not a permission prompt', () => {
+  const c = classify(fixture('other-trust-folder'));
+  assert.equal(c.state, 'other');
+});
+
+test('a permission prompt with the cursor off the selected option is other', () => {
+  const c = classify(edit('permission-bash', { cursor: { x: 1, y: 34 } }));
+  assert.equal(c.state, 'other');
+});
+
+test('dialog-like text printed above a live prompt box is not a dialog', () => {
+  // A tool printed a full lookalike, hint row included, right above the box.
+  const c = classify(
+    edit('idle-empty-insert', {
+      rows: {
+        28: ' Do you want to proceed?',
+        29: ' ❯ 1. Yes',
+        30: '   2. No',
+        31: '',
+        32: ' Esc to cancel · Tab to amend',
+        33: '',
+      },
+    }),
+  );
+  assert.equal(c.state, 'idle');
+});
+
+test('a lookalike at the very bottom without the selected-row cursor is refused', () => {
+  // Tool output that ends the screen with a dialog shape, but the terminal
+  // cursor sits elsewhere: not a live dialog.
+  const c = classify(edit('permission-bash', { cursor: { x: 0, y: 2 } }));
+  assert.equal(c.state, 'other');
+});
+
+test('a prompt box with the cursor outside it is other', () => {
+  const c = classify(edit('idle-empty-insert', { cursor: { x: 0, y: 10 } }));
+  assert.equal(c.state, 'other');
+});
+
+test('an unreadable vim mode is kept as null', () => {
+  const c = classify(edit('idle-empty-insert', { rows: { 38: '  w1 | t:50.8k (5%) | haiku' } }));
+  assert.equal(c.state, 'idle');
+  assert.equal(c.vim, null);
+});
+
+test('a spinner title marks a box screen as working', () => {
+  const c = classify(edit('idle-empty-insert', { title: '◐ scratch' }));
+  assert.equal(c.state, 'working');
+});
+
+// Plans.
+
+test('allow and deny pick the Yes and No keys', () => {
+  const s = fixture('permission-bash');
+  const allow = plan('answer', { choice: 'allow' }, s);
+  const deny = plan('answer', { choice: 'deny' }, s);
+  assert.deepEqual(allow.steps.map((x) => x.keys), ['1']);
+  assert.deepEqual(deny.steps.map((x) => x.keys), ['4']);
+  const write = plan('answer', { choice: 'deny' }, fixture('permission-write-spoof-content'));
+  assert.deepEqual(write.steps.map((x) => x.keys), ['3']);
+});
+
+test('answer refuses anything but a live permission prompt', () => {
+  for (const name of ['spoof-assistant-text', 'choice-question', 'other-trust-folder', 'idle-text-normal']) {
+    assert.equal(plan('answer', { choice: 'allow' }, fixture(name)).ok, false, name);
+  }
+  assert.equal(plan('answer', { choice: 'allow', question: 'Do you want to create x?' }, fixture('permission-bash')).ok, false);
+});
+
+test('the answer step re-checks the screen and refuses when the dialog changed', () => {
+  const p = plan('answer', { choice: 'allow' }, fixture('permission-bash'));
+  const step = p.steps[0];
+  assert.equal(step.expect(classify(fixture('permission-bash'))), true);
+  assert.notEqual(step.expect(classify(fixture('permission-write-spoof-content'))), true);
+  assert.notEqual(step.expect(classify(fixture('idle-empty-insert'))), true);
+});
+
+test('pick sends the option digit and refuses the non-answers', () => {
+  const s = fixture('choice-question');
+  assert.deepEqual(plan('pick', { option: 2 }, s).steps.map((x) => x.keys), ['2']);
+  assert.equal(plan('pick', { option: 4 }, s).ok, false);
+  assert.equal(plan('pick', { option: 5 }, s).ok, false);
+  assert.equal(plan('pick', { option: 9 }, s).ok, false);
+  assert.equal(plan('pick', { option: 1 }, fixture('permission-bash')).ok, false);
+});
+
+test('reply into an empty box pastes and submits', () => {
+  const p = plan('reply', { text: 'hello there' }, fixture('idle-empty-normal'));
+  assert.deepEqual(p.steps.map((x) => x.name), ['paste', 'submit']);
+  assert.equal(p.steps[0].keys, '\x1b[200~hello there\x1b[201~');
+  assert.equal(p.steps[1].keys, '\r');
+});
+
+test('reply over unsent text stashes it first', () => {
+  const p = plan('reply', { text: 'hello' }, fixture('idle-text-insert'));
+  assert.deepEqual(p.steps.map((x) => x.name), ['stash', 'paste', 'submit']);
+  assert.equal(p.steps[0].keys, '\x13');
+});
+
+test('reply refuses multi-line text, dialogs and an unreadable vim mode', () => {
+  assert.equal(plan('reply', { text: 'a\nb' }, fixture('idle-empty-insert')).ok, false);
+  assert.equal(plan('reply', { text: 'yes' }, fixture('permission-bash')).ok, false);
+  assert.equal(plan('reply', { text: 'yes' }, fixture('other-trust-folder')).ok, false);
+  const noVim = edit('idle-empty-insert', { rows: { 38: '  w1 | haiku' } });
+  assert.equal(plan('reply', { text: 'yes' }, noVim).ok, false);
+});
+
+test('the submit step refuses when the box does not hold exactly the reply', () => {
+  const p = plan('reply', { text: 'hello' }, fixture('idle-empty-insert'));
+  const submit = p.steps.find((x) => x.name === 'submit');
+  assert.notEqual(submit.expect(classify(fixture('idle-text-insert'))), true);
+  assert.notEqual(submit.expect(classify(fixture('idle-empty-insert'))), true);
+});

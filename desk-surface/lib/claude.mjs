@@ -1,0 +1,272 @@
+// Everything that knows what Claude Code's screen looks like, and which keys
+// answer it, lives in this file: reading the prompt box, the vim mode and the
+// dialogs, and the keystroke plans for answering them. When Claude Code
+// changes its screen, this is the file that changes.
+//
+// A screen is { lines, bright, cursor: {x, y}, title? } as the server reads
+// it: `lines` the text of each row, `bright` the same with dim cells blanked.
+// Read with CLAUDE_CODE_NO_FLICKER=1 (the alternate screen), at the width the
+// session was started with.
+
+const BORDER = /^─{10,}(?: .+ ─)?$/;
+const PURE_BORDER = /^─{10,}$/;
+const OPTION = /^ ?(❯)? *(\d+)\. (.+)$/;
+// The owner's status line puts the vim mode letter first, in brackets.
+const VIM = /^ {0,4}\[([INV])\](?: |$)/;
+const VIM_NAMES = { I: 'INSERT', N: 'NORMAL', V: 'VISUAL' };
+// Title glyphs: a spinner while a turn runs, ✳ when idle or waiting.
+const TITLE_SPINNER = /^[◐◓◑◒⠁-⣿]/;
+const TITLE_IDLE = /^✳/;
+// The spinner row above the box while a turn runs, e.g. "✢ Propagating…" or
+// "· Propagating… (0s · thinking)". Not shown while text streams, so the
+// title glyph is the main signal.
+const SPINNER_ROW = /^[·✢✳✶✻✽*] \S+…(?: \(.*\))?$/;
+
+function lastNonEmpty(lines) {
+  for (let y = lines.length - 1; y >= 0; y--) if (lines[y].trim()) return y;
+  return -1;
+}
+
+// The prompt box: a border, one or more rows starting with "❯ " then "  ",
+// and a plain border; below it only the status rows. The cursor must be
+// inside it. Returns null when the screen does not have exactly that shape.
+function readBox(screen) {
+  const { lines, bright, cursor } = screen;
+  let bottom = -1;
+  for (let y = lines.length - 1; y >= 0; y--) {
+    if (BORDER.test(lines[y])) {
+      bottom = y;
+      break;
+    }
+  }
+  if (bottom < 2 || !PURE_BORDER.test(lines[bottom])) return null;
+  let top = -1;
+  for (let y = bottom - 1; y >= 0; y--) {
+    if (BORDER.test(lines[y])) {
+      top = y;
+      break;
+    }
+  }
+  if (top < 0 || bottom - top < 2) return null;
+  // The box pads the "❯" with a no-break space once it holds text.
+  if (!/^❯(?:[  ]|$)/.test(lines[top + 1])) return null;
+  for (let y = top + 2; y < bottom; y++) if (!/^[  ]{2}|^$/.test(lines[y])) return null;
+  const inside = cursor.y > top && cursor.y < bottom;
+  const rows = [];
+  for (let y = top + 1; y < bottom; y++) rows.push((bright?.[y] ?? lines[y]).slice(2).trimEnd());
+  const text = rows.join('\n').replace(/\s+$/, '');
+  return { top, bottom, text, inside, status: lines.slice(bottom + 1) };
+}
+
+function readVim(statusRows) {
+  for (const row of statusRows) {
+    const m = VIM.exec(row);
+    if (m) return VIM_NAMES[m[1]];
+  }
+  return null;
+}
+
+// A dialog sits at the bottom: its last row is a border, the row above it a
+// key hint, and above that a numbered list with exactly one row marked ❯,
+// which is where the cursor is. Reading upwards from the hint keeps text
+// printed higher up (by a tool, or quoted in the dialog's own preview) out of
+// the reading: only the list directly above the hint counts.
+function readDialog(screen) {
+  const { lines, cursor } = screen;
+  const last = lastNonEmpty(lines);
+  if (last < 3 || !BORDER.test(lines[last])) return null;
+  let y = last - 1;
+  while (y >= 0 && !lines[y].trim()) y--;
+  const hint = lines[y]?.trim() ?? '';
+  if (!/Esc to cancel/.test(hint)) return null;
+  const hintRow = y;
+  y--;
+  while (y >= 0 && !lines[y].trim()) y--;
+  const options = [];
+  let selectedRow = -1;
+  for (; y >= 0; y--) {
+    const line = lines[y];
+    const m = OPTION.exec(line);
+    if (m) {
+      options.unshift({ n: Number(m[2]), label: m[3].trim(), row: y, selected: !!m[1] });
+      if (m[1]) selectedRow = y;
+      continue;
+    }
+    // Inside a list: an option's description (indented further) or the
+    // border a choice dialog draws above its last option.
+    if (options.length && (/^ {4,}\S/.test(line) || PURE_BORDER.test(line))) continue;
+    if (!options.length && PURE_BORDER.test(line)) continue;
+    break;
+  }
+  if (!options.length) return null;
+  while (y >= 0 && !lines[y].trim()) y--;
+  const question = (lines[y] ?? '').trim();
+  const numbersInOrder = options.every((o, i) => o.n === i + 1);
+  const selected = options.filter((o) => o.selected);
+  // The region the dialog owns: up to the full-width border above it.
+  let regionTop = y;
+  while (regionTop > 0 && !PURE_BORDER.test(lines[regionTop])) regionTop--;
+  const header = lines.slice(regionTop + 1, y).map((l) => l.trim()).filter(Boolean);
+  return {
+    hint,
+    hintRow,
+    question,
+    questionRow: y,
+    header,
+    options: options.map(({ n, label }) => ({ n, label })),
+    selected: selected.length === 1 ? selected[0].n : null,
+    cursorOnSelected: selected.length === 1 && cursor.y === selectedRow,
+    numbersInOrder,
+  };
+}
+
+function dialogKind(d) {
+  if (!d.numbersInOrder || d.selected == null || !d.cursorOnSelected) return null;
+  const permission = /^Do you want to /.test(d.question) && /Tab to amend/.test(d.hint);
+  const choice = /^Enter to select/.test(d.hint) && d.header.some((h) => /^[☐☒✔]/.test(h));
+  if (permission === choice) return null;
+  return permission ? 'permission' : 'choice';
+}
+
+// The reading of a screen. `state` is one of idle, working, permission,
+// choice, other; anything not confidently one of the first four is other,
+// with the reason.
+export function classify(screen) {
+  const title = screen.title ?? null;
+  const dialog = readDialog(screen);
+  if (dialog) {
+    const kind = dialogKind(dialog);
+    if (kind) return { state: kind, dialog, title };
+    return { state: 'other', reason: 'dialog not recognised', dialog, title };
+  }
+  const box = readBox(screen);
+  if (box) {
+    const vim = readVim(box.status);
+    if (!box.inside) return { state: 'other', reason: 'cursor outside the prompt box', box, vim, title };
+    const above = screen.lines.slice(Math.max(0, box.top - 3), box.top).map((l) => l.trim());
+    const spinning = (title && TITLE_SPINNER.test(title)) || above.some((l) => SPINNER_ROW.test(l));
+    const state = spinning ? 'working' : 'idle';
+    return { state, box: { text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
+  }
+  return { state: 'other', reason: 'no prompt box and no dialog', title };
+}
+
+const ESC = '\x1b';
+const pasted = (text) => `${ESC}[200~${text}${ESC}[201~`;
+
+// Keystroke plans. Each step names what the screen must read right before
+// its keys go out (`expect` returns true or a reason to refuse); the server
+// re-reads the screen for every step and refuses on the first mismatch, so
+// nothing is typed into a screen that has changed since it was read.
+//
+//   reply  { text }       one line into the prompt box, submitted
+//   answer { choice }     allow (once) or deny a permission prompt
+//   pick   { option }     a numbered option in a choice dialog
+//   expected              for answer and pick: { question } the dialog
+//                         must still show, so the answer goes to the
+//                         prompt that was read and not a later one
+export function plan(kind, params, screen) {
+  const now = classify(screen);
+  if (kind === 'reply') return planReply(params, now);
+  if (kind === 'answer') return planAnswer(params, now);
+  if (kind === 'pick') return planPick(params, now);
+  return { ok: false, reason: `unknown kind: ${kind}` };
+}
+
+function planReply({ text }, now) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'empty reply' };
+  if (/[\r\n\x00-\x08\x0b-\x1f\x7f]/.test(text)) return { ok: false, reason: 'reply must be one line of plain text' };
+  if (now.state !== 'idle' && now.state !== 'working') return { ok: false, reason: `not at the prompt box (${now.state}${now.reason ? ': ' + now.reason : ''})` };
+  // A paste lands as text in INSERT and NORMAL alike, and Enter submits from
+  // both, so no mode switch is sent. VISUAL would replace a selection, and an
+  // unknown mode means the screen is not the one this was built against.
+  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: `vim mode not readable as INSERT or NORMAL (${now.vim})` };
+  const steps = [];
+  const atBox = (c) => (c.state === 'idle' || c.state === 'working' ? true : `left the prompt box (${c.state})`);
+  if (!now.box.empty) {
+    const unsent = now.box.text;
+    steps.push({
+      name: 'stash',
+      expect: (c) => (atBox(c) === true && c.box.text === unsent ? true : 'prompt box changed before stash'),
+      keys: '\x13',
+    });
+  }
+  steps.push({
+    name: 'paste',
+    expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.empty ? true : `prompt box not empty: ${JSON.stringify(c.box.text)}`),
+    keys: pasted(text),
+  });
+  steps.push({
+    name: 'submit',
+    expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.text === text ? true : `prompt box reads ${JSON.stringify(c.box.text)}, not the reply`),
+    keys: '\r',
+  });
+  return { ok: true, steps };
+}
+
+function sameDialog(question, kind) {
+  return (c) => {
+    if (c.state !== kind) return `not a ${kind} dialog (${c.state}${c.reason ? ': ' + c.reason : ''})`;
+    if (question != null && c.dialog.question !== question) return `dialog asks ${JSON.stringify(c.dialog.question)}, not the one read`;
+    return true;
+  };
+}
+
+export function permissionKey(dialog, choice) {
+  const allow = dialog.options.find((o) => o.label === 'Yes');
+  const deny = dialog.options.find((o) => /^No(?:,|$)/.test(o.label));
+  const o = choice === 'allow' ? allow : choice === 'deny' ? deny : null;
+  return o ? String(o.n) : null;
+}
+
+function planAnswer({ choice, question }, now) {
+  if (now.state !== 'permission') return { ok: false, reason: `not a permission prompt (${now.state}${now.reason ? ': ' + now.reason : ''})` };
+  if (question != null && now.dialog.question !== question) return { ok: false, reason: 'a different prompt than the one read' };
+  const key = permissionKey(now.dialog, choice);
+  if (!key) return { ok: false, reason: `no option for ${choice}` };
+  const q = now.dialog.question;
+  return {
+    ok: true,
+    steps: [
+      {
+        name: choice,
+        expect: (c) => {
+          const same = sameDialog(q, 'permission')(c);
+          if (same !== true) return same;
+          return permissionKey(c.dialog, choice) === key ? true : 'options changed';
+        },
+        keys: key,
+      },
+    ],
+  };
+}
+
+// "Type something." and "Chat about this" open a text field or leave the
+// dialog; they are not answers a card gives.
+const NOT_ANSWERS = /^(Type something\.?|Chat about this)$/;
+
+function planPick({ option, question }, now) {
+  if (now.state !== 'choice') return { ok: false, reason: `not a choice dialog (${now.state}${now.reason ? ': ' + now.reason : ''})` };
+  if (question != null && now.dialog.question !== question) return { ok: false, reason: 'a different question than the one read' };
+  const o = now.dialog.options.find((x) => x.n === option);
+  if (!o || NOT_ANSWERS.test(o.label) || option > 9) return { ok: false, reason: `no option ${option} to pick` };
+  const q = now.dialog.question;
+  // A digit picks and submits a single-question dialog at once; an Enter
+  // after it would land in the prompt box.
+  return {
+    ok: true,
+    steps: [
+      {
+        name: `pick ${option}`,
+        expect: (c) => {
+          const same = sameDialog(q, 'choice')(c);
+          if (same !== true) return same;
+          const now = c.dialog.options.find((x) => x.n === option);
+          return now && now.label === o.label ? true : 'options changed';
+        },
+        keys: String(option),
+      },
+    ],
+    label: o.label,
+  };
+}
