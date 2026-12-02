@@ -1,0 +1,95 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { card, classify, plan, withoutStartupWarnings, sessionIdOf, resumeArgs, transcriptFile, lastFromTranscript, firstParagraph } from '../lib/claude.mjs';
+
+const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+const flat = (rows) => rows.join('\n');
+
+test('a card leaves the start-up permission-rule warnings out of its tail', () => {
+  const c = card(fixture('idle-startup-warnings'), 40);
+  assert.ok(!c.tail.some((l) => /Allow rule|use an exact value/.test(l)), flat(c.tail));
+  assert.equal(c.tail[0], '❯ In two short paragraphs, say what a tide table is for. No tools.');
+  assert.match(c.tail.at(-1), /done/);
+  assert.equal(c.now, 'nothing running');
+});
+
+test('a warning wrapped over several rows is left out whole, and what follows is kept', () => {
+  const rows = [
+    '⚠ Allow rule Bash(git -C * worktree remove --force',
+    '*.claude/worktrees/*) allows any option at its * · use an exact value',
+    '⚠ Allow rule Bash(git -C * fetch) allows any option at its * · use an',
+    'exact value',
+    '',
+    '❯ hello',
+    '⚠ Something else worth seeing',
+  ];
+  assert.deepEqual(withoutStartupWarnings(rows), ['', '❯ hello', '⚠ Something else worth seeing']);
+});
+
+test('a permission card on a screen full of warnings shows none of them', () => {
+  const s = fixture('permission-bash');
+  const warned = { ...s, lines: [...s.lines], bright: [...s.bright] };
+  for (let y = 0; y < 4; y++) warned.lines[y] = warned.bright[y] = `⚠ Allow rule Bash(x${y} *) allows any option at its * · use an exact value`;
+  const c = card(warned);
+  assert.equal(c.state, 'permission');
+  assert.ok(!c.tail.some((l) => /use an exact value/.test(l)));
+});
+
+test('the session id is read from --session-id or --resume', () => {
+  assert.equal(sessionIdOf(['--model', 'haiku', '--session-id', 'abc']), 'abc');
+  assert.equal(sessionIdOf(['--resume', 'def', '-n', 'x']), 'def');
+  assert.equal(sessionIdOf(['--model', 'haiku']), null);
+});
+
+test('resume args swap --session-id for --resume when there is a transcript, and keep the rest', () => {
+  const args = ['--settings', 'f.json', '--session-id', 'abc', '-n', 'name'];
+  assert.deepEqual(resumeArgs(args, true), ['--settings', 'f.json', '-n', 'name', '--resume', 'abc']);
+  assert.deepEqual(resumeArgs(args, false), ['--settings', 'f.json', '-n', 'name', '--session-id', 'abc']);
+  assert.deepEqual(resumeArgs(['--resume', 'abc'], true), ['--resume', 'abc']);
+});
+
+test('the transcript sits under the seat, named by the directory and the session id', () => {
+  assert.equal(transcriptFile('/seat', '/private/var/t/s1', 'abc'), '/seat/projects/-private-var-t-s1/abc.jsonl');
+});
+
+const rec = (o) => JSON.stringify(o);
+test('last message: the latest assistant text, joined across the records of one message', () => {
+  const text = [
+    '{"cut line',
+    rec({ type: 'user', message: { role: 'user', content: 'say hi' } }),
+    rec({ type: 'assistant', message: { id: 'm1', content: [{ type: 'thinking', thinking: 'hmm' }] } }),
+    rec({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'First part.\n\nSecond paragraph.' }] } }),
+    rec({ type: 'assistant', message: { id: 'm1', content: [{ type: 'text', text: 'Third.' }] } }),
+    rec({ type: 'assistant', isSidechain: true, message: { id: 'm2', content: [{ type: 'text', text: 'a subagent' }] } }),
+    rec({ type: 'assistant', message: { id: 'm3', content: [{ type: 'tool_use', name: 'Bash', input: {} }] } }),
+    rec({ type: 'last-prompt', lastPrompt: 'x' }),
+  ].join('\n');
+  const last = lastFromTranscript(text);
+  assert.equal(last, 'First part.\n\nSecond paragraph.\n\nThird.');
+  assert.equal(firstParagraph(last), 'First part.');
+});
+
+test('no assistant text means no last message', () => {
+  assert.equal(lastFromTranscript(rec({ type: 'user', message: { content: 'x' } })), null);
+  assert.equal(lastFromTranscript(''), null);
+  assert.equal(firstParagraph(null), null);
+});
+
+test('restore pastes saved text into an empty idle box, unsubmitted, then checks it', () => {
+  const p = plan('restore', { text: 'line one\nline two' }, fixture('idle-empty-normal'));
+  assert.ok(p.ok, p.reason);
+  assert.deepEqual(p.steps.map((s) => s.name), ['paste', 'check']);
+  assert.equal(p.steps[0].keys, '\x1b[200~line one\rline two\x1b[201~');
+  assert.ok(!p.steps.some((s) => s.keys?.endsWith('\r') && !s.keys.includes('\x1b[201~')));
+  assert.equal(p.steps[1].keys, undefined);
+  const typed = classify(fixture('idle-text-insert'));
+  assert.match(p.steps[1].expect(typed), /not the saved text/);
+});
+
+test('restore refuses a box that already holds text, a dialog, and empty text', () => {
+  assert.match(plan('restore', { text: 'x' }, fixture('idle-text-insert')).steps[0].expect(classify(fixture('idle-text-insert'))), /not empty/);
+  assert.equal(plan('restore', { text: 'x' }, fixture('permission-bash')).ok, false);
+  assert.equal(plan('restore', { text: '  ' }, fixture('idle-empty-insert')).ok, false);
+  assert.equal(plan('restore', { text: 'a\x07b' }, fixture('idle-empty-insert')).ok, false);
+});

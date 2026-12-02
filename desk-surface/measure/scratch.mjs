@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 // Variables a scratch session must not inherit from the shell that started
 // the harness: another session's identity, a terminal it is not in, another
@@ -26,7 +27,7 @@ export function claudeBinary() {
   return execFileSync('/bin/sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim() || 'claude';
 }
 
-export function launch({ root, id, configDir = process.env.CLAUDE_CONFIG_DIR, extraSettings, model = 'haiku', permissionMode = 'default', args = [] }) {
+export function launch({ root, id, configDir = process.env.CLAUDE_CONFIG_DIR, extraSettings, model = 'haiku', permissionMode = 'default', args = [], sessionId = randomUUID() }) {
   const cwd = path.join(root, id);
   fs.mkdirSync(cwd, { recursive: true });
   const state = path.join(root, '.state');
@@ -55,7 +56,7 @@ export function launch({ root, id, configDir = process.env.CLAUDE_CONFIG_DIR, ex
   return {
     id,
     file: claudeBinary(),
-    args: ['--settings', settingsFile, '--model', model, '--permission-mode', permissionMode, '-n', `desk-surface-${id}`, ...args],
+    args: ['--settings', settingsFile, '--model', model, '--permission-mode', permissionMode, '-n', `desk-surface-${id}`, '--session-id', sessionId, ...args],
     cwd,
     env,
   };

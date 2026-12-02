@@ -21,6 +21,8 @@ const TITLE_IDLE = /^✳/;
 // "· Propagating… (0s · thinking)". Not shown while text streams, so the
 // title glyph is the main signal.
 const SPINNER_ROW = /^[·✢✳✶✻✽*] \S+…(?: \(.*\))?$/;
+// The effort level, right-aligned on the row above the box: "◐ medium · /effort".
+const EFFORT_ROW = /^[○◐◓◑◒●] \S+ · \/effort$/;
 
 function lastNonEmpty(lines) {
   for (let y = lines.length - 1; y >= 0; y--) if (lines[y].trim()) return y;
@@ -159,15 +161,16 @@ export function classify(screen) {
 //   now      what it is doing: "nothing running", the spinner row, or what
 //            a dialog asks
 //   last     the first paragraph of the last message on screen (tool calls
-//            are not messages)
+//            are not messages); the server prefers the transcript's
 //   tail     the last rows of the conversation above the box or dialog
 //   detail   a permission prompt's lines between its title and question
 //   unsent   text sitting in the prompt box
+// The start-up warnings are left out of all of them.
 export function card(screen, tailRows = 8) {
   const c = classify(screen);
   const { lines } = screen;
   const top = c.box?.top ?? c.dialog?.top ?? lines.length;
-  const above = lines.slice(0, top);
+  const above = withoutStartupWarnings(lines.slice(0, top));
 
   let now;
   let detail = [];
@@ -188,10 +191,28 @@ export function card(screen, tailRows = 8) {
     needsYou: c.state === 'permission' || c.state === 'choice',
     now,
     last: lastMessage(above),
-    tail: above.map((l) => l.trim()).filter((l) => l && !PURE_BORDER.test(l)).slice(-tailRows),
+    tail: above.map((l) => l.trim()).filter((l) => l && !PURE_BORDER.test(l) && !EFFORT_ROW.test(l)).slice(-tailRows),
     detail,
     unsent: c.box?.text ?? '',
   };
+}
+
+// At start Claude Code lists every permission rule it finds too broad, one
+// "⚠ Allow rule … use an exact value" row each, wrapped at the screen width.
+// A seat with many such rules fills the screen with them. A wrapped row
+// continues until a blank row or the next marked one.
+const STARTUP_WARNING = /^⚠ (?:Allow|Deny|Ask) rule /;
+const MARK = /^[⚠❯⏺✻✳·✢✶✽*] /;
+
+export function withoutStartupWarnings(rows) {
+  const kept = [];
+  let inWarning = false;
+  for (const row of rows) {
+    if (STARTUP_WARNING.test(row)) inWarning = true;
+    else if (!row.trim() || MARK.test(row)) inWarning = false;
+    if (!inWarning) kept.push(row);
+  }
+  return kept;
 }
 
 const NAMED_BORDER = /^─{10,} (.+) ─$/;
@@ -254,6 +275,7 @@ export function plan(kind, params, screen) {
   if (kind === 'answer') return planAnswer(params, now);
   if (kind === 'pick') return planPick(params, now);
   if (kind === 'trust') return planTrust(params, now);
+  if (kind === 'restore') return planRestore(params, now);
   return { ok: false, reason: `unknown kind: ${kind}` };
 }
 
@@ -338,6 +360,84 @@ function planAnswer({ choice, question }, now) {
       },
     ],
   };
+}
+
+// Puts saved unsent text back into the empty prompt box of a resumed
+// session, unsubmitted. Unlike a reply it may span lines; the box shows
+// them as rows, so the check after the paste ignores whitespace.
+function planRestore({ text }, now) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'no text to put back' };
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text.replace(/\r?\n/g, ''))) return { ok: false, reason: 'text holds control characters' };
+  if (now.state !== 'idle') return { ok: false, reason: `not idle at the prompt box (${now.state}${now.reason ? ': ' + now.reason : ''})` };
+  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: `vim mode not readable as INSERT or NORMAL (${now.vim})` };
+  const flat = (t) => t.replace(/\s+/g, '');
+  return {
+    ok: true,
+    steps: [
+      {
+        name: 'paste',
+        expect: (c) => (c.state !== 'idle' ? `left the prompt box (${c.state})` : c.box.empty ? true : `prompt box not empty: ${JSON.stringify(c.box.text)}`),
+        keys: pasted(text.replace(/\r?\n/g, '\r')),
+      },
+      {
+        name: 'check',
+        expect: (c) => (c.state === 'idle' && flat(c.box.text) === flat(text) ? true : `prompt box reads ${JSON.stringify(c.box?.text)}, not the saved text`),
+      },
+    ],
+  };
+}
+
+// Session identity. Sessions are started with `--session-id <uuid>`, so
+// the transcript's place is known before the first message, and resumed
+// with `--resume <uuid>`. A session that never sent a message has no
+// transcript, and `--resume` then exits with "No conversation found", so it
+// starts again under the same id instead.
+export function sessionIdOf(args) {
+  for (const flag of ['--session-id', '--resume']) {
+    const i = args.indexOf(flag);
+    if (i >= 0 && args[i + 1]) return args[i + 1];
+  }
+  return null;
+}
+
+export function resumeArgs(args, hasTranscript) {
+  const id = sessionIdOf(args);
+  const rest = args.filter((a, i) => !['--session-id', '--resume'].includes(a) && !['--session-id', '--resume'].includes(args[i - 1]));
+  return [...rest, hasTranscript ? '--resume' : '--session-id', id];
+}
+
+// `realCwd` with symlinks resolved, as the session sees its own directory.
+export function transcriptFile(configDir, realCwd, sessionId) {
+  return `${configDir}/projects/${realCwd.replace(/[^a-zA-Z0-9]/g, '-')}/${sessionId}.jsonl`;
+}
+
+// The last message the assistant wrote, from the tail of a transcript
+// (JSONL; the first line may be cut). One message can be several records
+// sharing its message id, one per content block; tool calls and thinking
+// are not text, and a subagent's records (sidechain) are not the session's.
+export function lastFromTranscript(text) {
+  const records = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch {}
+  }
+  const texts = (r) => (Array.isArray(r.message?.content) ? r.message.content.filter((c) => c.type === 'text' && c.text?.trim()).map((c) => c.text.trim()) : []);
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i];
+    if (r.type !== 'assistant' || r.isSidechain || !texts(r).length) continue;
+    const mid = r.message.id;
+    const parts = [];
+    for (let j = i; j >= 0 && records[j].type === 'assistant' && (mid == null ? j === i : records[j].message?.id === mid); j--) parts.unshift(...texts(records[j]));
+    return parts.join('\n\n');
+  }
+  return null;
+}
+
+export function firstParagraph(text) {
+  if (!text) return null;
+  return text.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
 }
 
 // "Type something." and "Chat about this" open a text field or leave the
