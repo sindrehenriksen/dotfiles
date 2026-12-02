@@ -2,17 +2,18 @@
   "name": "desk-surface",
   "version": "0.0.0",
   "private": true,
-  "description": "Measuring harness for hosting Claude Code sessions in ptys",
+  "description": "A window over Claude Code sessions hosted in ptys",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "test": "node --test test/",
-    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true"
+    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null; install-electron"
   },
   "dependencies": {
     "@xterm/headless": "6.0.0",
+    "electron": "45.6.0",
     "node-pty": "1.1.0"
   }
 }
