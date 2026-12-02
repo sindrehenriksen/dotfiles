@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SLOTS, slotOf, action, chord } from '../lib/keys.mjs';
+
+const down = (code, mods = {}) => ({ type: 'keyDown', code, key: '', control: false, alt: false, shift: false, meta: false, isAutoRepeat: false, ...mods });
+
+test('slot keys follow where the digits live on Programmer Dvorak', () => {
+  // The symbol each key types unshifted; Shift on it gives the slot's digit.
+  assert.deepEqual(
+    SLOTS.map((s) => [s.slot, s.symbol, s.code]),
+    [
+      [1, '(', 'Digit5'],
+      [2, ')', 'Digit8'],
+      [3, '}', 'Digit4'],
+      [4, '+', 'Digit9'],
+      [5, '{', 'Digit3'],
+      [6, ']', 'Digit0'],
+      [7, '[', 'Digit2'],
+      [8, '!', 'Minus'],
+      [9, '=', 'Digit6'],
+      [10, '*', 'Digit7'],
+    ],
+  );
+});
+
+test('every slot key is a distinct physical key, and Digit1 and Equal are not slots', () => {
+  assert.equal(new Set(SLOTS.map((s) => s.code)).size, 10);
+  assert.equal(slotOf('Digit1'), null);
+  assert.equal(slotOf('Equal'), null);
+  assert.equal(slotOf('Backquote'), null);
+});
+
+test('Ctrl + a slot key, unshifted, puts that slot on the stage', () => {
+  assert.deepEqual(action(down('Digit5', { control: true, key: '(' })), { type: 'focus', slot: 1 });
+  assert.deepEqual(action(down('Digit7', { control: true, key: '*' })), { type: 'focus', slot: 10 });
+});
+
+test('binding is by position: the character the key types does not matter', () => {
+  assert.deepEqual(action(down('Digit5', { control: true, key: '5' })), { type: 'focus', slot: 1 });
+  assert.deepEqual(action(down('Digit5', { control: true, key: 'x' })), { type: 'focus', slot: 1 });
+});
+
+test('Shift, Cmd or a non-slot key leaves the press to the terminal', () => {
+  assert.equal(action(down('Digit5', { control: true, shift: true })), null);
+  assert.equal(action(down('Digit5', { control: true, meta: true })), null);
+  assert.equal(action(down('Digit5')), null);
+  assert.equal(action(down('KeyS', { control: true, key: 's' })), null);
+  assert.equal(action(down('Digit1', { control: true })), null);
+});
+
+test('Ctrl+Tab and Ctrl+Shift+Tab cycle', () => {
+  assert.deepEqual(action(down('Tab', { control: true })), { type: 'cycle', dir: 1 });
+  assert.deepEqual(action(down('Tab', { control: true, shift: true })), { type: 'cycle', dir: -1 });
+  assert.equal(action(down('Tab')), null);
+  assert.equal(action(down('Tab', { shift: true })), null);
+  assert.equal(action(down('Tab', { control: true, alt: true })), null);
+});
+
+test('Ctrl+Opt + a slot key is a swap step; Opt alone opens the card', () => {
+  assert.deepEqual(action(down('Digit8', { control: true, alt: true })), { type: 'swap', slot: 2 });
+  assert.deepEqual(action(down('Digit8', { alt: true })), { type: 'open', slot: 2 });
+  assert.equal(action(down('Digit8', { alt: true, shift: true })), null);
+});
+
+test('key-up and auto-repeat of a bound chord are swallowed without acting', () => {
+  assert.deepEqual(action({ ...down('Digit5', { control: true }), type: 'keyUp' }), { type: 'none' });
+  assert.deepEqual(action(down('Tab', { control: true, isAutoRepeat: true })), { type: 'none' });
+});
+
+test('chord names a press for the key log', () => {
+  assert.equal(chord(down('Digit5', { control: true, alt: true })), 'Ctrl+Opt+Digit5');
+  assert.equal(chord(down('Tab', { control: true, shift: true })), 'Ctrl+Shift+Tab');
+});
