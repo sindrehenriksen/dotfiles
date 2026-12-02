@@ -134,13 +134,14 @@ const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute
 const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you' };
 
 // What a half-done swap waits for, and what the last step did, in words.
+// Said in the stage's head, which keeps its height, so nothing moves.
 let saidUntil = 0;
 let saidShown = null;
 function swapLine() {
   if (d.armed != null) {
     const c = cards.get(d.slots[d.armed - 1]);
     const what = c ? `${d.armed} <b>${esc(c.name || c.id)}</b>` : `${d.armed} (empty)`;
-    return `<div id="swap" class="asking">Swap place ${what} with: press another slot key · Esc cancels</div>`;
+    return `<span class="say asking">Swap place ${what} with: press another slot key · Esc cancels</span>`;
   }
   if (d.said && d.said !== saidShown) {
     saidShown = d.said;
@@ -148,7 +149,7 @@ function swapLine() {
     setTimeout(draw, 3100);
   }
   if (!d.said) saidShown = null;
-  return d.said && Date.now() < saidUntil ? `<div id="swap">${esc(d.said)}</div>` : '';
+  return d.said && Date.now() < saidUntil ? `<span class="say">${esc(d.said)}</span>` : '';
 }
 
 function notesCard() {
@@ -164,10 +165,20 @@ function notesCard() {
   return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(keyNames.notes)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${top}</div>`;
 }
 
+// The cards are polled every 700 ms; a draw that changes nothing leaves the
+// page alone, so nothing repaints and no animation restarts.
+const drawn = new Map();
+function put(id, html) {
+  if (drawn.get(id) === html) return;
+  drawn.set(id, html);
+  $(id).innerHTML = html;
+}
+
 function draw() {
   const staged = cards.get(d.stage);
   const n = d.stage === d.notes ? keyNames.notes : d.slots.indexOf(d.stage) + 1;
-  $('stage-head').innerHTML = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>` : '<span>nothing on the stage</span>';
+  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>` : '<span>nothing on the stage</span>';
+  put('stage-head', head + swapLine());
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
@@ -175,7 +186,6 @@ function draw() {
     const slot = i + 1;
     const cls = ['card'];
     if (d.armed === slot) cls.push('armed');
-    else if (d.armed != null) cls.push('target');
     if (id == null) return `<div class="${cls.concat('hole').join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><span class="dim">empty</span></div></div>`;
     const c = cards.get(id);
     if (!c) return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${esc(id)}</b></div></div>`;
@@ -202,7 +212,7 @@ function draw() {
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${tail}
     </div>`;
   });
-  $('slots').innerHTML = swapLine() + html.join('') + notesCard();
+  put('slots', html.join('') + notesCard());
 }
 
 // A click opens or closes a card's last lines, as Opt + its slot key does,
