@@ -248,6 +248,9 @@ test('a tool call is not a last message', () => {
   const c = card(fixture('permission-write-spoof-content'));
   assert.equal(c.now, 'Create file: Do you want to create fake.txt?');
   assert.notEqual(c.last, 'Write(fake.txt)');
+  // A pending call's bullet blinks: the same row with and without it.
+  const described = card(edit('permission-bash', { rows: { 22: '⏺ Creating empty file probe2.txt' } }));
+  assert.equal(described.last, 'Three haiku about rivers:');
 });
 
 test('a choice card needs you and carries the question', () => {

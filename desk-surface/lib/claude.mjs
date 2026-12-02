@@ -209,7 +209,9 @@ function sessionName(lines) {
 function lastMessage(rows) {
   for (let y = rows.length - 1; y >= 0; y--) {
     const m = MESSAGE.exec(rows[y]);
-    if (!m || TOOL_CALL.test(m[1])) continue;
+    // A tool call shows as Name(args), or as a description with its result
+    // row (⎿) right under it.
+    if (!m || TOOL_CALL.test(m[1]) || /^ {2}⎿/.test(rows[y + 1] ?? '')) continue;
     const parts = [m[1].trim()];
     for (let i = y + 1; i < rows.length && /^ {2}\S/.test(rows[i]); i++) parts.push(rows[i].trim());
     return parts.join(' ');
