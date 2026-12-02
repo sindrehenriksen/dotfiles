@@ -18,7 +18,7 @@ DESK_RUN_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 
 # shellcheck source=desk-lib/common.sh
 source "$DESK_RUN_DIR/desk-lib/common.sh"
-for _lib in lock status timeout model-call git-ops tool-results ticket-cache steps brief sleep-inhibit warm-up; do
+for _lib in lock status timeout model-call git-ops tool-results ticket-cache steps brief sleep-inhibit warm-up notify login; do
 	# shellcheck disable=SC1090
 	source "$DESK_RUN_DIR/desk-lib/$_lib.sh"
 done
@@ -61,6 +61,15 @@ pass_config="$(jq -c --arg p "$pass" '.passes[$p] // empty' <<< "$config")"
 if [ -z "$pass_config" ]; then
 	desk_log "$pass" "unknown pass (no .passes.$pass in \$DESK_CONFIG)"
 	exit 2
+fi
+
+# The login check (desk-lib/login.sh) runs at the start of every pass once
+# the config has a `login_check`, so as often as the passes are scheduled;
+# it tells each dir at most once a day. A dry run, which sends nothing,
+# checks nothing.
+login_check="$(jq -c '.login_check | objects' <<< "$config")"
+if [ -n "$login_check" ] && [[ " ${*:2} " != *" --dry-run "* ]]; then
+	desk_login_check "$pass" "$config" "$login_check"
 fi
 
 # The follow pass: no once-a-day guard, no shared lock, no notes repo or
