@@ -40,7 +40,12 @@ async function boxAfter(keys) {
 // agents: provoke a prompt, then ask.
 await h.act(id, 'reply', { text: 'Use the Bash tool to run exactly: touch check1.txt' });
 const p = await h.until(id, (s) => s.state === 'permission', 60000);
-const bellsAtPrompt = p.screen.bells;
+const promptAt = Date.now();
+// The bell hook rings on Claude Code's permission notification, which
+// comes a few seconds after the prompt is drawn.
+const rung = await h.until(id, (_, screen) => screen.bells > 0, 20000, 250);
+const bellsAtPrompt = rung.screen.bells;
+out.hosted.secondsToBell = rung.timedOut ? null : +((Date.now() - promptAt) / 1000).toFixed(1);
 const agents = JSON.parse(execFileSync(claudeBinary(), ['agents', '--json'], { encoding: 'utf8', env: { ...process.env } }));
 const mine = agents.find((a) => a.cwd === sess.cwd);
 out.agents = { found: !!mine, status: mine?.status ?? null, waitingFor: mine?.waitingFor ?? null };
@@ -53,15 +58,23 @@ out.hosted.recorderEvents = fs.existsSync(path.join(stateDir, 'session-events'))
 out.hosted.title = p.screen.title;
 
 // stash in NORMAL mode.
-await boxAfter(['i', 'stash me']);
-const normal = await boxAfter(['\x1b']);
+async function toMode(mode) {
+  if ((await h.read(id)).state.vim === mode) return;
+  await h.keys(id, mode === 'NORMAL' ? '\x1b' : 'i');
+  await h.until(id, (s) => s.vim === mode, 3000, 100);
+}
+await toMode('INSERT');
+await boxAfter(['stash me']);
+await toMode('NORMAL');
+const normal = (await h.read(id)).state;
 const stashed = await boxAfter(['\x13']);
 const restored = await boxAfter(['\x13']);
 out.stash = { vim: normal.vim, before: normal.box?.text, afterStash: stashed.box?.text, vimAfterStash: stashed.vim, afterRestore: restored.box?.text };
 await boxAfter(['\x03']);
 
 // Shift+Enter.
-const csiU = await boxAfter(['i', 'one', '\x1b[13;2u', 'two']);
+await toMode('INSERT');
+const csiU = await boxAfter(['one', '\x1b[13;2u', 'two']);
 await boxAfter(['\x03']);
 const escCr = await boxAfter(['one', '\x1b\r', 'two']);
 await boxAfter(['\x03']);
