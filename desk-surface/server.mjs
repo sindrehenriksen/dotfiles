@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // The server: one headless terminal per pty the holder keeps, the screen
-// reading and the reply recipe, and a control socket for the driver. It holds
-// no state the holder does not, so it can be killed and started again; on
-// start it attaches to every pty the holder has and rebuilds each screen.
+// reading and the reply recipe, and a control socket for the driver and the
+// window (cards, pty views, which session is staged). It holds no state the
+// holder does not, so it can be killed and started again; on start it
+// attaches to every pty the holder has and rebuilds each screen.
 //
 //   node server.mjs --dir <state dir>
 //
 // <state dir> holds holder.sock, server.sock and events.log. The holder is
 // started (detached) when its socket does not answer.
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { spawn as spawnChild } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +65,8 @@ async function holder() {
 
 const h = await holder();
 const sessions = new Map();
+// The session the window shows on its stage, as the window last said.
+let staged = null;
 
 // Writes to one pty go through one queue, so a read-then-send never
 // interleaves with another send to the same session.
@@ -214,6 +218,12 @@ async function runRecipe(s, kind, params) {
   return enqueue(s, async () => {
     const steps = [];
     const before = await settle(s);
+    // A card never writes to the session on the stage: the owner may be
+    // typing there.
+    if (s.id === staged) {
+      log('refusal', { id: s.id, kind, reason: 'on the stage' });
+      return { ok: false, refused: true, reason: 'on the stage', before };
+    }
     const plan = claude.plan(kind, params, before);
     if (!plan.ok) {
       log('refusal', { id: s.id, kind, reason: plan.reason });
@@ -256,6 +266,37 @@ function sessionInfo(s) {
   return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt };
 }
 
+// A card per session, with the time its state last changed. Read without
+// waiting for the screen to settle: a card is redrawn on the next poll.
+async function cardOf(s) {
+  const c = claude.card(await readScreen(s));
+  const state = s.exited ? 'exited' : c.state;
+  if (state !== s.cardState) {
+    s.cardState = state;
+    s.cardSince = Date.now();
+  }
+  return { ...sessionInfo(s), ...c, state, since: s.cardSince, staged: s.id === staged };
+}
+
+// A window's view of one pty: its ring, then its output as it comes. Each
+// view has its own holder connection, on which the holder sends the ring and
+// subscribes in one tick, so nothing falls between or arrives twice.
+function watch(sock, id) {
+  const v = net.createConnection(holderSock);
+  v.on('error', () => {});
+  sock.on('close', () => v.destroy());
+  v.on('connect', () => {
+    lines(v, (m) => {
+      if (m.re === 1) {
+        if (!m.ok) return send(sock, { ev: 'gone', id, error: m.error });
+        return send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, exited: m.session.exited });
+      }
+      if (m.ev === 'data' || m.ev === 'exit') send(sock, m);
+    });
+    send(v, { op: 'attach', id, seq: 1 });
+  });
+}
+
 async function handle(sock, msg) {
   const reply = (body) => send(sock, { re: msg.seq, ok: true, ...body });
   const get = (id) => {
@@ -284,6 +325,16 @@ async function handle(sock, msg) {
       }
       case 'list':
         return reply({ sessions: [...sessions.values()].map(sessionInfo) });
+      case 'cards':
+        return reply({ cards: await Promise.all([...sessions.values()].map(cardOf)) });
+      case 'watch':
+        get(msg.id);
+        watch(sock, msg.id);
+        return reply({});
+      case 'stage':
+        staged = msg.id ?? null;
+        log('stage', { id: staged });
+        return reply({});
       case 'screen': {
         const s = get(msg.id);
         const screen = msg.settle ? await settle(s) : await readScreen(s);
