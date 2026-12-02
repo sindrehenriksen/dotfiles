@@ -148,6 +148,7 @@ SERIAL_SUITES=(
 	claude/tests/input-bell-test.sh
 	claude/tests/reopen-sessions-test.sh
 	claude/tests/login-expiry-test.sh
+	claude/tests/statusline-test.sh
 	hammerspoon/tests/hs-timeout-test.sh
 	linux/desk/tests/tabs-test.sh
 	nvim/tests/desk-hotkey-test.lua

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [!mem:<rss>] 5h:<rem%> w:<rem%>[ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] 5h:<rem%> w:<rem%>[ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
+# login <left> counts down the last seven days of this config dir's claude.ai login,
+# which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
+# in the last two, and "login expired" once past; a dim "login ?" when the date could
+# not be read (an older Claude Code, no claude on PATH). /login in the session renews it.
 # th:<state> is the effort level when thinking is on, "on" when thinking is on but the
 # model has no effort parameter, or "off" when thinking is disabled.
 # !mem: appears only above MEM_WARN_KB — see below.
@@ -17,6 +21,8 @@
 # Segments are omitted when their source fields are absent.
 
 input=$(cat)
+# This script's own directory, through the ~/.claude symlink, for its helpers.
+here=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")
 
 tot=$(jq -r '(.context_window.total_input_tokens + .context_window.total_output_tokens) // 0' <<<"$input")
 if [ "$tot" -ge 1000 ]; then
@@ -175,7 +181,7 @@ case $strong_since in '' | *[!0-9]*) strong_since=0 ;; esac
 [ "$strong_since" != "$week_start" ] && strong=""
 now=${EPOCHSECONDS:-$(date +%s)}
 if [ $((now - strong_at)) -ge "$STRONG_TTL" ] || [ "$strong_since" != "$week_start" ]; then
-    strong_tally="${CLAUDE_USAGE_TALLY:-$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")/claude-usage-tally}"
+    strong_tally="${CLAUDE_USAGE_TALLY:-$here/claude-usage-tally}"
     strong_lock="$strong_dir/$strong_key.lock"
     mkdir -p "$strong_dir" 2>/dev/null
     if [ -x "$strong_tally" ]; then
@@ -218,8 +224,32 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
     } 2>/dev/null || rm -f "$usage_file.$$" 2>/dev/null
 fi
 
+# The countdown to this config dir's login ending. login-expiry.sh --no-wait answers
+# from its cache at once and refreshes a stale one behind the render, so a slow or
+# failed `claude auth status` never holds the line up. Until a first lookup has
+# answered there is no segment; one that could not read the date shows a dim
+# "login ?", so a countdown that cannot run is not mistaken for a login far off.
+login=""
+read -r login_state login_end _ < <("$here/login-expiry.sh" --no-wait 2>/dev/null)
+case "$login_state" in
+    soon)
+        login_left=$((login_end - now))
+        if [ "$login_left" -ge 86400 ]; then
+            login="login $((login_left / 86400))d"
+        elif [ "$login_left" -ge 3600 ]; then
+            login="login $((login_left / 3600))h"
+        else
+            login="login <1h"
+        fi
+        [ "$login_left" -lt 172800 ] && login=$'\e[31m'"$login"$'\e[0m'
+        ;;
+    expired) login=$'\e[31m'"login expired"$'\e[0m' ;;
+    unknown) login=$'\e[2m'"login ?"$'\e[0m' ;;
+esac
+
 middle=""
-[ -n "$mem" ] && middle="$mem"
+[ -n "$login" ] && middle="$login"
+[ -n "$mem" ] && middle="${middle:+$middle }$mem"
 [ -n "$five_rem" ] && middle="${middle:+$middle }5h:${five_rem}%"
 [ -n "$week_rem" ] && middle="${middle:+$middle }w:${week_rem}%"
 if [ -n "$strong" ] && [ -n "$week_used" ]; then

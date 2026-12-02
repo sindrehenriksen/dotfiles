@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises claude/statusline.sh's strong-tier allowance segment against a fake
-# claude-usage-tally and a throwaway state directory.
+# claude-usage-tally, and its login countdown against a fake `claude auth
+# status`, with a throwaway state directory.
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,6 +38,20 @@ EOF
 chmod +x "$TMP/tally"
 export CLAUDE_USAGE_TALLY="$TMP/tally"
 export FAKE_SHARE=42
+
+# A login that ends $FAKE_LOGIN_LEFT seconds from now (30 days unless set),
+# one that fails with FAKE_LOGIN_FAIL, or hangs with FAKE_LOGIN_HANG.
+cat >"$TMP/claude" <<EOF
+#!/usr/bin/env bash
+echo "\$CLAUDE_CONFIG_DIR \$*" >>"$TMP/logins"
+[ -n "\${FAKE_LOGIN_FAIL:-}" ] && exit 1
+[ -n "\${FAKE_LOGIN_HANG:-}" ] && sleep 3
+end=\$((\$(date +%s) + \${FAKE_LOGIN_LEFT:-2592000}))
+if [ "\$(uname)" = Linux ]; then iso=\$(date -u -d "@\$end" +%Y-%m-%dT%H:%M:%S.000Z); else iso=\$(date -u -r "\$end" +%Y-%m-%dT%H:%M:%S.000Z); fi
+printf '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"%s"}\n' "\$iso"
+EOF
+chmod +x "$TMP/claude"
+export LOGIN_EXPIRY_CLAUDE_BIN="$TMP/claude"
 
 INPUT='{"cwd":"/","context_window":{"total_input_tokens":1,"total_output_tokens":1},"rate_limits":{"five_hour":{"used_percentage":99},"seven_day":{"used_percentage":18}},"model":{"display_name":"Claude Fable 5.2"}}'
 render() { bash "$LINE" <<<"$INPUT"; }
@@ -184,6 +199,58 @@ check "a payload without limits leaves the saved windows alone" 'jq -e ".windows
 reset
 render >/dev/null
 check "no config dir: nothing is saved" '[ -z "$(ls "$STATE" | grep "^usage")" ]'
+
+# The login countdown. The lookup runs behind a render, so a case renders once to
+# start it, waits for it, and renders again. Each case has a config dir of its own,
+# so a lookup an earlier render left running cannot answer for it.
+RED=$'\e[31m'
+DIM=$'\e[2m'
+PLAIN=$'\e[0m'
+login_n=0
+login_reset() {
+    settle
+    login_n=$((login_n + 1))
+    export CLAUDE_CONFIG_DIR="$TMP/login-$login_n"
+    LOGIN_CACHE="$STATE/login-expiry-login-$login_n"
+}
+logins() { grep -c "^$CLAUDE_CONFIG_DIR " "$TMP/logins" 2>/dev/null || echo 0; }
+login_settle() { local i; for i in $(seq 1 50); do [ -d "$LOGIN_CACHE.lock" ] || return 0; sleep 0.1; done; }
+login_at() { # seconds left: $out is the line once the lookup has answered
+    login_reset
+    FAKE_LOGIN_LEFT=$1 render >/dev/null
+    login_settle
+    out=$(render)
+}
+login_at $((8 * 86400))
+check "login: 8 days left shows nothing" '[[ $out == "t:2 | 5h:1% w:82%"* ]]'
+login_at $((7 * 86400 - 60))
+check "login: within 7 days the days left lead the limits, uncolored" '[[ $out == "t:2 | login 6d 5h:1% w:82%"* ]]'
+login_at $((2 * 86400 - 60))
+check "login: under 2 days it turns red" '[[ $out == *"| ${RED}login 1d${PLAIN} 5h:1%"* ]]'
+login_at $((5 * 3600 + 60))
+check "login: on the last day, hours" '[[ $out == *"| ${RED}login 5h${PLAIN} 5h:1%"* ]]'
+login_at -60
+check "login: once past, says so" '[[ $out == *"| ${RED}login expired${PLAIN} 5h:1%"* ]]'
+render >/dev/null
+render >/dev/null
+login_settle
+check "login: a fresh cache is used, with no lookup of its own" '[ "$(logins)" = 1 ]'
+
+login_reset
+FAKE_LOGIN_FAIL=1 render >/dev/null
+login_settle
+out=$(render)
+check "login: a lookup that could not read the date shows a dim question mark, and is not retried every render" \
+    '[[ $out == "t:2 | ${DIM}login ?${PLAIN} 5h:1% w:82%"* ]] && [ "$(logins)" = 1 ]'
+login_reset
+start=$(date +%s)
+out=$(FAKE_LOGIN_HANG=1 render)
+check "login: a lookup that hangs does not hold the render up" '[ $(($(date +%s) - start)) -lt 2 ]'
+out=$(FAKE_LOGIN_HANG=1 render)
+check "login: while a first lookup runs there is no segment, not even a question mark" \
+    '[[ $out == "t:2 | 5h:1% w:82%"* ]]'
+login_settle
+unset CLAUDE_CONFIG_DIR
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
