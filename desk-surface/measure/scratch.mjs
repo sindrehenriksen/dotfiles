@@ -1,7 +1,8 @@
 // Scratch Claude Code sessions for the measurements: each in a fresh
 // directory under one temp root, on a given config dir (the seat), cheapest
 // model, prompting for permissions, with Remote Control off so scratch
-// sessions do not show up on other devices.
+// sessions do not show up on other devices, and a session id chosen up
+// front (the restore file and the cards' transcript reading need it).
 //
 // Hooks and the status line run as configured on the seat. The hooks in this
 // repo write session state under ~/.local/state; the variables below point
