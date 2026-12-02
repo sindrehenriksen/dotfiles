@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Local files only. xterm.js writes its own style rules, hence inline styles. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+<title>Desk</title>
+<link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section id="stage-wrap">
+    <header id="stage-head"></header>
+    <div id="stage"></div>
+  </section>
+  <aside id="slots"></aside>
+</main>
+<footer>
+  <div id="legend"></div>
+  <div id="keys" hidden></div>
+  <div id="status"></div>
+</footer>
+<script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>
