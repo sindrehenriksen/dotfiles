@@ -86,6 +86,9 @@ function attachLocal(meta, ring) {
     queue: Promise.resolve(),
     replaying: true,
     lastData: Date.now(),
+    // Characters of output the holder has sent for this pty, counted the
+    // same way it counts them; a write carries it to say what was seen.
+    out: meta.out,
     exited: meta.exited,
     title: '',
     bells: 0,
@@ -116,6 +119,7 @@ h.onEvent((msg) => {
   if (!s) return;
   if (msg.ev === 'data') {
     s.lastData = Date.now();
+    s.out += msg.data.length;
     s.term.write(msg.data);
   } else if (msg.ev === 'exit') {
     s.exited = { exitCode: msg.exitCode, signal: msg.signal, at: msg.at };
@@ -167,24 +171,33 @@ function screenOf(s) {
   };
 }
 
+// `out` is taken before parsing, so the screen shows at least that much
+// output; anything later makes a write carrying it fail, never pass.
 async function readScreen(s) {
+  const out = s.out;
   await parsed(s);
-  return screenOf(s);
+  return { ...screenOf(s), out };
 }
 
 // Waits until the pty has been quiet for `quietMs`, so a screen read does not
 // land mid-render. Gives up after `maxMs` and reads anyway.
-async function settle(s, quietMs = 250, maxMs = 3000) {
+// With `since`, first waits (up to `echoMs`) for output newer than that, so a
+// read right after a keystroke does not see the screen from before it.
+async function settle(s, quietMs = 250, maxMs = 3000, since = 0, echoMs = 1500) {
   const start = Date.now();
-  while (Date.now() - start < maxMs) {
+  while (since && s.lastData <= since && Date.now() - start < echoMs) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  const quietFrom = Date.now();
+  while (Date.now() - quietFrom < maxMs) {
     if (Date.now() - s.lastData >= quietMs) break;
     await new Promise((r) => setTimeout(r, 50));
   }
   return readScreen(s);
 }
 
-async function write(s, data) {
-  const r = await h.request({ op: 'write', id: s.id, data });
+async function write(s, data, ifOut) {
+  const r = await h.request({ op: 'write', id: s.id, data, ifOut });
   if (!r.ok) throw new Error(r.error);
 }
 
@@ -207,20 +220,33 @@ async function runRecipe(s, kind, params) {
       return { ok: false, refused: true, reason: plan.reason, before };
     }
     let screen = before;
+    let sentAt = 0;
     for (const step of plan.steps) {
       if (step.expect) {
-        screen = await settle(s, step.quietMs ?? 250);
+        screen = await settle(s, step.quietMs ?? 250, 3000, sentAt);
         const check = step.expect(claude.classify(screen), screen);
         if (check !== true) {
           log('refusal', { id: s.id, kind, step: step.name, reason: check });
           return { ok: false, refused: true, step: step.name, reason: check, before, at: screen, steps };
         }
       }
-      if (step.keys) await write(s, step.keys);
+      sentAt = Date.now();
+      if (step.keys) {
+        // The holder refuses the write if the pty printed anything after the
+        // screen this step checked, which closes the read-then-send race at
+        // the one place that sees both.
+        try {
+          await write(s, step.keys, step.expect ? screen.out : undefined);
+        } catch (e) {
+          if (!/output since read/.test(e.message)) throw e;
+          log('refusal', { id: s.id, kind, step: step.name, reason: 'screen changed after it was read' });
+          return { ok: false, refused: true, step: step.name, reason: 'screen changed after it was read', before, at: screen, steps };
+        }
+      }
       steps.push(step.name);
       if (step.waitMs) await new Promise((r) => setTimeout(r, step.waitMs));
     }
-    const after = await settle(s, 400, 4000);
+    const after = await settle(s, 400, 4000, sentAt);
     log('sent', { id: s.id, kind, steps });
     return { ok: true, steps, before, after };
   });

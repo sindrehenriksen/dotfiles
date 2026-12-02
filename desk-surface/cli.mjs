@@ -58,7 +58,7 @@ switch (cmd) {
     // Saves the screen as a classifier fixture. Fixtures are committed: capture
     // scratch sessions only, and read the file before adding it.
     const { screen } = await c.call({ op: 'screen', id: opt.id, settle: true });
-    const { bells, ...kept } = screen;
+    const { bells, out, ...kept } = screen;
     const file = new URL(`./test/fixtures/${opt.name}.json`, import.meta.url);
     fs.writeFileSync(file, JSON.stringify(kept, null, 1) + '\n');
     console.log(file.pathname);
@@ -69,8 +69,9 @@ switch (cmd) {
     break;
   case 'reply':
   case 'answer':
-  case 'pick': {
-    const params = { text: opt.text, choice: opt.choice, option: opt.option && Number(opt.option) };
+  case 'pick':
+  case 'trust': {
+    const params = { text: opt.text, choice: opt.choice, option: opt.option && Number(opt.option), path: opt.path };
     r = await c.call({ op: 'act', id: opt.id, kind: cmd, params }, 60000);
     const { before, after, at, ...rest } = r.result;
     console.log(JSON.stringify(rest));

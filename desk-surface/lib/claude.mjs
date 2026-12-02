@@ -148,7 +148,24 @@ export function classify(screen) {
     const state = spinning ? 'working' : 'idle';
     return { state, box: { text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
   }
+  const trust = readTrust(screen);
+  if (trust) return { state: 'other', reason: 'folder trust dialog', trust, title };
   return { state: 'other', reason: 'no prompt box and no dialog', title };
+}
+
+// The folder trust dialog a fresh directory opens with. Only the scratch
+// launcher answers it, for the directory it just made.
+function readTrust(screen) {
+  const { lines, cursor } = screen;
+  const at = lines.findIndex((l) => l.trim() === 'Accessing workspace:');
+  if (at < 0) return null;
+  const path = lines.slice(at + 1).find((l) => l.trim())?.trim();
+  const no = lines.findIndex((l) => /^ ?(❯)? +No, exit$/.test(l));
+  const yes = lines.findIndex((l) => /^ ?(❯)? +Yes, I trust this folder$/.test(l));
+  if (no < 0 || yes !== no + 1) return null;
+  const selected = lines[yes].includes('❯') ? 'yes' : lines[no].includes('❯') ? 'no' : null;
+  const row = selected === 'yes' ? yes : no;
+  return { path, selected, cursorOnSelected: cursor.y === row };
 }
 
 const ESC = '\x1b';
@@ -170,7 +187,19 @@ export function plan(kind, params, screen) {
   if (kind === 'reply') return planReply(params, now);
   if (kind === 'answer') return planAnswer(params, now);
   if (kind === 'pick') return planPick(params, now);
+  if (kind === 'trust') return planTrust(params, now);
   return { ok: false, reason: `unknown kind: ${kind}` };
+}
+
+// Trusts the folder the trust dialog names, which must be `path` exactly.
+function planTrust({ path }, now) {
+  const t = now.trust;
+  if (!t || !path || (t.path !== path && t.path !== `/private${path}`)) return { ok: false, reason: 'not the trust dialog for that folder' };
+  const on = (want) => (c) => (c.trust?.path === t.path && c.trust.selected === want && c.trust.cursorOnSelected ? true : `trust dialog not on ${want}`);
+  const steps = [];
+  if (t.selected !== 'yes') steps.push({ name: 'down', expect: on('no'), keys: '\x1b[B' });
+  steps.push({ name: 'confirm', expect: on('yes'), keys: '\r' });
+  return { ok: true, steps };
 }
 
 function planReply({ text }, now) {
@@ -196,9 +225,13 @@ function planReply({ text }, now) {
     expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.empty ? true : `prompt box not empty: ${JSON.stringify(c.box.text)}`),
     keys: pasted(text),
   });
+  // The box wraps long text over several rows, at a space or mid-word, so
+  // the comparison ignores whitespace; a reply is one line by the check
+  // above, and any extra or missing visible character still refuses.
+  const flat = (t) => t.replace(/\s+/g, '');
   steps.push({
     name: 'submit',
-    expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.text === text ? true : `prompt box reads ${JSON.stringify(c.box.text)}, not the reply`),
+    expect: (c) => (atBox(c) !== true ? atBox(c) : flat(c.box.text) === flat(text) ? true : `prompt box reads ${JSON.stringify(c.box.text)}, not the reply`),
     keys: '\r',
   });
   return { ok: true, steps };

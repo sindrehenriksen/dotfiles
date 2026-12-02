@@ -60,6 +60,7 @@ function meta(s) {
     startedAt: s.startedAt,
     exited: s.exited,
     trimmed: s.trimmed,
+    out: s.out,
   };
 }
 
@@ -86,10 +87,12 @@ function spawn(msg) {
     ring: [],
     ringLen: 0,
     trimmed: false,
+    out: 0,
     exited: null,
     subscribers: new Set(),
   };
   p.onData((data) => {
+    s.out += data.length;
     ringPush(s, data);
     for (const sock of s.subscribers) send(sock, { ev: 'data', id: s.id, data });
   });
@@ -130,6 +133,9 @@ function handle(sock, msg) {
       case 'write': {
         const s = get(msg.id);
         if (s.exited) throw new Error(`exited: ${msg.id}`);
+        // A conditional write: refused if the pty printed anything after
+        // the `ifOut` characters the writer had seen when it decided.
+        if (msg.ifOut != null && msg.ifOut !== s.out) throw new Error(`output since read: ${s.out - msg.ifOut}`);
         s.pty.write(msg.data);
         return reply({});
       }

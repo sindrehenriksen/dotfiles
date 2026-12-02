@@ -67,6 +67,15 @@ test('choice dialog from AskUserQuestion', () => {
 test('folder trust dialog is other, not a permission prompt', () => {
   const c = classify(fixture('other-trust-folder'));
   assert.equal(c.state, 'other');
+  assert.deepEqual(c.trust, { path: '/private/tmp/desk-surface-scratch/root1/s2', selected: 'no', cursorOnSelected: true });
+});
+
+test('trust moves to Yes and confirms, for the named folder only', () => {
+  const s = fixture('other-trust-folder');
+  const p = plan('trust', { path: '/tmp/desk-surface-scratch/root1/s2' }, s);
+  assert.deepEqual(p.steps.map((x) => x.keys), ['\x1b[B', '\r']);
+  assert.equal(plan('trust', { path: '/tmp/elsewhere' }, s).ok, false);
+  assert.equal(plan('trust', { path: '/tmp/desk-surface-scratch/root1/s2' }, fixture('idle-empty-insert')).ok, false);
 });
 
 test('a permission prompt with the cursor off the selected option is other', () => {
@@ -169,6 +178,20 @@ test('reply refuses multi-line text, dialogs and an unreadable vim mode', () => 
   assert.equal(plan('reply', { text: 'yes' }, fixture('other-trust-folder')).ok, false);
   const noVim = edit('idle-empty-insert', { rows: { 38: '  w1 | haiku' } });
   assert.equal(plan('reply', { text: 'yes' }, noVim).ok, false);
+});
+
+test('the submit step accepts the reply wrapped over two rows of the box', () => {
+  const text = 'touch one.txt; touch two.txt';
+  const p = plan('reply', { text }, fixture('idle-empty-insert'));
+  const submit = p.steps.find((x) => x.name === 'submit');
+  const wrapped = edit('idle-empty-insert', {
+    rows: { 34: '─'.repeat(120), 35: '❯ touch one.txt; touch', 36: '  two.txt' },
+    cursor: { x: 9, y: 36 },
+  });
+  assert.equal(classify(wrapped).box.text, 'touch one.txt; touch\ntwo.txt');
+  assert.equal(submit.expect(classify(wrapped)), true);
+  const extra = edit('idle-empty-insert', { rows: { 34: '─'.repeat(120), 35: '❯ touch one.txt; touch', 36: '  two.txt1' } });
+  assert.notEqual(submit.expect(classify(extra)), true);
 });
 
 test('the submit step refuses when the box does not hold exactly the reply', () => {
