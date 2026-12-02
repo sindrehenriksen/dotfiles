@@ -8,12 +8,13 @@
 //
 // s1 idle after a short answer; s2 mid-turn on a long story; s3 at a
 // permission prompt; s4 at a choice dialog; s5 idle with unsent text; s6 and
-// up idle. `stop` ends every session and the holder, and removes the scratch
-// directories, the state dir and the transcripts the sessions left.
+// up idle. The notes are a scratch file with invented content. `stop` ends
+// every session and the holder, and removes the scratch directories, the
+// state dir and the transcripts the sessions left.
 import fs from 'node:fs';
 import path from 'node:path';
 import { client } from '../lib/client.mjs';
-import { parseArgs, connectServer, harness, scratchSession, scratchRoot, finish, sleep } from './rig.mjs';
+import { parseArgs, connectServer, harness, scratchSession, scratchRoot, scratchNotes, finish, sleep } from './rig.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = parseArgs(rest, { n: '6' });
@@ -26,6 +27,19 @@ const record = path.join(dir, 'scratch.json');
 
 if (cmd === 'start') {
   const root = scratchRoot('desk');
+  scratchNotes(root, [
+    '# Notes',
+    '',
+    '## Today',
+    '- buy rope for the boat',
+    '- call the harbour office about the berth',
+    '- check the tide table for Saturday',
+    '',
+    '## Later',
+    '- paint the hull before the spring',
+    '- ask about a winter mooring',
+    '',
+  ]);
   const c = await connectServer(dir);
   const h = harness(c);
   const n = Number(opt.n);
@@ -56,7 +70,7 @@ if (cmd === 'start') {
   c.close();
   // Only the files the server, the window and this script write; the dir is
   // removed only if that leaves it empty.
-  for (const f of ['holder.sock', 'server.sock', 'events.log', 'server.out', 'desk.json', 'scratch.json']) fs.rmSync(path.join(dir, f), { force: true });
+  for (const f of ['holder.sock', 'server.sock', 'events.log', 'server.out', 'desk.json', 'scratch.json', 'restore.json']) fs.rmSync(path.join(dir, f), { force: true });
   try {
     fs.rmdirSync(dir);
   } catch {}

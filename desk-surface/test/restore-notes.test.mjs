@@ -46,6 +46,12 @@ test('the notes run $VISUAL, then $EDITOR, then vim, in the file\'s directory', 
   assert.equal(notes.launch('/n/notes.md', {}).file, 'vim');
 });
 
+test('the notes card carries the swap-file question a crash leaves, and nothing otherwise', () => {
+  const swap = { lines: ['E325: ATTENTION', 'Found a swap file by the name "x.swp"', '[O]pen Read-Only, (E)dit anyway, (R)ecover, (D)elete it, (Q)uit, (A)bort:'] };
+  assert.match(notes.asks(swap), /R recovers/);
+  assert.equal(notes.asks({ lines: ['# Notes', '- E325: ATTENTION is a vim message'] }), null);
+});
+
 test('the notes card shows the top of the file', () => {
   const dir = tmp();
   const f = path.join(dir, 'notes.md');

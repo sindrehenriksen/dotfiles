@@ -102,6 +102,29 @@ export async function scratchSession(h, root, id, ev) {
   throw new Error(`${id} did not reach the prompt box:\n${screen.lines.join('\n')}`);
 }
 
+// A scratch notes file with invented content, marked as a notes file the
+// way the editor config in these dotfiles looks for one, and the
+// environment for a server whose notes pty opens it. The editor's desk
+// state, status file, window helper and its own state (swap, undo, shada)
+// are pointed into `root`, so nothing reaches the owner's real ones.
+export function scratchNotes(root, lines = ['# Notes', '', '- buy rope for the boat', '- call the harbour office about the berth', '- check the tide table for Saturday', '']) {
+  const dir = path.join(root, 'notes');
+  const file = path.join(dir, 'notes.md');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.desk-notes'), '');
+  fs.writeFileSync(file, lines.join('\n'));
+  Object.assign(process.env, {
+    DESK_SURFACE_NOTES: file,
+    DESK_STATE_DIR: path.join(root, 'desk-state'),
+    DESK_STATUS_FILE: path.join(root, 'desk-status'),
+    DESK_TICKET_CACHE: path.join(root, 'desk-tickets'),
+    DESK_WINDOW_BIN: '/usr/bin/true',
+    XDG_STATE_HOME: path.join(root, 'xdg-state'),
+  });
+  delete process.env.DESK_CONFIG;
+  return file;
+}
+
 export function scratchRoot(name) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `desk-surface-${name}-`));
 }

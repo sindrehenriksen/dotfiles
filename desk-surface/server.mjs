@@ -367,12 +367,15 @@ function goneCard(rec) {
 }
 goneCard.cache = {};
 
-function notesCard(s) {
+async function notesCard(s) {
+  const asks = notes.asks(await readScreen(s));
   return {
     ...sessionInfo(s),
     kind: 'notes',
     name: path.basename(notesFile),
-    state: s.exited ? 'exited' : 'editing',
+    state: s.exited ? 'exited' : asks ? 'asking' : 'editing',
+    needsYou: !!asks,
+    now: asks,
     top: notes.top(notesFile) ?? ['(the notes file cannot be read)'],
     staged: s.id === staged,
   };

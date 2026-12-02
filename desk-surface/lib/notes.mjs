@@ -28,6 +28,15 @@ export function launch(notesFile, env = process.env) {
   return { id: ID, file: cmd, args: [...args, notesFile], cwd: path.dirname(notesFile), env: { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor' } };
 }
 
+// What the editor is waiting on, when it is a question the card should
+// carry: after a crash vim and nvim stop at the swap file the killed editor
+// left, before showing the file.
+export function asks(screen) {
+  const text = screen.lines.join('\n');
+  if (/E325: ATTENTION/.test(text) && /\(R\)ecover/.test(text)) return 'found a swap file: R recovers it, E edits the file as it is';
+  return null;
+}
+
 export function top(notesFile, rows = 12) {
   try {
     const fd = fs.openSync(notesFile, 'r');
