@@ -420,6 +420,7 @@ local function new_world(recs, focused, front_app)
       end
       if script:find("new window with configuration", 1, true) then
         world.opened_window = true
+        world.tries = world.activations or 0
         -- Ghostty shows a new window at its saved position: right over the
         -- window the user was working in.
         local sv = world.saved or CASCADE
@@ -433,6 +434,7 @@ local function new_world(recs, focused, front_app)
       end
       local activate = script:match('activate window %(window id "([^"]+)"%)')
       if activate then
+        world.activations = (world.activations or 0) + 1
         for _, r in ipairs(world.recs) do
           if r.script_id == activate then focus_rec(r) end
         end
@@ -567,6 +569,21 @@ assert_eq("...no window moved on screen", 0, #w.moved)
 assert_eq("...focus is back on the window typed in", 510, w.focused)
 assert_eq("...no window was given a frame by the opener", 0, #w.set_frames)
 frames_unchanged("...every window's frame is unchanged", frames0, w)
+
+-- More unusable windows than the cap: focus changes stop at three, then a
+-- new window, though a fourth window would have taken the tab.
+w = new_world({
+  { id = 510, script_id = "tab-group-c", title = "notes", frame = UPPER_R, app = "Ghostty" },
+  { id = 1138, script_id = "tab-group-a", title = "deploy", frame = UPPER_C, app = "Ghostty", no_save = true },
+  { id = 175, script_id = "tab-group-b", title = "~/dev", frame = LOWER_C, app = "Ghostty", no_save = true },
+  { id = 176, script_id = "tab-group-d", title = "one", frame = CASCADE, app = "Ghostty", no_save = true },
+  { id = 177, script_id = "tab-group-e", title = "two", frame = { x = 100, y = 100, w = 500, h = 400 }, app = "Ghostty" },
+}, 510, "Ghostty")
+silently(function() return DeskOpenTab("echo hi", nil, nil, { background = true }) end)
+w.run(6)
+assert_eq("more failing windows than the cap: a new window", true, w.opened_window and w.tab_target == nil)
+assert_eq("...at most three windows were focused to try", true, (w.tries or 0) <= 3)
+assert_eq("...focus is back on the window typed in", 510, w.focused)
 
 -- No window can take a tab: a new window, raised above the others.
 w = new_world({
