@@ -348,8 +348,6 @@ end
 -- never goes into the window being typed in (Ghostty cannot add a tab
 -- without selecting it, which would take over that terminal), so when that
 -- is upper_C it falls back to lower_C, and to a new window with neither.
--- This is only the first choice: DeskOpenTab tries other windows before it
--- opens a new one.
 --   typing_id: the Ghostty window the user is typing in, or nil
 function DeskTab.plan_open(upper, lower, typing_id, background)
   local target = upper
@@ -628,8 +626,6 @@ end
 -- briefly for the save to land (blocking, so kept short). True when it is
 -- safe to add the tab; `activated` says whether focus was moved for it.
 local SAVE_WAIT_TRIES, SAVE_WAIT_USECS = 6, 50000
--- Windows tried, the first choice included, before a new window is opened.
-local MAX_TAB_TRIES = 3
 local function make_saved_position(frame, script_id)
   local height = primary_height()
   if DeskTab.saved_position_is(ghostty_saved_position(), frame, height) then
@@ -738,7 +734,6 @@ local function place_new_window(place, now)
   local win = hs.window.get(id)
   if frame and win then
     win:setFrame(frame)
-    place.raise = win
     console_print(string.format("DeskOpenTab: placed the new window %s at %d,%d away from the focused window",
       tostring(id), frame.x, frame.y))
   else
@@ -779,18 +774,13 @@ local function restore_focus_when_taken(before, known, own_id, place)
           tostring(now.window_id), tostring(before.app), tostring(before.window_id), tostring(before.script_id)))
       end
       hand_focus_back(before)
-      -- Raised after the hand-back, which puts the user's window on top; a
-      -- raise orders the window without making it key.
-      if place and place.raise then place.raise:raise() end
     end
     return false
   end)
 end
 
--- Opens `cmd` (with optional `cwd`) in a new Ghostty tab. The placement
--- rule above gives the first-choice window; when it cannot take a tab
--- without moving, a few other windows are tried, and a new window opens
--- only when none can. `session_id`, if given, must be UUID-shaped or nothing runs.
+-- Opens `cmd` (with optional `cwd`) in a new Ghostty tab per the placement
+-- rule above. `session_id`, if given, must be UUID-shaped or nothing runs.
 -- `opts.background` (the scheduled passes) keeps focus where the user has
 -- it: the tab never goes into the window being typed in, and the focus
 -- Ghostty takes on opening it is handed back. Without it (the notes
@@ -841,49 +831,29 @@ function DeskOpenTab(cmd, session_id, cwd, opts)
   local upper, lower = DeskTab.slot_windows(screens, windows, slot_frame_of, front_plain)
   local plan = DeskTab.plan_open(upper, lower, user_in_ghostty and before.window_id or nil, opts.background)
 
-  -- The planned window first, then the other Ghostty windows on this Space,
-  -- front to back; the window being typed in only for a foreground open. A
-  -- candidate is used only once Ghostty's saved position is its own frame,
-  -- so no window moves. Each window focused on the way is the open's own
-  -- doing, so a focus watch hands it back like the new tab's.
-  local candidates = {}
-  local planned
-  for _, w in ipairs(windows) do
-    if plan.mode == "tab" and w.id == plan.window_id then planned = w end
-  end
-  if planned then candidates[1] = planned end
-  for _, w in ipairs(windows) do
-    if w ~= planned and not (opts.background and user_in_ghostty and w.id == before.window_id) then
-      candidates[#candidates + 1] = w
-    end
-  end
-
   local tab_in, own_id
-  local unidentified, tried = 0, 0
-  for _, target in ipairs(candidates) do
-    -- Every try may move focus, where keys typed meanwhile land in the
-    -- wrong window, so only a few are made.
-    if tried >= MAX_TAB_TRIES then break end
-    local script_id = script_windows and DeskTab.match_script_window(target.id, windows, script_windows)
-    if not script_id then
-      -- Without `in`, Ghostty adds the tab to its own last-focused window,
-      -- which may be the one being typed in, so a window Ghostty cannot be
-      -- told apart is never a target.
-      unidentified = unidentified + 1
-    else
-      tried = tried + 1
-      local safe, activated = make_saved_position(target.frame, script_id)
-      if activated then known[target.id] = nil end
-      if safe then
-        tab_in = script_id
-        own_id = activated and target.id or nil
-        break
-      end
-      console_print(string.format("DeskOpenTab: Ghostty's saved position did not become window %s's; trying another", tostring(target.id)))
+  if plan.mode == "tab" then
+    local target
+    for _, w in ipairs(windows) do
+      if w.id == plan.window_id then target = w end
     end
-  end
-  if not tab_in then
-    console_print(string.format("DeskOpenTab: no Ghostty window can take a tab without moving (%d not identifiable to Ghostty); opening a new window", unidentified))
+    tab_in = target and script_windows and DeskTab.match_script_window(target.id, windows, script_windows)
+    if not tab_in then
+      -- Without `in`, Ghostty adds the tab to its own last-focused window,
+      -- which may be the one being typed in: a new window is the safe fallback.
+      console_print("DeskOpenTab: could not identify the target window to Ghostty; opening a new window")
+    else
+      local safe, activated = make_saved_position(target.frame, tab_in)
+      if activated then
+        -- Focus on the target is this open's own doing, to be handed back.
+        known[target.id] = nil
+        own_id = target.id
+      end
+      if not safe then
+        console_print("DeskOpenTab: Ghostty's saved position did not become the target window's; opening a new window so nothing moves")
+        tab_in = nil
+      end
+    end
   end
 
   local config = tab_configuration(cmd, cwd, opts.close_on_exit)
