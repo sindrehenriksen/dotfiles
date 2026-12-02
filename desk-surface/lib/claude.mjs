@@ -108,6 +108,7 @@ function readDialog(screen) {
   while (regionTop > 0 && !PURE_BORDER.test(lines[regionTop])) regionTop--;
   const header = lines.slice(regionTop + 1, y).map((l) => l.trim()).filter(Boolean);
   return {
+    top: regionTop,
     hint,
     hintRow,
     question,
@@ -146,11 +147,74 @@ export function classify(screen) {
     const above = screen.lines.slice(Math.max(0, box.top - 3), box.top).map((l) => l.trim());
     const spinning = (title && TITLE_SPINNER.test(title)) || above.some((l) => SPINNER_ROW.test(l));
     const state = spinning ? 'working' : 'idle';
-    return { state, box: { text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
+    return { state, box: { top: box.top, text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
   }
   const trust = readTrust(screen);
   if (trust) return { state: 'other', reason: 'folder trust dialog', trust, title };
   return { state: 'other', reason: 'no prompt box and no dialog', title };
+}
+
+// A card's reading of a screen, for a session not on the stage:
+//   name     the session name on the prompt box or dialog border
+//   now      what it is doing: "nothing running", the spinner row, or what
+//            a dialog asks
+//   last     the first paragraph of the last message on screen (tool calls
+//            are not messages)
+//   tail     the last rows of the conversation above the box or dialog
+//   detail   a permission prompt's lines between its title and question
+//   unsent   text sitting in the prompt box
+export function card(screen, tailRows = 8) {
+  const c = classify(screen);
+  const { lines } = screen;
+  const top = c.box?.top ?? c.dialog?.top ?? lines.length;
+  const above = lines.slice(0, top);
+
+  let now;
+  let detail = [];
+  if (c.state === 'idle') now = 'nothing running';
+  else if (c.state === 'working') {
+    const spin = above.slice(-3).map((l) => l.trim()).findLast((l) => SPINNER_ROW.test(l));
+    now = spin ? spin.slice(2) : 'working';
+  } else if (c.state === 'permission') {
+    const [title, ...rest] = c.dialog.header;
+    now = `${title}: ${c.dialog.question}`;
+    detail = rest.filter((l) => !/^Tip:/.test(l) && !/^╌+$/.test(l));
+  } else if (c.state === 'choice') now = `asks: ${c.dialog.question}`;
+  else now = c.reason;
+
+  return {
+    name: sessionName(lines),
+    state: c.state,
+    needsYou: c.state === 'permission' || c.state === 'choice',
+    now,
+    last: lastMessage(above),
+    tail: above.map((l) => l.trim()).filter((l) => l && !PURE_BORDER.test(l)).slice(-tailRows),
+    detail,
+    unsent: c.box?.text ?? '',
+  };
+}
+
+const NAMED_BORDER = /^─{10,} (.+) ─$/;
+const MESSAGE = /^⏺ (.+)$/;
+const TOOL_CALL = /^[\w:.-]+\(/;
+
+function sessionName(lines) {
+  for (let y = lines.length - 1; y >= 0; y--) {
+    const m = NAMED_BORDER.exec(lines[y]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+function lastMessage(rows) {
+  for (let y = rows.length - 1; y >= 0; y--) {
+    const m = MESSAGE.exec(rows[y]);
+    if (!m || TOOL_CALL.test(m[1])) continue;
+    const parts = [m[1].trim()];
+    for (let i = y + 1; i < rows.length && /^ {2}\S/.test(rows[i]); i++) parts.push(rows[i].trim());
+    return parts.join(' ');
+  }
+  return null;
 }
 
 // The folder trust dialog a fresh directory opens with. Only the scratch

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { classify, plan } from '../lib/claude.mjs';
+import { classify, plan, card } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -199,4 +199,67 @@ test('the submit step refuses when the box does not hold exactly the reply', () 
   const submit = p.steps.find((x) => x.name === 'submit');
   assert.notEqual(submit.expect(classify(fixture('idle-text-insert'))), true);
   assert.notEqual(submit.expect(classify(fixture('idle-empty-insert'))), true);
+});
+
+// Cards.
+
+test('an idle card: its name, nothing running, and the first paragraph of the last message', () => {
+  const c = card(fixture('idle-empty-insert'));
+  assert.equal(c.name, 'desk-surface-s1');
+  assert.equal(c.state, 'idle');
+  assert.equal(c.now, 'nothing running');
+  assert.equal(
+    c.last,
+    "I ran touch probe1.txt in /private/tmp/desk-surface-scratch/root1/s1. It completed with no output, so probe1.txt should now exist there as an empty file. I didn't verify its presence afterward.",
+  );
+  assert.equal(c.needsYou, false);
+  assert.equal(c.unsent, '');
+  assert.equal(c.tail.at(-1), '✻ Brewed for 2s · done 11:03 AM');
+  assert.ok(c.tail.length <= 8);
+});
+
+test('a card carries unsent text from the prompt box', () => {
+  assert.equal(card(fixture('idle-text-normal')).unsent, 'half typed text');
+  assert.equal(card(fixture('idle-placeholder')).unsent, '');
+});
+
+test('a working card: the spinner row when shown, else just working; last is the message being written', () => {
+  const c = card(fixture('working-streaming'));
+  assert.equal(c.state, 'working');
+  assert.equal(c.now, 'working');
+  assert.equal(c.last, 'The Last Crossing of the Solveig');
+  const spinning = card(edit('idle-empty-insert', { rows: { 33: '✢ Propagating… (3s · thinking)' } }));
+  assert.equal(spinning.state, 'working');
+  assert.equal(spinning.now, 'Propagating… (3s · thinking)');
+});
+
+test('a permission card needs you and says what is asked', () => {
+  const c = card(fixture('permission-bash'));
+  assert.equal(c.state, 'permission');
+  assert.equal(c.needsYou, true);
+  assert.equal(c.now, 'Bash command: Do you want to proceed?');
+  assert.equal(c.name, 'desk-surface-s1');
+  assert.equal(c.last, 'Three haiku about rivers:');
+  assert.deepEqual(c.detail, ['Create empty file probe2.txt', 'touch probe2.txt']);
+  assert.equal(c.tail.at(-1), '⎿  $ touch probe2.txt');
+});
+
+test('a tool call is not a last message', () => {
+  const c = card(fixture('permission-write-spoof-content'));
+  assert.equal(c.now, 'Create file: Do you want to create fake.txt?');
+  assert.notEqual(c.last, 'Write(fake.txt)');
+});
+
+test('a choice card needs you and carries the question', () => {
+  const c = card(fixture('choice-question'));
+  assert.equal(c.state, 'choice');
+  assert.equal(c.needsYou, true);
+  assert.equal(c.now, 'asks: Which colour do you prefer?');
+});
+
+test('other screens say why in now, and have no last message when none is on screen', () => {
+  const trust = card(fixture('other-trust-folder'));
+  assert.equal(trust.state, 'other');
+  assert.equal(trust.now, 'folder trust dialog');
+  assert.equal(card(fixture('idle-placeholder')).last, null);
 });
