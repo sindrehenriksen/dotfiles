@@ -163,6 +163,8 @@ restartable_idle() {
 	if [ -n "${RESTARTABLE_FROM_INSIDE:-}" ]; then
 		state=idle
 	fi
+	# $RESTARTABLE_FORCE: the user agreed to stop it as it is (ghostty-update --force).
+	[ -n "${RESTARTABLE_FORCE:-}" ] && return 0
 	if [ "$state" != idle ]; then
 		restartable_why="not idle: its status is $state"
 		return 1

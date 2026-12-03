@@ -5,13 +5,18 @@
 # runs the brew step, relaunches it and resumes each session in the tab
 # Ghostty restored for it. macOS only.
 #
-# Usage: ghostty-update [--dry-run] [--to ghostty|ghostty@tip]
+# Usage: ghostty-update [--dry-run] [--force] [--to ghostty|ghostty@tip]
 #
 #   (none)       upgrade whichever of the two casks is installed.
 #   --to CASK    move to that cask: uninstall the installed one, then install
 #                CASK. Naming the installed one is a plain upgrade.
 #   --dry-run    say what it would do, and what it would refuse; change
 #                nothing.
+#   --force      stop sessions that are not idle too (busy, waiting, running
+#                a shell command or a subagent), as the user agreed: the turn
+#                in flight, background commands and subagents end with them.
+#                The other refusals (two processes, flags, no transcript, a
+#                claude outside the plan, Hammerspoon) still hold.
 #
 # Which sessions. Those the reader (session-status.sh) reports live, under
 # each config dir in $GHOSTTY_UPDATE_CONFIG_DIRS (colon-separated; default
@@ -184,11 +189,13 @@ usage() {
 }
 
 dry_run=false
+force=false
 to=""
 job=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--dry-run) dry_run=true ;;
+		--force) force=true ;;
 		--to)
 			[ $# -ge 2 ] || usage
 			to="$2"
@@ -351,6 +358,7 @@ run_job() {
 	from_version="$(jq -r '.from_version' "$plan")"
 	was_running="$(jq -r '.ghostty_running' "$plan")"
 	caller="$(jq -r '.caller // ""' "$plan")"
+	[ "$(jq -r '.force // false' "$plan")" = true ] && export RESTARTABLE_FORCE=1
 	logl() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*"; }
 	local what="$from_cask $from_version"
 	[ "$action" = switch ] && what="$what, moving to $to_cask"
@@ -788,6 +796,7 @@ left_alone() { # pid label why-alone refusal
 	alone_as[$1]="$2: $3"
 	not_in_tab[$1]="$2: $4"
 }
+$force && export RESTARTABLE_FORCE=1
 caller="${CLAUDE_CODE_SESSION_ID:-}"
 if [ "$ghostty_running" = true ]; then
 	restartable_procs || die "could not list processes"
@@ -916,9 +925,9 @@ mkdir -p "$job_dir" "$STATE_DIR/logs" || die "could not create $job_dir"
 plan="$job_dir/plan-$stamp.json"
 printf '%s\n' "${plan_sessions[@]+"${plan_sessions[@]}"}" | jq -s \
 	--arg log "$log" --arg action "$action" --arg from "$installed" --arg to "$target" \
-	--arg fv "$from_version" --argjson running "$ghostty_running" --arg caller "$caller" '
+	--arg fv "$from_version" --argjson running "$ghostty_running" --arg caller "$caller" --argjson force "$force" '
 	{log: $log, action: $action, from_cask: $from, to_cask: $to, from_version: $fv,
-	 ghostty_running: $running, caller: $caller, sessions: .}' > "$plan" || die "could not write $plan"
+	 ghostty_running: $running, caller: $caller, force: $force, sessions: .}' > "$plan" || die "could not write $plan"
 {
 	printf '%s ghostty-update: %s\n' "$(date '+%H:%M:%S')" "$headline"
 	printf '  plan: %s\n' "$plan"
