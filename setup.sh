@@ -119,7 +119,7 @@ chmod 600 ~/.secrets.env
 # if mac
 brew install agent-browser
 # if linux
-npm install -g agent-browser@0.43.0
+npm install -g agent-browser@0.45.0
 # both: install browser binary
 agent-browser install
 
@@ -135,7 +135,7 @@ command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 # launch. The dependency-updates sweep moves it, in every registration.
 
 # User-scoped, so available in all projects:
-claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.85
+claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.86
 
 #### Claude Code per-machine settings (the account's --settings overlay)
 # Add this machine's resolved $TMPDIR to permissions.additionalDirectories so
