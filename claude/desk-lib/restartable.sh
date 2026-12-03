@@ -84,8 +84,8 @@ restartable_shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 restartable_mtime() { stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null; }
 
 # restartable_subagents <pidfile> [subagents-dir...]: no subagent is running
-# under a subagents dir given: none wrote in the last
-# $RESTART_SESSION_QUIET_MINS minutes, and none this process started has a
+# under a subagents dir given: none whose meta file lacks `finished: true`
+# wrote in the last $RESTART_SESSION_QUIET_MINS minutes, and none this process started has a
 # `<agent>.meta.json` without `finished: true` and a write to it or its
 # transcript in the last two hours. That catches a background subagent
 # waiting on a long model call, when nothing is written for minutes. The
@@ -113,6 +113,11 @@ restartable_subagents() {
 			[ "${j:-0}" -gt "${m:-0}" ] && m="$j"
 			m="${m:-0}"
 			if [ "$kind" = unfinished ] && { [ "$m" -lt "$started" ] || [ "$m" -lt "$bound" ]; }; then
+				continue
+			fi
+			# A subagent writes its last lines as it finishes, so a recent write
+			# from one whose meta file says finished is not a running one.
+			if [ "$kind" = recent ] && [ "$(jq -r '.finished // false' "$key.meta.json" 2> /dev/null)" = true ]; then
 				continue
 			fi
 			[ "$m" -gt "$newest" ] && newest=$m
