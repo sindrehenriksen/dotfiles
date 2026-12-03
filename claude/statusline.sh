@@ -21,6 +21,12 @@
 # Segments are omitted when their source fields are absent.
 
 input=$(cat)
+# Optional hook point: a machine-local command (CLAUDE_STATUSLINE_SAVE_CMD) that
+# receives the same JSON, e.g. to keep the usage figures for another tool. Detached
+# and silent, so it can neither delay nor change the line, and its failure is ignored.
+if [ -n "${CLAUDE_STATUSLINE_SAVE_CMD:-}" ]; then
+    (printf '%s' "$input" | sh -c "$CLAUDE_STATUSLINE_SAVE_CMD") >/dev/null 2>&1 &
+fi
 # This script's own directory, through the ~/.claude symlink, for its helpers.
 here=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")
 
