@@ -65,6 +65,10 @@
 	# Word-level diff highlighting. Needs the git-delta package on PATH,
 	# so install it before this config reaches a new machine.
 	pager = delta
+	# git connects before it runs pre-push, so a hook that takes many
+	# minutes leaves the SSH connection idle until the server drops it
+	# and the push fails after the hook passed. Keepalives hold it open.
+	sshCommand = ssh -o ServerAliveInterval=60
 
 [interactive]
 	diffFilter = delta --color-only
