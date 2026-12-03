@@ -97,8 +97,8 @@ are in `execution`, "Model and effort choice".
 **A long session compacts when it sits idle**, shortly before its
 one-hour prompt cache expires, as well as when its context fills;
 a hook gives it the handoff guidance and adds current state after.
-Keep load-bearing state on disk for that reason. The details are in
-the `handoff` skill, "A compaction nobody prompted".
+The details are in the `handoff` skill, "A compaction nobody
+prompted".
 
 ## Incidents are not a pattern
 
