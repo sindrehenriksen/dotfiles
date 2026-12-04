@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]5h:<rem%>[/<left>] [!]w:<rem%>[/<left>][ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # login <left> counts down the last seven days of this config dir's claude.ai login,
 # which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
@@ -17,8 +17,9 @@
 # exists for the current window (the last seven days when no reset time is sent). It reads
 # !f: when it is below STRONG_PACE percent (90) of w:, both as shown: the strong tier is
 # running out more than 10% faster than the week. No mark when w: is not known.
-# 5h: and w: carry the time to their reset when Claude Code sends it: /3h (or /40m under an
-# hour) and /5d (or /7h under a day). They read !5h: and !w: when more than PACE_PERCENT
+# The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
+# 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
+# They are marked, as !3h: and !5d:, when more than PACE_PERCENT
 # (110) percent of the window is used compared with its elapsed share, so 10% ahead of
 # pace; for w: only working hours count (weekdays 09-17 local, working_seconds below), so
 # nights and weekends do not make the week look slower than it is.
@@ -280,7 +281,7 @@ working_seconds() {
            | if $b > $a then $b - $a else 0 end] | add // 0' 2>/dev/null
 }
 # window_pace <used%> <reset epoch> <window seconds> <working-hours-only: 1|0>
-# prints "<mark>|<time left>"; empty when the reset time is not usable.
+# prints "<mark>|<seconds left>"; empty when the reset time is not usable.
 window_pace() {
     local used=$1 reset=$2 len=$3 work=$4 start=$(($2 - $3)) elapsed total left mark=""
     case $reset in '' | *[!0-9]*) return ;; esac
@@ -308,23 +309,23 @@ left_days() { if [ "$1" -ge 86400 ]; then echo "$(($1 / 86400))d"; else left_hou
 
 five_used=$(jq -r '.rate_limits.five_hour.used_percentage // empty' <<<"$input")
 five_reset=$(jq -r 'if (.rate_limits.five_hour.resets_at | type) == "number" then (.rate_limits.five_hour.resets_at | floor | tostring) else empty end' <<<"$input")
-five_mark="" five_left=""
+five_mark="" five_label="5h"
 if [ -n "$five_used" ] && [ -n "$five_reset" ]; then
     IFS='|' read -r five_mark five_left <<<"$(window_pace "$five_used" "$five_reset" 18000 0)"
-    [ -n "$five_left" ] && five_left="/$(left_hours "$five_left")"
+    [ -n "$five_left" ] && five_label=$(left_hours "$five_left")
 fi
 week_reset=$(jq -r 'if (.rate_limits.seven_day.resets_at | type) == "number" then (.rate_limits.seven_day.resets_at | floor | tostring) else empty end' <<<"$input")
-week_mark="" week_left=""
+week_mark="" week_label="w"
 if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
     IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 1)"
-    [ -n "$week_left" ] && week_left="/$(left_days "$week_left")"
+    [ -n "$week_left" ] && week_label=$(left_days "$week_left")
 fi
 
 middle=""
 [ -n "$login" ] && middle="$login"
 [ -n "$mem" ] && middle="${middle:+$middle }$mem"
-[ -n "$five_rem" ] && middle="${middle:+$middle }${five_mark}5h:${five_rem}%${five_left}"
-[ -n "$week_rem" ] && middle="${middle:+$middle }${week_mark}w:${week_rem}%${week_left}"
+[ -n "$five_rem" ] && middle="${middle:+$middle }${five_mark}${five_label}:${five_rem}%"
+[ -n "$week_rem" ] && middle="${middle:+$middle }${week_mark}${week_label}:${week_rem}%"
 if [ -n "$strong" ] && [ -n "$week_used" ]; then
     # Remaining share of the strong tier's allowance, from the cached share and the
     # live weekly figure: the strong tier's part of the weekly limit used is the
