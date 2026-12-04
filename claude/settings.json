@@ -440,7 +440,8 @@
     "hideVimModeIndicator": true
   },
   "enabledPlugins": {
-    "stale-skills@dotfiles-mods": true
+    "stale-skills@dotfiles-mods": true,
+    "aikido@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
     "dotfiles-mods": {
