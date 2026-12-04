@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { SLOTS } from '../lib/keys.mjs';
+import { SLOTS, NOTES_KEY } from '../lib/keys.mjs';
 import { parseArgs, sleep } from './rig.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +80,7 @@ async function check(name, send, want) {
 }
 
 for (const s of SLOTS) await check(`Ctrl+${s.symbol} (slot ${s.slot})`, () => stroke(['ctrl'], s.code), { code: s.code, control: true });
+await check(`Ctrl+${NOTES_KEY.symbol} (the notes)`, () => stroke(['ctrl'], NOTES_KEY.code), { code: NOTES_KEY.code, control: true });
 await check('Ctrl+Tab', () => stroke(['ctrl'], 'Tab'), { code: 'Tab', control: true });
 await check('Ctrl+Shift+Tab', () => stroke(['ctrl', 'shift'], 'Tab'), { code: 'Tab', control: true, shift: true });
 // Ctrl+( first, so the session in place 1 is the one moved, and back.

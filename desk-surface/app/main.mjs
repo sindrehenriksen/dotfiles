@@ -12,7 +12,8 @@
 // physical position (lib/keys.mjs). Everything else goes to the stage.
 // --log-keys appends every press with Ctrl, Opt or Cmd held, every Tab and
 // every plain key the window takes (a move's slot key) to F as NDJSON, with
-// the action it made; plain typing is never logged.
+// the action it made; plain typing and lone modifiers are never logged. The
+// log goes to the file only, never on screen.
 // --shot draws the window at WxH, saves it and quits. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus.
@@ -22,7 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer } from '../lib/client.mjs';
-import { action, chord, SLOTS, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
+import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 
@@ -130,10 +131,11 @@ async function poll() {
 function logKey(input, a) {
   if (!opt['log-keys'] || input.type !== 'keyDown') return;
   if (!(input.control || input.alt || input.meta || input.code === 'Tab' || (a && !a.pass))) return;
+  const name = chord(input);
+  if (!name) return;
   const { type, code, key, control, alt, shift, meta, isAutoRepeat } = input;
-  const line = { t: new Date().toISOString(), type, code, key, control, alt, shift, meta, isAutoRepeat, chord: chord(input), action: a, stage: d.stage, slots: d.slots };
+  const line = { t: new Date().toISOString(), type, code, key, control, alt, shift, meta, isAutoRepeat, chord: name, action: a, stage: d.stage, slots: d.slots };
   fs.appendFileSync(path.resolve(opt['log-keys']), JSON.stringify(line) + '\n');
-  toPage('key', line);
 }
 
 function onInput(event, input) {
@@ -196,9 +198,8 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('before-input-event', onInput);
   win.webContents.on('did-finish-load', () => {
-    toPage('legend', { slots: SLOTS, notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY });
+    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY });
     toPage('desk', d);
-    if (opt['log-keys']) toPage('key', null);
   });
   win.loadFile(path.join(here, 'index.html'));
   // Never takes focus: the window is clicked into when wanted, so nobody's

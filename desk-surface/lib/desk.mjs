@@ -10,7 +10,8 @@
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
 //     open:  [id, ...]          cards showing their last lines
-//     notes: id | null          the notes, pinned below the places, no slot
+//     notes: id | null          the notes: place 0, pinned below the others,
+//                               in no slot
 //     back:  id | null          what was staged before the notes
 //     strip: bool               the key strip shown
 //     said:  text | null }      what the last move step did, for a moment
@@ -67,11 +68,14 @@ export function cycle(d, dir) {
 }
 
 // A move takes the staged session to place `slot`, trading places with
-// whoever holds it. Without a slot it is the first step, which waits.
+// whoever holds it. Without a slot it is the first step, which waits. Place
+// 0 is the notes', which never move.
 export function move(d, slot) {
   const from = slotOfId(d, d.stage);
-  if (from == null) return { ...d, moving: false, said: d.stage == null ? null : 'the notes have no place to move' };
+  const fixed = "the notes can't be moved";
+  if (from == null) return { ...d, moving: false, said: d.stage == null ? null : fixed };
   if (slot == null) return { ...d, moving: true, said: null };
+  if (slot === 0) return { ...d, moving: false, said: fixed };
   if (slot === from) return { ...d, moving: false, said: `already in place ${slot}` };
   const slots = [...d.slots];
   while (slots.length < slot) slots.push(null);
@@ -97,7 +101,7 @@ export function notesExited(d) {
 }
 
 export function toggleOpen(d, slot) {
-  const id = d.slots[slot - 1];
+  const id = slot === 0 ? d.notes : d.slots[slot - 1];
   if (id == null) return d;
   const open = d.open.includes(id) ? d.open.filter((x) => x !== id) : [...d.open, id];
   return { ...d, open, moving: false };

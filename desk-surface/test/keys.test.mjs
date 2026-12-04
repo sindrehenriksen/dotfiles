@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SLOTS, MOVE_KEY, slotOf, action, chord } from '../lib/keys.mjs';
+import { SLOTS, NOTES_KEY, STRIP_KEY, MOVE_KEY, slotOf, action, chord } from '../lib/keys.mjs';
 
 const down = (code, mods = {}) => ({ type: 'keyDown', code, key: '', control: false, alt: false, shift: false, meta: false, isAutoRepeat: false, ...mods });
 
-test('slot keys follow where the digits live on Programmer Dvorak', () => {
+test('slot keys follow where the digits live on Programmer Dvorak, and the 0 key is the notes\'', () => {
   // The symbol each key types unshifted; Shift on it gives the slot's digit.
   assert.deepEqual(
     SLOTS.map((s) => [s.slot, s.symbol, s.code]),
@@ -18,19 +18,20 @@ test('slot keys follow where the digits live on Programmer Dvorak', () => {
       [7, '[', 'Digit2'],
       [8, '!', 'Minus'],
       [9, '=', 'Digit6'],
-      [10, '*', 'Digit7'],
     ],
   );
+  assert.deepEqual([NOTES_KEY.slot, NOTES_KEY.symbol, NOTES_KEY.code], [0, '*', 'Digit7']);
 });
 
 test('the move key is no slot key and none of the keys beside them', () => {
   assert.equal(slotOf(MOVE_KEY.code), null);
-  assert.notEqual(MOVE_KEY.code, 'Digit1');
-  assert.notEqual(MOVE_KEY.code, 'Equal');
+  assert.notEqual(MOVE_KEY.code, STRIP_KEY.code);
+  assert.notEqual(MOVE_KEY.code, NOTES_KEY.code);
 });
 
-test('every slot key is a distinct physical key, and Digit1 and Equal are not slots', () => {
-  assert.equal(new Set(SLOTS.map((s) => s.code)).size, 10);
+test('every slot key is a distinct physical key; the notes and strip keys are not slots', () => {
+  assert.equal(new Set(SLOTS.map((s) => s.code)).size, 9);
+  assert.equal(slotOf('Digit7'), null);
   assert.equal(slotOf('Digit1'), null);
   assert.equal(slotOf('Equal'), null);
   assert.equal(slotOf('Backquote'), null);
@@ -38,7 +39,7 @@ test('every slot key is a distinct physical key, and Digit1 and Equal are not sl
 
 test('Ctrl + a slot key, unshifted, puts that slot on the stage', () => {
   assert.deepEqual(action(down('Digit5', { control: true, key: '(' })), { type: 'focus', slot: 1 });
-  assert.deepEqual(action(down('Digit7', { control: true, key: '*' })), { type: 'focus', slot: 10 });
+  assert.deepEqual(action(down('Digit6', { control: true, key: '=' })), { type: 'focus', slot: 9 });
 });
 
 test('binding is by position: the character the key types does not matter', () => {
@@ -55,11 +56,17 @@ test('Shift, Cmd or a non-slot key leaves the press to the terminal', () => {
   assert.equal(action(down('Digit1', { control: true, alt: true })), null);
 });
 
-test('Ctrl + the keys at either end of the slots: # stages the notes, & shows or hides the strip', () => {
-  assert.deepEqual(action(down('Equal', { control: true, key: '#' })), { type: 'notes' });
+test('the 0 key is the notes\' place: Ctrl stages them, Opt opens their card, a move to it moves nothing', () => {
+  assert.deepEqual(action(down('Digit7', { control: true, key: '*' })), { type: 'notes' });
+  assert.deepEqual(action(down('Digit7', { alt: true })), { type: 'open', slot: 0 });
+  assert.deepEqual(action(down('Digit7', { key: '*' }), { moving: true }), { type: 'move', slot: 0 });
+  assert.equal(action(down('Digit7', { control: true, shift: true })), null);
+  assert.equal(action(down('Digit7')), null);
+});
+
+test('Ctrl + & shows or hides the strip; # is no longer the window\'s', () => {
   assert.deepEqual(action(down('Digit1', { control: true, key: '&' })), { type: 'strip' });
-  assert.equal(action(down('Equal', { control: true, shift: true })), null);
-  assert.equal(action(down('Equal')), null);
+  assert.equal(action(down('Equal', { control: true, key: '#' })), null);
 });
 
 test('Cmd + m starts a move; with other modifiers it is not the window\'s', () => {
@@ -107,7 +114,18 @@ test('key-up and auto-repeat of a bound chord are swallowed without acting', () 
   assert.deepEqual(action(down('Tab', { control: true, isAutoRepeat: true })), { type: 'none' });
 });
 
-test('chord names a press for the key log', () => {
-  assert.equal(chord(down('Digit5', { control: true, alt: true })), 'Ctrl+Opt+Digit5');
-  assert.equal(chord(down('Tab', { control: true, shift: true })), 'Ctrl+Shift+Tab');
+test('chord names a press for the key log as it reads on the keyboard, slot keys by their number', () => {
+  assert.equal(chord(down('Digit5', { control: true, alt: true, key: '(' })), 'Ctrl + Opt + 1');
+  assert.equal(chord(down('Digit7', { control: true, key: '*' })), 'Ctrl + 0');
+  assert.equal(chord(down('Tab', { control: true, shift: true, key: 'Tab' })), 'Ctrl + Shift + Tab');
+  assert.equal(chord(down('KeyM', { meta: true, key: 'm' })), 'Cmd + m');
+  assert.equal(chord(down('KeyX', { meta: true, key: 'q' })), 'Cmd + q');
+  assert.equal(chord(down('KeyS', { control: true, shift: true, key: 'S' })), 'Ctrl + Shift + s');
+  assert.equal(chord(down('Escape', { key: 'Escape' })), 'Esc');
+  assert.equal(chord(down('Equal', { control: true, key: '#' })), 'Ctrl + #');
+});
+
+test('a lone modifier press has no chord, so the key log skips it', () => {
+  assert.equal(chord(down('ControlLeft', { control: true, key: 'Control' })), null);
+  assert.equal(chord(down('MetaLeft', { meta: true, shift: true, key: 'Meta' })), null);
 });

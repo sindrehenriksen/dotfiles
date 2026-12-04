@@ -78,16 +78,21 @@ test('a move into an empty place moves the session there', () => {
   assert.deepEqual(d.slots, [null, null, 'c', null, 'a']);
 });
 
-test('a move to its own place, or with the notes staged, moves nothing and says why', () => {
+test('a move to its own place, to the notes\' place 0, or with the notes staged, moves nothing and says why', () => {
   const d = desk(['a', 'b']);
   const same = move(move(d), 1);
   assert.deepEqual(same.slots, ['a', 'b']);
   assert.equal(same.moving, false);
   assert.equal(same.said, 'already in place 1');
+  const toNotes = move(move(place(d, ['a', 'b', 'notes'], 'notes')), 0);
+  assert.deepEqual(toNotes.slots, ['a', 'b']);
+  assert.equal(toNotes.stage, 'a');
+  assert.equal(toNotes.moving, false);
+  assert.equal(toNotes.said, 'the notes can\'t be moved');
   const n = apply(place(empty(), ['a', 'notes'], 'notes'), { type: 'notes' });
   const r = move(n);
   assert.equal(r.moving, false);
-  assert.equal(r.said, 'the notes have no place to move');
+  assert.equal(r.said, 'the notes can\'t be moved');
 });
 
 test('any other action ends a waiting move', () => {
@@ -109,6 +114,14 @@ test('a card opens and closes by its slot, and stays open with its session throu
   assert.deepEqual(d.open, ['b']);
   d = toggleOpen(d, 3);
   assert.deepEqual(d.open, []);
+});
+
+test('the notes card opens and closes as place 0', () => {
+  let d = place(empty(), ['a', 'notes'], 'notes');
+  d = toggleOpen(d, 0);
+  assert.deepEqual(d.open, ['notes']);
+  assert.deepEqual(toggleOpen(d, 0).open, []);
+  assert.deepEqual(toggleOpen(place(empty(), ['a']), 0).open, []);
 });
 
 test('apply routes key actions; none and unknown leave the desk as it was', () => {

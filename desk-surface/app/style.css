@@ -51,6 +51,7 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 
 /* The notes sit below the numbered places, and show the top of the file. */
 .card.notes { flex: 2 1 0; min-height: 7em; border-color: #5b6470; }
+.card.notes.open { flex: 5 1 0; }
 .card.notes.staged { flex: 0 0 auto; min-height: 0; border-color: var(--stage); }
 .tail.top { justify-content: flex-start; border-top: none; margin-top: 0; }
 .kept { color: var(--ask); }
@@ -61,11 +62,10 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
 
 footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; color: var(--dim); font-size: 12px; overflow: hidden; }
-#strip { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
-#strip > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+#strip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+#strip > span { white-space: nowrap; }
 #strip .sep { color: var(--line); }
 #strip[hidden], #strip-off[hidden] { display: none; }
 .kc { display: inline-flex; gap: 3px; align-items: center; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
 .kc .sym { font: 600 12px var(--font); color: var(--fg); }
-#keys { font: 12px var(--font); color: var(--stage); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #status { margin-left: auto; color: var(--stopped); white-space: nowrap; }

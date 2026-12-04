@@ -2,12 +2,12 @@
 // (`code` is KeyboardEvent.code: the physical key, whatever the layout makes
 // it type). Every other press goes on to the session on the stage.
 //
-// Slots follow where the digits live on Programmer Dvorak, pressed without
-// Shift: slot N is Ctrl + the key whose shifted character is N (0 for 10).
-// Read off /Library/Keyboard Layouts/Programmer Dvorak.bundle: the number
-// row types $ & [ { } ( = * ) + ] ! # unshifted, and its shifted digits are
-// the slots below. Digit1 (&) and Equal (#) carry no digit and are not slots;
-// they sit at either end of the slot keys and take the notes and the strip.
+// Places follow where the digits live on Programmer Dvorak, pressed without
+// Shift: place N is the key whose shifted character is N. Read off
+// /Library/Keyboard Layouts/Programmer Dvorak.bundle: the number row types
+// $ & [ { } ( = * ) + ] ! # unshifted, and its shifted digits are the places
+// below. Sessions hold places 1 to 9; place 0 is the notes'. Digit1 (&)
+// carries no digit and takes the strip.
 //
 //   Ctrl + slot key          that slot on the stage
 //   Ctrl+Tab, Ctrl+Shift+Tab next / previous slot (the owner's Left Ctrl and
@@ -16,9 +16,10 @@
 //                            with whoever holds it: like the Hammerspoon
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
-//                            other key cancels and does what it always does
+//                            other key cancels and does what it always does;
+//                            the notes key moves nothing
 //   Opt + slot key           open or close that card's last lines
-//   Ctrl + # (Equal)         the notes on the stage
+//   Ctrl + 0 (Digit7, *)     the notes on the stage; Opt opens their card
 //   Ctrl + & (Digit1)        show or hide the key strip
 
 export const SLOTS = [
@@ -31,10 +32,9 @@ export const SLOTS = [
   { slot: 7, symbol: '[', code: 'Digit2' },
   { slot: 8, symbol: '!', code: 'Minus' },
   { slot: 9, symbol: '=', code: 'Digit6' },
-  { slot: 10, symbol: '*', code: 'Digit7' },
 ];
 
-export const NOTES_KEY = { symbol: '#', code: 'Equal' };
+export const NOTES_KEY = { slot: 0, symbol: '*', code: 'Digit7' };
 export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 // Cmd is the one modifier a session in a terminal never sees, and Cmd + m
 // (KeyM on Dvorak and QWERTY alike) is taken by no menu of the window and
@@ -48,22 +48,25 @@ export function slotOf(code) {
   return BY_CODE.get(code) ?? null;
 }
 
+// The place a key stands for: 1 to 9, 0 for the notes, else null.
+const placeOf = (code) => (code === NOTES_KEY.code ? NOTES_KEY.slot : slotOf(code));
+
 const isMoveKey = ({ code, control, alt, shift, meta }) => code === MOVE_KEY.code && meta === MOVE_KEY.meta && !control && !alt && !shift;
 
 function bound(input, moving) {
   const { code, control: ctrl, alt: opt, shift, meta } = input;
-  const slot = slotOf(code);
+  const slot = placeOf(code);
+  const plain = !ctrl && !opt && !shift && !meta;
   if (moving) {
-    if (slot && !ctrl && !opt && !shift && !meta) return { type: 'move', slot };
-    if (code === 'Escape' && !ctrl && !opt && !shift && !meta) return { type: 'cancel' };
+    if (slot != null && plain) return { type: 'move', slot };
+    if (code === 'Escape' && plain) return { type: 'cancel' };
   }
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
-  if (ctrl && !opt && !shift && code === NOTES_KEY.code) return { type: 'notes' };
   if (ctrl && !opt && !shift && code === STRIP_KEY.code) return { type: 'strip' };
-  if (!slot || shift || (ctrl && opt)) return null;
-  if (ctrl) return { type: 'focus', slot };
+  if (slot == null || shift || (ctrl && opt)) return null;
+  if (ctrl) return slot === NOTES_KEY.slot ? { type: 'notes' } : { type: 'focus', slot };
   if (opt) return { type: 'open', slot };
   return null;
 }
@@ -82,7 +85,16 @@ export function action(input, { moving = false } = {}) {
   return a;
 }
 
+const NAMES = { Escape: 'Esc', Enter: 'Return', Backspace: 'Delete', Space: 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
+
+// A press as the key log names it, the way the strip does: "Ctrl + 3",
+// "Cmd + m". A place's key goes by its number; any other by what the layout
+// made it type. A lone modifier is no press worth naming: null.
 export function chord(input) {
+  if (MODIFIERS.has(input.code)) return null;
   const mods = [input.control && 'Ctrl', input.alt && 'Opt', input.shift && 'Shift', input.meta && 'Cmd'].filter(Boolean);
-  return [...mods, input.code].join('+');
+  const place = placeOf(input.code);
+  const key = input.key && input.key.length === 1 ? input.key.toLowerCase() : null;
+  const name = place != null ? String(place) : (NAMES[input.code] ?? key ?? input.key ?? input.code);
+  return [...mods, name].join(' + ');
 }

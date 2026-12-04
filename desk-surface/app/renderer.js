@@ -97,35 +97,24 @@ window.desk.on('cards', (list) => {
 
 window.desk.on('status', (s) => ($('status').textContent = s));
 
-// The slot keys as they sit on the number row, left to right.
-const ROW = ['Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus'];
-const keyNames = { notes: '#', strip: '&' };
-// One line: the hide key leads, so a window too narrow for the rest still
-// shows it.
-window.desk.on('legend', ({ slots, notes, strip, move }) => {
-  keyNames.notes = notes.symbol;
-  keyNames.strip = strip.symbol;
-  const by = new Map(slots.map((s) => [s.code, s]));
-  const keys = ROW.map((c) => by.get(c)).filter(Boolean).map((s) => `<span class="kc"><span class="sym">${esc(s.symbol)}</span><span class="sl">${s.slot}</span></span>`);
+// The notes' place number, shown where a session shows its slot.
+let notesPlace = '0';
+// One line, each kind of key named once: N stands for every place's number
+// key. The hide key leads, so a window too narrow for the rest still shows it.
+window.desk.on('legend', ({ notes, strip, move }) => {
+  notesPlace = String(notes.slot);
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
+  const N = kbd('N');
   $('strip').innerHTML = [
-    `<span>Keys (Ctrl + ${kbd(strip.symbol)} hides):</span>`,
-    `<span>Ctrl +</span>${keys.join('')}<span>stage</span>`,
-    `<span>${esc(move.label)}, then slot key: move it there</span>`,
-    `<span>Opt + slot key: card</span>`,
-    `<span>Ctrl + ${kbd(notes.symbol)} notes</span>`,
-    `<span>Ctrl+Tab, Ctrl+Shift+Tab: next, previous</span>`,
+    `<span>Ctrl + ${kbd(strip.symbol)}: hide</span>`,
+    `<span>Ctrl + ${N}: stage</span>`,
+    `<span>${esc(move.label)}, ${N}: move</span>`,
+    `<span>Opt + ${N}: card</span>`,
+    `<span>Ctrl + Tab: next, with Shift: previous</span>`,
+    `<span>${N}: a place's number, ${kbd(notesPlace)} the notes</span>`,
   ].join('<span class="sep">·</span>');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
   draw();
-});
-
-const keyLog = [];
-window.desk.on('key', (k) => {
-  $('keys').hidden = false;
-  if (!k) return ($('keys').textContent = 'key log on');
-  keyLog.push(`${k.chord}${k.action ? ' → ' + (k.action.type === 'none' ? 'held' : `${k.action.type}${k.action.slot ? ' ' + k.action.slot : ''}${k.action.dir ? ' ' + k.action.dir : ''}`) : ''}`);
-  $('keys').textContent = keyLog.slice(-5).join('   ');
 });
 
 function esc(s) {
@@ -141,7 +130,7 @@ let saidTimer = null;
 function moveLine() {
   if (d.moving) {
     const c = cards.get(d.stage);
-    return `<span class="say asking">Move <b>${esc(c?.name || d.stage)}</b> to: press a slot key · Esc cancels</span>`;
+    return `<span class="say asking">Move <b>${esc(c?.name || d.stage)}</b> to: press a place's number · Esc cancels</span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
@@ -157,10 +146,11 @@ function notesCard() {
   if (d.stage === d.notes) cls.push('staged');
   if (c.state === 'exited') cls.push('exited');
   if (c.needsYou && d.stage !== d.notes) cls.push('needs');
+  if (d.open.includes(d.notes)) cls.push('open');
   const st = d.stage === d.notes ? 'on the stage' : LABEL[c.state] || c.state;
   const now = c.needsYou && d.stage !== d.notes ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
   const top = d.stage === d.notes ? '' : `<div class="tail top">${(c.top || []).map(esc).join('\n')}</div>`;
-  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(keyNames.notes)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${top}</div>`;
+  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${top}</div>`;
 }
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
@@ -174,7 +164,7 @@ function put(id, html) {
 
 function draw() {
   const staged = cards.get(d.stage);
-  const n = d.stage === d.notes ? keyNames.notes : d.slots.indexOf(d.stage) + 1;
+  const n = d.stage === d.notes ? notesPlace : d.slots.indexOf(d.stage) + 1;
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
   $('strip').hidden = !d.strip;
