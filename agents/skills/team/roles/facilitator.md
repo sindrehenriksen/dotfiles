@@ -69,9 +69,9 @@ been right.
 
 ## Convening
 
-The trio is **PM, UX lead, tech lead**. Convene who the problem needs
-and start from the best entry point — usually UX for anything the
-reader touches. Do not staff a role for symmetry.
+The trio is **PM, product designer, tech lead**. Convene who the problem needs
+and start from the best entry point — usually the product designer
+for anything the reader touches. Do not staff a role for symmetry.
 
 - **The tech lead anchors every technical role.** No architect,
   senior dev, AI engineer, operator, security or infra specialist

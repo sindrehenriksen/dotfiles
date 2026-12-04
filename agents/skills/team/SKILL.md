@@ -164,7 +164,7 @@ round.
 is implemented** — what is on screen, what it says, what they tap,
 what content appears in it. Not internal structure, matching logic or
 data shapes. The team produces it; `roles/facilitator.md` has when,
-and `roles/ux.md` has what form.
+and `roles/product-designer.md` has what form.
 
 Two rules that cost nothing and pay:
 
