@@ -181,17 +181,30 @@ for how fast a subscription limit drains, not as a bill.
   means delegation is where the limit goes, so look at their tier and
   how many there are before the main loop.
 - **Strong-tier share per day**: how much of the cost went to the strong
-  tier, which has a weekly limit of its own beside the all-models one. How
-  much of that limit is left is not readable here: it is a separate meter
-  on the provider's side that Claude Code does not hand the status line,
-  and a share of this machine's use cannot stand in for it, so read it off
-  the provider's usage screen (`/usage`). The status line shows the share for the current weekly window as
-  `fs:<share>%` beside the weekly figure, from
-  `claude-usage-tally --strong-share --since <epoch>`, which prints only
-  that share. The tally takes about 30 seconds, so the status line reads
-  `~/.local/state/claude/strong-share` and refreshes it in the background
-  when it is over an hour old or the week has reset; nothing shows until
-  the first refresh ends.
+  tier, which has a weekly limit of its own beside the all-models one. That
+  limit is a separate meter on the provider's side, per account, which
+  Claude Code does not hand the status line; `claude/model-usage.sh` reads
+  it the way `/usage` does (the SDK's `get_usage` request, no model call),
+  and the status line shows what is left of it beside the weekly figure, as
+  `f:<left>%` for a model whose name starts with F. Where there is no recent
+  reading it shows the share for the current weekly window instead, as
+  `fs:<share>%`, from `claude-usage-tally --strong-share --since <epoch>`,
+  which prints only that share. The tally takes about 30 seconds, so the
+  status line reads `~/.local/state/claude/strong-share` and refreshes it
+  in the background when it is over an hour old or the week has reset;
+  nothing shows until the first refresh ends.
+- **What the share does not say.** The provider documents the strongest
+  model's allowance as up to half of the weekly limit, and says its use
+  also draws the all-models limit faster than other models
+  ([Fable models on your plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan));
+  the usage
+  answer agrees on the half (`weekly_scoped_shares`, allowance 50% of the
+  week). On 2026-12-04 that answer put the tier's use at 42% of the week
+  with the week at 65% used, so about two thirds of the week's draw, while
+  the local list-price share read 39%. So the local share understates the
+  tier's draw on the limits. Whether that is the provider weighting the
+  tier above list price, use off this machine, or both is not verified.
+  Don't rebuild a remaining figure from the share: read the meter.
 - **Cold-wake cost**: cache writes on turns that start over five minutes
   after the agent's last turn ended (a long tool call is not one), as a
   share of subagent cost. This is what a lapsed cache costs. The what-if
