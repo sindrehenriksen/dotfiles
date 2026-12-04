@@ -116,6 +116,44 @@ FAKE_SHARE= render >/dev/null
 settle
 check "failed refresh: keeps the old value with a new time, so it retries hourly" '[ "$(cut -d" " -f2 "$CACHE")" = 33 ] && [ "$(cut -d" " -f1 "$CACHE")" -gt 1000 ]'
 
+# Pace marks and time left, with a fixed "now" (STATUSLINE_NOW) and UTC as local time.
+epoch() { if [ "$(uname)" = Linux ]; then date -u -d "$1" +%s; else date -u -j -f '%Y-%m-%d %H:%M:%S' "$1" +%s; fi; }
+paced() { # now five-hour-used five-hour-reset week-used week-reset
+    local json="{\"cwd\":\"/\",\"rate_limits\":{\"five_hour\":{\"used_percentage\":$2,\"resets_at\":$3},\"seven_day\":{\"used_percentage\":$4,\"resets_at\":$5}}}"
+    TZ=UTC STATUSLINE_NOW=$1 bash "$LINE" <<<"$json"
+}
+reset
+NOW=$(epoch "2026-12-02 12:00:00")
+out=$(paced "$NOW" 44 $((NOW + 10800)) 0 $((NOW + 86400)))
+check "5h: 2 of 5 hours gone, 44% used: not marked, hours left" '[[ $out == *" 5h:56%/3h "* ]]'
+out=$(paced "$NOW" 45 $((NOW + 10800)) 0 $((NOW + 86400)))
+check "5h: 45% used against 40% of the time: marked" '[[ $out == *" !5h:55%/3h "* ]]'
+out=$(paced "$NOW" 10 $((NOW + 2400)) 0 $((NOW + 86400)))
+check "5h: under an hour left shows minutes" '[[ $out == *" 5h:90%/40m "* ]]'
+out=$(paced "$NOW" 10 $((NOW - 60)) 0 $((NOW + 86400)))
+check "5h: a reset time already past shows no time left and no mark" '[[ $out == *" 5h:90% "* ]]'
+out=$(bash "$LINE" <<<"$INPUT")
+check "no reset time: neither time left nor mark" '[[ $out == "t:2 | 5h:1% w:82% | "* ]]'
+
+# Week window Mon 2026-11-30 00:00 to Mon 2026-12-07 00:00 UTC; 40 working hours (Mon-Fri 09-17).
+WRESET=$(epoch "2026-12-07 00:00:00")
+FIVE=$((WRESET + 99999))
+wk() { paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
+out=$(wk "2026-11-30 13:00:00" 11)
+check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked" '[[ $out == *" w:89%/6d "* ]]'
+out=$(wk "2026-11-30 13:00:00" 12)
+check "week: Monday 13:00, 12% used is marked" '[[ $out == *" !w:88%/6d "* ]]'
+out=$(wk "2026-11-30 08:00:00" 1)
+check "week: Monday before 09:00 counts no working time, any use is marked" '[[ $out == *" !w:99%/6d "* ]]'
+out=$(wk "2026-12-04 13:00:00" 99)
+check "week: Friday 13:00 is 36 of 40 hours: 99% is not marked, days and hours left" '[[ $out == *" w:1%/2d "* ]]'
+out=$(wk "2026-12-04 13:00:00" 100)
+check "week: Friday 13:00, 100% used is marked" '[[ $out == *" !w:0%/2d "* ]]'
+out=$(wk "2026-12-05 12:00:00" 90)
+check "week: Saturday counts the whole working week as gone: 90% used is not marked, a day left" '[[ $out == *" w:10%/1d "* ]]'
+out=$(wk "2026-12-06 20:00:00" 90)
+check "week: under a day left shows hours" '[[ $out == *" w:10%/4h "* ]]'
+
 # The weekly window began at its reset time minus seven days.
 RESET=1900000000
 START=$((RESET - 604800))

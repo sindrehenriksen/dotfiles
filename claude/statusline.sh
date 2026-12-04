@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] 5h:<rem%> w:<rem%>[ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]5h:<rem%>[/<left>] [!]w:<rem%>[/<left>][ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # login <left> counts down the last seven days of this config dir's claude.ai login,
 # which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
@@ -17,6 +17,11 @@
 # exists for the current window (the last seven days when no reset time is sent). It reads
 # !f: when it is below STRONG_PACE percent (90) of w:, both as shown: the strong tier is
 # running out more than 10% faster than the week. No mark when w: is not known.
+# 5h: and w: carry the time to their reset when Claude Code sends it: /3h (or /40m under an
+# hour) and /5d (or /7h under a day). They read !5h: and !w: when more than PACE_PERCENT
+# (110) percent of the window is used compared with its elapsed share, so 10% ahead of
+# pace; for w: only working hours count (weekdays 09-17 local, working_seconds below), so
+# nights and weekends do not make the week look slower than it is.
 # On a work seat, w1 or w2 leads the line after q:; f: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
@@ -29,6 +34,9 @@ if [ -n "${CLAUDE_STATUSLINE_SAVE_CMD:-}" ]; then
 fi
 # This script's own directory, through the ~/.claude symlink, for its helpers.
 here=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")
+
+# STATUSLINE_NOW fixes the clock for tests.
+now=${STATUSLINE_NOW:-${EPOCHSECONDS:-$(date +%s)}}
 
 tot=$(jq -r '(.context_window.total_input_tokens + .context_window.total_output_tokens) // 0' <<<"$input")
 if [ "$tot" -ge 1000 ]; then
@@ -131,7 +139,6 @@ if [ -n "$branch" ] && [ -n "$pr_git_dir" ] && [ "origin/$branch" != "$pr_defaul
     [ -r "$pr_cache" ] && read -r pr_at pr <"$pr_cache"
     case $pr_at in '' | *[!0-9]*) pr_at=0 ;; esac
     case $pr in *[!0-9]*) pr="" ;; esac
-    now=${EPOCHSECONDS:-$(date +%s)}
     if [ $((now - pr_at)) -ge "$PR_TTL" ]; then
         # Stamp the cache before forking, so renders landing while gh is in
         # flight see a fresh entry instead of each forking a query of its own.
@@ -185,7 +192,6 @@ case $strong in '' | *[!0-9]*) strong="" ;; esac
 case $strong_since in '' | *[!0-9]*) strong_since=0 ;; esac
 # Another window's share is neither shown nor kept.
 [ "$strong_since" != "$week_start" ] && strong=""
-now=${EPOCHSECONDS:-$(date +%s)}
 if [ $((now - strong_at)) -ge "$STRONG_TTL" ] || [ "$strong_since" != "$week_start" ]; then
     strong_tally="${CLAUDE_USAGE_TALLY:-$here/claude-usage-tally}"
     strong_lock="$strong_dir/$strong_key.lock"
@@ -253,11 +259,72 @@ case "$login_state" in
     unknown) login=$'\e[2m'"login ?"$'\e[0m' ;;
 esac
 
+# Pace of a rate-limit window: "!" when more than 10% more of it is used than has
+# elapsed (used x 100 > elapsed x PACE_PERCENT), and the time left until its reset.
+PACE_PERCENT=110
+# Working time in [$1, $2] (epoch seconds), in seconds: weekdays, between the hours
+# below, in local time (TZ).
+working_seconds() {
+    local WORK_DAYS="1 2 3 4 5" # weekdays, 0 is Sunday
+    local WORK_START_HOUR=9
+    local WORK_END_HOUR=17
+    jq -n --arg days "$WORK_DAYS" --argjson from "$1" --argjson to "$2" \
+        --argjson ws "$WORK_START_HOUR" --argjson we "$WORK_END_HOUR" '
+        ($days | split(" ") | map(tonumber)) as $d
+        | [range(-1; ((($to - $from) / 86400) | ceil) + 2) as $k
+           | ($from + $k * 86400) as $t | ($t | localtime) as $l
+           | select($d | index($l[6]))
+           | ($t - ($l[3] * 3600 + $l[4] * 60 + $l[5])) as $mid
+           | ([$mid + $ws * 3600, $from] | max) as $a
+           | ([$mid + $we * 3600, $to] | min) as $b
+           | if $b > $a then $b - $a else 0 end] | add // 0' 2>/dev/null
+}
+# window_pace <used%> <reset epoch> <window seconds> <working-hours-only: 1|0>
+# prints "<mark>|<time left>"; empty when the reset time is not usable.
+window_pace() {
+    local used=$1 reset=$2 len=$3 work=$4 start=$(($2 - $3)) elapsed total left mark=""
+    case $reset in '' | *[!0-9]*) return ;; esac
+    if [ "$work" = 1 ]; then
+        elapsed=$(working_seconds "$start" "$((now < reset ? now : reset))")
+        total=$(working_seconds "$start" "$reset")
+    else
+        elapsed=$((now - start))
+        total=$len
+    fi
+    case $elapsed$total in '' | *[!0-9-]*) return ;; esac
+    [ "$elapsed" -lt 0 ] && elapsed=0
+    left=$((reset - now))
+    [ "$left" -le 0 ] && return
+    if [ "$total" -gt 0 ] && awk -v u="$used" -v e="$elapsed" -v t="$total" -v p="$PACE_PERCENT" \
+        'BEGIN{exit !(u * t * 100 > e * 100 * p)}'; then
+        mark="!"
+    fi
+    printf '%s|%s' "$mark" "$left"
+}
+# Whole hours, or minutes under an hour.
+left_hours() { if [ "$1" -ge 3600 ]; then echo "$(($1 / 3600))h"; else echo "$(($1 / 60))m"; fi; }
+# Whole days, or hours under a day.
+left_days() { if [ "$1" -ge 86400 ]; then echo "$(($1 / 86400))d"; else left_hours "$1"; fi; }
+
+five_used=$(jq -r '.rate_limits.five_hour.used_percentage // empty' <<<"$input")
+five_reset=$(jq -r 'if (.rate_limits.five_hour.resets_at | type) == "number" then (.rate_limits.five_hour.resets_at | floor | tostring) else empty end' <<<"$input")
+five_mark="" five_left=""
+if [ -n "$five_used" ] && [ -n "$five_reset" ]; then
+    IFS='|' read -r five_mark five_left <<<"$(window_pace "$five_used" "$five_reset" 18000 0)"
+    [ -n "$five_left" ] && five_left="/$(left_hours "$five_left")"
+fi
+week_reset=$(jq -r 'if (.rate_limits.seven_day.resets_at | type) == "number" then (.rate_limits.seven_day.resets_at | floor | tostring) else empty end' <<<"$input")
+week_mark="" week_left=""
+if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
+    IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 1)"
+    [ -n "$week_left" ] && week_left="/$(left_days "$week_left")"
+fi
+
 middle=""
 [ -n "$login" ] && middle="$login"
 [ -n "$mem" ] && middle="${middle:+$middle }$mem"
-[ -n "$five_rem" ] && middle="${middle:+$middle }5h:${five_rem}%"
-[ -n "$week_rem" ] && middle="${middle:+$middle }w:${week_rem}%"
+[ -n "$five_rem" ] && middle="${middle:+$middle }${five_mark}5h:${five_rem}%${five_left}"
+[ -n "$week_rem" ] && middle="${middle:+$middle }${week_mark}w:${week_rem}%${week_left}"
 if [ -n "$strong" ] && [ -n "$week_used" ]; then
     # Remaining share of the strong tier's allowance, from the cached share and the
     # live weekly figure: the strong tier's part of the weekly limit used is the
