@@ -72,6 +72,7 @@ BASH_SUITES=(
 	nvim/tests/desk-supersede-test.sh
 	nvim/tests/desk-ticket-cache-test.sh
 	nvim/tests/desk-timeout-test.sh
+	nvim/tests/desk-usage-test.sh
 	nvim/tests/desk-validate-test.sh
 	nvim/tests/desk-follow-test.sh
 	claude/tests/close-session-test.sh
