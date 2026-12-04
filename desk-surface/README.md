@@ -33,3 +33,13 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`.
 - Sessions ended with /exit or closed from the desk come back only when asked for by id.
 - The editor runs as configured; a notes file changing under it is the editor config's job.
 - Sessions hold places 1 to 9; the notes are place 0, on the key that gives 0 with Shift (Ctrl + *). The key left of the slot keys takes the strip (Ctrl + &).
+
+## Restore
+
+What bringing things back should do, and where it stands. Evidence is the named `measure/` script's run.
+
+1. **The app owns placement** (places, stage, window and screen), saved continuously and restored exactly. *Partly met*: places and stage are saved on every change (the restore file held every place through both rounds of `full-restore.mjs`), and sessions come back under their own ids, so into their places. The window's size, position and screen are not saved, and placement after a restore has not been checked with the window open.
+2. **Everything hosted comes back**, the notes and plain shells included. *Partly met*: the editor restarts with the server, on the file (`notes.mjs`: back in 0.7 s), but behind a swap-file prompt, with the unsaved line lost. Plain shells are not hosted yet.
+3. **Closed on purpose stays closed; stopped for a restart or crashed comes back**, recorded at the moment it ends. *Met*: the server records each exit as it happens; /exit (code 0) and closing from the desk stay closed, while SIGTERM at a logout (143) and a lost holder come back (`full-restore.mjs`).
+4. **A server restart doesn't need sessions idle; a holder restart says plainly what is lost.** *Partly met*: a server killed mid-turn leaves every session running, typing again in 3.9 s (`restore.mjs`). After the holder goes, the window says how many are gone and the command to restore them, but not what is lost: a turn in progress does not continue, and unsent text a restore could not put back shows only on the card.
+5. **After any restore, a one-line account** of what came back where, what didn't and why. *Open*: `cli.mjs restore` prints a result per session, and the window shows none.
