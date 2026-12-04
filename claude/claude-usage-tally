@@ -251,7 +251,7 @@ def main():
                                   for k, v in sorted(bym.items(), key=lambda x: -x[1])))
 
     # 2. strong-tier share per day
-    print("\n== 2. strong tier (%s) per day: its own weekly limit is on the provider's usage screen, not here ==" % STRONG)
+    print("\n== 2. strong tier (%s) per day: its own weekly limit is read by model-usage.sh, not here ==" % STRONG)
     print("%-10s %10s %10s %7s" % ("day", STRONG + " usd", "all usd", "share"))
     for d in sorted(daily):
         print("%-10s %10.2f %10.2f %6.0f%%" % (d, strong[d], daily[d], 100 * strong[d] / daily[d] if daily[d] else 0))

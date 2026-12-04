@@ -205,8 +205,9 @@ sources_path="$(desk_prompt_path "$(jq -r '.sources_file // "sources.json"' <<< 
 old_ticket_cache="$(cat "$DESK_TICKET_CACHE" 2> /dev/null)"
 jq -e . > /dev/null 2>&1 <<< "$old_ticket_cache" || old_ticket_cache='{}'
 pass_ctx="$(jq -n --arg repo "$repo" --arg sources_path "$sources_path" \
-	--argjson old_ticket_cache "$old_ticket_cache" \
-	'{repo: $repo, sources_path: $sources_path, old_ticket_cache: $old_ticket_cache}')"
+	--argjson old_ticket_cache "$old_ticket_cache" --argjson usage_read "$(jq -c '.usage_read // null' <<< "$config")" \
+	'{repo: $repo, sources_path: $sources_path, old_ticket_cache: $old_ticket_cache}
+	+ (if ($usage_read | type) == "object" then {usage_read: $usage_read} else {} end)')"
 
 # desk_run_fetch_step: runs the fetch step in $id and $step_json and sets
 # $result. The ticket status check gets `{{jql}}` over every key the

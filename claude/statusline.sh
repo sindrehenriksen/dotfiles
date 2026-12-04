@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ fs:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ [!]<m>:<rem%>[·<age>] | fs:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # login <left> counts down the last seven days of this config dir's claude.ai login,
 # which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
@@ -9,14 +9,16 @@
 # th:<state> is the effort level when thinking is on, "on" when thinking is on but the
 # model has no effort parameter, or "off" when thinking is disabled.
 # !mem: appears only above MEM_WARN_KB — see below.
-# fs:<share%> is the strong tier's share of this seat's usage since the weekly window
-# began (desk's strong_share), by API list-price cost from this machine's transcripts
-# (claude-usage-tally --strong-share --since), from a cache and shown only once one exists
-# for the current window (the last seven days when no reset time is sent). It is a share
-# of use, not what is left: the strong tier's weekly limit is a separate meter on the
-# provider's side that Claude Code does not hand the status line, and a share of this
-# machine's use cannot stand in for it, so read it off the provider's usage screen
-# (/usage). No figure when w: is not known.
+# <m>:<rem%> is what is left of a model's own weekly limit (the strongest model's, on a
+# Max plan), labelled by the model's initial, as f:16%: a separate meter on the
+# provider's side, per account, that Claude Code does not hand the status line, so it
+# comes from model-usage.sh's saved reading, read behind the render (below).
+# fs:<share%> stands in when there is no recent reading: the strong tier's share of this
+# seat's usage since the weekly window began (desk's strong_share), by API list-price
+# cost from this machine's transcripts (claude-usage-tally --strong-share --since), from
+# a cache and shown only once one exists for the current window (the last seven days
+# when no reset time is sent). It is a share of use, not what is left, and understates
+# the tier's draw on the limits. No figure when w: is not known.
 # The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
 # 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
 # They are marked, as !3h: and !5d:, when the window is ahead of pace by the rule in
@@ -296,12 +298,43 @@ if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
     [ -n "$week_left" ] && week_label=$(left_days "$week_left")
 fi
 
+# Each model's own weekly window (the strongest model's, on a Max plan), from
+# model-usage.sh's reading for this seat: what is left, labelled by the model's
+# initial, with the "!" pace mark in the seat's basis as w: has it. --no-wait
+# answers from the saved reading and starts a read behind the render when it is
+# over 15 minutes old (no model call: a second, no tokens). A reading over an
+# hour old carries its age (f:16%·2h); one over MODEL_MAX_AGE, or whose reset has
+# passed, is not shown, and fs: stands in.
+MODEL_MAX_AGE=21600
+models=""
+model_seat=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+model_seat=${model_seat%/}
+model_seat=${model_seat##*/}
+while IFS='|' read -r m_name m_used m_reset m_seen; do
+    [ -n "$m_name" ] || continue
+    m_age=$((now - m_seen))
+    [ "$m_age" -le "$MODEL_MAX_AGE" ] || continue
+    # shellcheck disable=SC2046 # the basis is words by design
+    IFS='|' read -r m_mark m_left <<<"$(window_pace "$m_used" "$m_reset" 604800 $(usage_week_basis "$model_seat"))"
+    [ -n "$m_left" ] || continue
+    m_seg="${m_mark}$(printf '%s' "${m_name:0:1}" | tr '[:upper:]' '[:lower:]'):$(awk -v u="$m_used" 'BEGIN { printf "%d", 100 - u + 0.5 }')%"
+    [ "$m_age" -ge 3600 ] && m_seg="$m_seg·$((m_age / 3600))h"
+    models="${models:+$models }$m_seg"
+done < <("$here/model-usage.sh" --no-wait 2>/dev/null | jq -r '
+    (.seen_at | numbers | floor) as $s | (.windows // {}) | to_entries | sort_by(.key)[]
+    | select((.value.used_percentage | type) == "number" and (.value.resets_at | type) == "number")
+    | "\(.key)|\(.value.used_percentage)|\(.value.resets_at | floor)|\($s)"' 2>/dev/null)
+
 middle=""
 [ -n "$login" ] && middle="$login"
 [ -n "$mem" ] && middle="${middle:+$middle }$mem"
 [ -n "$five_rem" ] && middle="${middle:+$middle }${five_mark}${five_label}:${five_rem}%"
 [ -n "$week_rem" ] && middle="${middle:+$middle }${week_mark}${week_label}:${week_rem}%"
-[ -n "$strong" ] && [ -n "$week_used" ] && middle="${middle:+$middle }fs:${strong}%"
+if [ -n "$models" ]; then
+    middle="${middle:+$middle }$models"
+elif [ -n "$strong" ] && [ -n "$week_used" ]; then
+    middle="${middle:+$middle }fs:${strong}%"
+fi
 
 right="$model"
 case "$thinking" in

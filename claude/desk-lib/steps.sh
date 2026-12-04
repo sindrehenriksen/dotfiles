@@ -153,26 +153,52 @@ desk_write_session_queue() {
 	jq -e 'type == "array"' "$out" > /dev/null 2>&1 || echo '[]' > "$out"
 }
 
+# desk_read_model_usage <usage_read JSON>: with the config's `usage_read`
+# ({config_dirs?}), one read of each listed config dir's per-model weekly windows
+# (claude/model-usage.sh; by default the dir desk runs under), so usage.json has
+# them however long it is since a status line last read them. A reading under
+# fifteen minutes old stands. The read makes no model call; a failed one is
+# logged and keeps the last figures, carried with their age until they are six
+# hours old, then unread (desk_write_usage).
+desk_read_model_usage() {
+	local cfg="$1" dirs d err
+	jq -e 'type == "object"' > /dev/null 2>&1 <<< "$cfg" || return 0
+	dirs="$(jq -r '.config_dirs // [] | .[]' <<< "$cfg")"
+	[ -n "$dirs" ] || dirs="${CLAUDE_CONFIG_DIR:-}"
+	while IFS= read -r d; do
+		d="${d/#\~/$HOME}"
+		err="$(MODEL_USAGE_CLAUDE_BIN="${DESK_CLAUDE_BIN:-claude}" MODEL_USAGE_NOW="${DESK_NOW:-}" \
+			"$DESK_REPO_DIR/claude/model-usage.sh" ${d:+"$d"} 2> /dev/null | jq -r '.error // empty' 2> /dev/null)"
+		[ -z "$err" ] || desk_log - "usage read: ${d:-the default config dir}: $err"
+	done <<< "$dirs"
+	return 0
+}
+
 # `usage.json`: one entry per Claude Code seat (config dir name) from the status
 # line's state files in $XDG_STATE_HOME/claude: usage-<seat>.json (each rate-limit
-# window's used percent and reset time as last seen) and strong-share-<seat> (the
+# window's used percent and reset time as last seen), model-usage-<seat>.json (each
+# model's own weekly window, claude/model-usage.sh) and strong-share-<seat> (the
 # strong tier's share of the seat's usage since the week began, and the week's start).
 # `strong_share` is that share, the status line's fs:, absent when it was made for
 # another week than the seat's saved reset time says. It is a share of use, not what
-# is left: the strong tier's own weekly limit is not in anything Claude Code hands the
-# status line, so there is no remaining figure for it. Per window whose length is
-# known (five_hour and seven_day) and reset is saved, from claude/usage-pace.sh as
-# the status line has it: `elapsed_percent`, how much of it has passed now, counted
-# in `elapsed_basis` ("calendar", or "working_hours" for a seat whose week counts
-# only those); and `ahead_of_pace`, the status line's "!" mark. `stale` is true when
-# no usage was ever seen, a window's reset has passed since it was seen, or a window
-# without a known reset was seen over a day ago.
+# is left. Per window whose length is known (five_hour and seven_day) and reset is
+# saved, from claude/usage-pace.sh as the status line has it: `elapsed_percent`, how
+# much of it has passed now, counted in `elapsed_basis` ("calendar", or
+# "working_hours" for a seat whose week counts only those); and `ahead_of_pace`, the
+# status line's "!" mark. `stale` is true when no usage was ever seen, a window's
+# reset has passed since it was seen, or a window without a known reset was seen
+# over a day ago. `model_windows` has each model's own weekly window by the
+# provider's name for it, with the same fields counted in the seat's week basis, and
+# `model_windows_age_hours` the reading's age; both are absent (unread) when the
+# reading is over six hours old, never gave figures, or every window in it has reset
+# since, and `model_windows` is {} when the provider listed no such window.
 desk_write_usage() {
 	local out="$1" dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude" f seat now seats=() entries=()
 	now="$(desk_now)"
-	for f in "$dir"/usage-*.json "$dir"/strong-share-*; do
+	for f in "$dir"/usage-*.json "$dir"/model-usage-*.json "$dir"/strong-share-*; do
 		[ -f "$f" ] || continue
 		seat="${f##*/}"
+		seat="${seat#model-usage-}"
 		seat="${seat#usage-}"
 		seat="${seat%.json}"
 		seat="${seat#strong-share-}"
@@ -201,7 +227,24 @@ desk_write_usage() {
 			pace="$(jq -c --arg w "$w" --argjson e "$elapsed" --argjson a "$ahead" --arg b "${basis%% *}" \
 				'.[$w] = {elapsed_percent: $e, elapsed_basis: (if $b == "hours" then "working_hours" else "calendar" end), ahead_of_pace: $a}' <<< "$pace")"
 		done
-		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" --argjson since "$since" --argjson pace "$pace" '
+		local model='' mpace='{}' mname
+		[ -r "$dir/model-usage-$seat.json" ] && model="$(jq -c 'objects' "$dir/model-usage-$seat.json" 2> /dev/null)"
+		[ -n "$model" ] || model='{}'
+		basis="$(usage_week_basis "$seat")"
+		while IFS='|' read -r mname used reset; do
+			[ -n "$mname" ] || continue
+			# shellcheck disable=SC2086 # the basis is words by design
+			elapsed="$(usage_elapsed_percent "$reset" 604800 "$now" $basis)"
+			[ -n "$elapsed" ] || continue
+			ahead=false
+			usage_ahead "$used" "$elapsed" && ahead=true
+			mpace="$(jq -c --arg k "$mname" --argjson e "$elapsed" --argjson a "$ahead" --arg b "${basis%% *}" \
+				'.[$k] = {elapsed_percent: $e, elapsed_basis: (if $b == "hours" then "working_hours" else "calendar" end), ahead_of_pace: $a}' <<< "$mpace")"
+		done < <(jq -r '(.windows // {}) | objects | to_entries[]
+			| select((.value.used_percentage | type) == "number" and (.value.resets_at | type) == "number")
+			| "\(.key)|\(.value.used_percentage)|\(.value.resets_at | floor)"' <<< "$model" 2> /dev/null)
+		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" --argjson since "$since" --argjson pace "$pace" \
+			--argjson model "$model" --argjson mpace "$mpace" '
 			def pct: . * 10 | round / 10;
 			($usage.seen_at // null) as $seen
 			| ($usage.windows // {}) as $w
@@ -221,6 +264,16 @@ desk_write_usage() {
 						if (.value.resets_at | type) == "number" then .value.resets_at < $now else $now - $seen > 86400 end))
 				  )}
 				+ (if $seen == null then {} else {age_hours: (($now - $seen) / 3600 | pct)} end)
+				+ ($model.seen_at as $ms
+					| if ($ms | type) != "number" or $now - $ms > 21600 or ($model.windows | type) != "object" then {}
+					  else ($model.windows | with_entries(
+							select((.value.used_percentage | type) == "number" and (.value.resets_at | type) == "number" and .value.resets_at > $now)
+							| .value = ({used_percent: (.value.used_percentage | pct), resets_at: (.value.resets_at | floor)}
+								+ ($mpace[.key] // {} | if has("elapsed_percent") then .elapsed_percent |= pct else . end))
+						)) as $mw
+						| if ($mw | length) > 0 or ($model.windows | length) == 0
+						  then {model_windows: $mw, model_windows_age_hours: (($now - $ms) / 3600 | pct)} else {} end
+					  end)
 		')")
 	done
 	if [ "${#entries[@]}" -gt 0 ]; then
@@ -293,8 +346,9 @@ desk_seed_path_file() {
 
 # desk_seed_named_file <name> <dest_dir> <ctx_json>
 # One named input file. `ctx_json` carries `repo`, `sources_path`, `files`
-# (the configured files) and `old_ticket_cache` (the cache as it stood
-# before this pass's ticket check). An unknown name is logged and skipped.
+# (the configured files), `old_ticket_cache` (the cache as it stood
+# before this pass's ticket check) and the config's `usage_read`. An unknown
+# name is logged and skipped.
 desk_seed_named_file() {
 	local name="$1" dest_dir="$2" ctx_json="$3"
 	local repo
@@ -324,6 +378,7 @@ desk_seed_named_file() {
 			desk_write_session_queue "$dest_dir/session-queue.json"
 			;;
 		usage.json)
+			desk_read_model_usage "$(jq -c '.usage_read // empty' <<< "$ctx_json")"
 			desk_write_usage "$dest_dir/usage.json"
 			;;
 		*)

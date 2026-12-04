@@ -327,6 +327,7 @@ desk_test_live_locks_release() {
 # CLAUDE_CONFIG_DIR, XDG_STATE_HOME), plus refusing stubs for the executables a forgotten
 # override would otherwise let a test actually run for real (DESK_CLAUDE_BIN
 # — a live model call; LOGIN_EXPIRY_CLAUDE_BIN — a real login looked up;
+# MODEL_USAGE_CLAUDE_BIN — a real usage read, from a status line render;
 # DESK_NOTIFY_BIN — a real desktop notification; DESK_OPEN_TAB_BIN/DESK_FOCUS_TAB_BIN/DESK_CLOSE_TAB_BIN/
 # DESK_OPEN_URL — a real tab focused or closed, or a URL opened;
 # DESK_WINDOW_BIN — the user's window resized, by the review overview;
@@ -368,6 +369,7 @@ desk_test_safe_env_init() {
 	export CLAUDE_CONFIG_DIR="$dest/claude-config"
 	export DESK_CLAUDE_BIN="$dest/bin/claude"
 	export LOGIN_EXPIRY_CLAUDE_BIN="$dest/bin/claude"
+	export MODEL_USAGE_CLAUDE_BIN="$dest/bin/claude"
 	export DESK_NOTIFY_BIN="$dest/bin/notify"
 	export XDG_STATE_HOME="$dest/state/xdg"
 	export DESK_OPEN_TAB_BIN="$dest/bin/desk-open-tab.sh"

@@ -17,6 +17,7 @@ trap 'rm -rf "$ROOT"' EXIT
 export XDG_STATE_HOME="$ROOT/state"
 export XDG_CONFIG_HOME="$ROOT/xdg-config"
 export DESK_CONFIG="$ROOT/config.json"
+export DESK_STATE_DIR="$ROOT/desk-state"
 STATE="$XDG_STATE_HOME/claude"
 mkdir -p "$STATE"
 # shellcheck source=/dev/null
@@ -58,7 +59,7 @@ check "the strong share and the age ride along" '[ "$(get ".[0] | [.strong_share
 check "a passed reset is stale" '[ "$(get ".[1].stale")" = true ]'
 check "a seat with a share and no usage is stale, without windows" '[ "$(get ".[2] | [.stale, .strong_share, (.windows | length)]")" = "[true,12,0]" ]'
 check "an old reading with no reset is stale" '[ "$(get ".[3].stale")" = true ]'
-check "no seat has a strong-tier remaining figure: its own limit is not readable here" '[ "$(get "map(has(\"strong_remaining\")) | any")" = false ]'
+check "no seat has a strong-tier remaining figure estimated from the share" '[ "$(get "map(has(\"strong_remaining\")) | any")" = false ]'
 check "the share for the seat's current week is passed on, one made for another week is not" \
 	'[ "$(get ".[4,5].strong_share")" = "$(printf "%s\n%s" 95 64)" ] && [ "$(get ".[6] | has(\"strong_share\")")" = false ]'
 
@@ -80,6 +81,48 @@ check "the private seat's week counts calendar time: 60 of 168 hours gone, 39% u
 	'[ "$(seat .claude ".windows.seven_day | [.elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[35.7,\"calendar\",false]" ]'
 check "the five-hour window is calendar time, under the same pace rule" \
 	'[ "$(seat .claude ".windows.five_hour | [.elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[40,\"calendar\",true]" ]'
+
+# Each model's own weekly window, from claude/model-usage.sh's reading per seat
+# (model-usage-<seat>.json), by the provider's name for it and with the same pace
+# fields, only while the reading is under six hours old and its reset ahead.
+# Seat m: only a model reading, seven hours old. Seat n: a read that never gave
+# figures. Seat p: its window's reset has passed. Seat q: read, with no per-model
+# window at all.
+printf '{"checked_at":%d,"seen_at":%d,"windows":{"Top":{"used_percentage":60,"resets_at":%d}}}\n' $WED $((WED - 1800)) $((WED + 388800)) > "$STATE/model-usage-.claude.json"
+printf '{"checked_at":%d,"seen_at":%d,"windows":{"Top":{"used_percentage":10,"resets_at":%d}}}\n' $WED $((WED - 7 * 3600)) $((WED + 3600)) > "$STATE/model-usage-m.json"
+printf '{"checked_at":%d,"seen_at":null,"error":"x"}\n' $WED > "$STATE/model-usage-n.json"
+printf '{"checked_at":%d,"seen_at":%d,"windows":{"Top":{"used_percentage":10,"resets_at":%d}}}\n' $WED $((WED - 60)) $((WED - 30)) > "$STATE/model-usage-p.json"
+printf '{"checked_at":%d,"seen_at":%d,"windows":{}}\n' $WED $((WED - 60)) > "$STATE/model-usage-q.json"
+: > "$STATE/model-usage-.claude.json.123"
+desk_write_usage "$OUT"
+check "a seat with only a model reading is listed, a half-written one is not" \
+	'[ "$(get "[.[].seat]")" = "[\".claude\",\".claude-work\",\"m\",\"n\",\"p\",\"q\"]" ]'
+check "a model's own week, by its name, with its pace: 60% used with 35.7% gone is ahead" \
+	'[ "$(seat .claude ".model_windows.Top | [.used_percent, .resets_at, .elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[60,$((WED + 388800)),35.7,\"calendar\",true]" ]'
+check "with the reading's age" '[ "$(seat .claude ".model_windows_age_hours")" = 0.5 ]'
+check "a work seat's model window counts its working hours, as its week does" \
+	'printf "{\"checked_at\":%d,\"seen_at\":%d,\"windows\":{\"Top\":{\"used_percentage\":53,\"resets_at\":%d}}}\n" $WED $WED $((WED + 388800)) > "$STATE/model-usage-.claude-work.json" && desk_write_usage "$OUT" && [ "$(seat .claude-work ".model_windows.Top | [.elapsed_percent, .elapsed_basis]")" = "[47.5,\"working_hours\"]" ]'
+check "an old reading, a failed read and a passed reset leave no model windows: unread" \
+	'[ "$(seat m "has(\"model_windows\")"),$(seat n "has(\"model_windows\")"),$(seat p "has(\"model_windows\")")" = "false,false,false" ]'
+check "a reading with no per-model window says so with an empty set" '[ "$(seat q ".model_windows")" = "{}" ]'
+
+# desk_read_model_usage: with the config's usage_read, a read per listed config dir
+# (by default the one desk runs under) before usage.json is written.
+FIXTURE="$HERE/../../claude/tests/fixtures/model-usage/get-usage-response.jsonl"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${CLAUDE_CONFIG_DIR:-}" >> "%s/reads"\nid=$(jq -r .request_id)\njq -c --arg id "$id" ".response.request_id = \\$id" "%s"\n' "$ROOT" "$FIXTURE" > "$ROOT/claude"
+chmod +x "$ROOT/claude"
+export DESK_CLAUDE_BIN="$ROOT/claude"
+rm -rf "$STATE"
+mkdir -p "$STATE"
+R=1796421599
+desk_read_model_usage ''
+check "no usage_read: no read" '[ ! -e "$ROOT/reads" ]'
+desk_read_model_usage "{\"config_dirs\":[\"$ROOT/seat-x\"]}"
+check "a read under each listed config dir" '[ "$(cat "$ROOT/reads")" = "$ROOT/seat-x" ] && [ "$(jq -c .windows "$STATE/model-usage-seat-x.json")" = "{\"Fable\":{\"used_percentage\":72,\"resets_at\":$R}}" ]'
+mkdir -p "$ROOT/dest"
+CLAUDE_CONFIG_DIR="$ROOT/seat-y" desk_seed_named_file usage.json "$ROOT/dest" '{"usage_read":{}}'
+check "seeding usage.json reads the seat desk runs under first, and carries its figure" \
+	'[ "$(tail -n1 "$ROOT/reads")" = "$ROOT/seat-y" ] && [ "$(jq -c ".[] | select(.seat == \"seat-y\") | .model_windows.Fable | [.used_percent, .resets_at]" "$ROOT/dest/usage.json")" = "[72,$R]" ]'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

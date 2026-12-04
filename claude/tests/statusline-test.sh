@@ -54,10 +54,46 @@ EOF
 chmod +x "$TMP/claude"
 export LOGIN_EXPIRY_CLAUDE_BIN="$TMP/claude"
 
+# A claude that answers model-usage.sh's usage request with the captured answer
+# (fixtures/model-usage) when FAKE_USAGE is set: "ok" as captured, "unscoped" with
+# no per-model windows, "reshaped" with windows of a shape the reader does not know.
+# Unset, it fails, so a render that starts a read finds none. FAKE_USAGE_HANG makes
+# it hang, ignoring TERM, with a child of its own; their pids go to usage-pids.
+FIXTURE="$HERE/fixtures/model-usage/get-usage-response.jsonl"
+cat >"$TMP/usage-claude" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s\n' "\${CLAUDE_CONFIG_DIR:-}" "\$*" >>"$TMP/usage-reads"
+req=\$(cat)
+printf '%s\n' "\$req" >"$TMP/usage-request"
+if [ -n "\${FAKE_USAGE_HANG:-}" ]; then
+    trap '' TERM
+    sleep 30 &
+    echo "\$\$ \$!" >"$TMP/usage-pids"
+    wait
+fi
+[ -n "\${FAKE_USAGE:-}" ] || exit 1
+printf '{"type":"system","subtype":"init"}\n'
+jq -c --arg id "\$(jq -r .request_id <<<"\$req")" --arg mode "\$FAKE_USAGE" '.response.request_id = \$id
+    | if \$mode == "unscoped" then del(.response.response.rate_limits.model_scoped)
+      elif \$mode == "reshaped" then .response.response.rate_limits.model_scoped |= map({name: .display_name, percent: .utilization})
+      else . end' "$FIXTURE"
+EOF
+chmod +x "$TMP/usage-claude"
+export MODEL_USAGE_CLAUDE_BIN="$TMP/usage-claude"
+
 INPUT='{"cwd":"/","context_window":{"total_input_tokens":1,"total_output_tokens":1},"rate_limits":{"five_hour":{"used_percentage":99},"seven_day":{"used_percentage":18}},"model":{"display_name":"Claude Fable 5.2"}}'
 render() { bash "$LINE" <<<"$INPUT"; }
 runs() { [ -f "$TMP/runs" ] && wc -l <"$TMP/runs" | tr -d ' ' || echo 0; }
-settle() { local i; rm -f "$TMP/hold"; for i in $(seq 1 50); do [ -d "$STATE/strong-share.lock" ] || return 0; sleep 0.1; done; }
+settle() {
+    local i l busy
+    rm -f "$TMP/hold"
+    for i in $(seq 1 50); do
+        busy=""
+        for l in "$STATE/strong-share.lock" "$STATE"/model-usage-*.lock; do [ -d "$l" ] && busy=1; done
+        [ -n "$busy" ] || return 0
+        sleep 0.1
+    done
+}
 reset() { rm -rf "$STATE" "$TMP/runs"; : >"$TMP/hold"; }
 
 reset
@@ -267,6 +303,102 @@ check "a payload without limits leaves the saved windows alone" 'jq -e ".windows
 reset
 render >/dev/null
 check "no config dir: nothing is saved" '[ -z "$(ls "$STATE" | grep "^usage")" ]'
+
+# model-usage.sh: each model's own weekly window, read from Claude Code's usage
+# request and kept per seat, with the clock fixed by MODEL_USAGE_NOW. The fixture's
+# window resets at R; T0 is a day before.
+MU="$HERE/../model-usage.sh"
+R=1796421599
+T0=$((R - 86400))
+MUFILE="$STATE/model-usage-seat-a.json"
+mu() { MODEL_USAGE_NOW=${MU_NOW:-$T0} bash "$MU" "$@"; }
+reads() { [ -f "$TMP/usage-reads" ] && wc -l <"$TMP/usage-reads" | tr -d ' ' || echo 0; }
+settle
+reset
+rm -f "$TMP/usage-reads"
+out=$(FAKE_USAGE=ok mu --now "$TMP/seat-a")
+check "a read keeps each model's window by its name: used percent and reset" \
+    '[ "$(jq -c ".windows" "$MUFILE")" = "{\"Fable\":{\"used_percentage\":72,\"resets_at\":$R}}" ] && [ "$(jq -c "[.seen_at, .checked_at]" "$MUFILE")" = "[$T0,$T0]" ]'
+check "and nothing else of the answer" '[ "$(jq -c keys "$MUFILE")" = "[\"checked_at\",\"seen_at\",\"windows\"]" ]'
+check "and prints what it kept" '[ "$(jq -c .windows <<<"$out")" = "$(jq -c .windows "$MUFILE")" ]'
+check "the request is for the usage figures alone, without the transcript scan" \
+    '[ "$(jq -c ".request | [.subtype, .skip_behaviors]" "$TMP/usage-request")" = "[\"get_usage\",true]" ]'
+line=$(cat "$TMP/usage-reads")
+check "under the seat's config dir, with no tools, settings, MCP servers or session, and a spend ceiling" \
+    '[[ $line == "$TMP/seat-a|-p "* && $line == *" --restricted "* && $line == *" --tools  --strict-mcp-config "* && $line == *" --no-session-persistence "* && $line == *" --permission-mode dontAsk "* && $line == *" --max-budget-usd "* ]]'
+
+MU_NOW=$((T0 + 60)) mu --now "$TMP/seat-a" >/dev/null
+check "a failed read keeps the last figures and when they were read, and says it failed" \
+    '[ "$(jq -c "[.seen_at, .checked_at, .windows.Fable.used_percentage, (.error | length > 0)]" "$MUFILE")" = "[$T0,$((T0 + 60)),72,true]" ]'
+MU_NOW=$((T0 + 120)) FAKE_USAGE=reshaped mu --now "$TMP/seat-a" >/dev/null
+check "per-model windows of a shape it cannot read are a failed read, not a reading of none" \
+    '[ "$(jq -c "[.seen_at, .checked_at, .windows.Fable.used_percentage, (.error | length > 0)]" "$MUFILE")" = "[$T0,$((T0 + 120)),72,true]" ]'
+rm -f "$MUFILE"
+FAKE_USAGE=unscoped mu --now "$TMP/seat-a" >/dev/null
+check "an answer without per-model windows is no reading: no figures, an error" \
+    'jq -e "(has(\"windows\") | not) and .seen_at == null and (.error | length > 0)" "$MUFILE" >/dev/null'
+
+rm -f "$MUFILE" "$TMP/usage-reads"
+FAKE_USAGE=ok mu "$TMP/seat-a" >/dev/null
+MU_NOW=$((T0 + 600)) FAKE_USAGE=ok mu "$TMP/seat-a" >/dev/null
+check "a reading under fifteen minutes old answers without a read" '[ "$(reads)" = 1 ]'
+out=$(MU_NOW=$((T0 + 1000)) FAKE_USAGE=ok mu --no-wait "$TMP/seat-a")
+settle
+check "--no-wait prints the older reading and reads again behind it" \
+    '[ "$(jq -r .seen_at <<<"$out")" = $T0 ] && [ "$(reads)" = 2 ] && [ "$(jq -r .seen_at "$MUFILE")" = $((T0 + 1000)) ]'
+mkdir -p "$MUFILE.lock"
+MU_NOW=$((T0 + 5000)) FAKE_USAGE=ok mu --no-wait "$TMP/seat-a" >/dev/null
+sleep 0.2
+check "a read already running: none is started" '[ "$(reads)" = 2 ]'
+rmdir "$MUFILE.lock"
+
+rm -f "$TMP/usage-pids"
+start=$(date +%s)
+MODEL_USAGE_TIMEOUT_SECS=1 MODEL_USAGE_KILL_GRACE_SECS=1 FAKE_USAGE_HANG=1 FAKE_USAGE=ok MU_NOW=$((T0 + 9000)) mu --now "$TMP/seat-a" >/dev/null
+check "a read that hangs is given up, and says so" \
+    '[ $(($(date +%s) - start)) -lt 5 ] && [ "$(jq -r .seen_at "$MUFILE")" = $((T0 + 1000)) ] && jq -e ".error | test(\"answer\")" "$MUFILE" >/dev/null'
+read -r hung_pid hung_child <"$TMP/usage-pids"
+check "one that ignores TERM is killed after the grace, its own child with it" \
+    '! kill -0 "$hung_pid" 2>/dev/null && ! kill -0 "$hung_child" 2>/dev/null'
+
+rm -f "$TMP/usage-reads"
+(unset CLAUDE_CONFIG_DIR; FAKE_USAGE=ok mu --now >/dev/null)
+check "no config dir: Claude Code's own default, kept as the .claude seat" \
+    '[[ $(cat "$TMP/usage-reads") == "|-p "* ]] && [ -f "$STATE/model-usage-.claude.json" ]'
+
+# On the status line, as what is left of each model's window beside w:, its initial
+# for a label, in place of the fs: share; marked by the same pace rule, with the
+# reading's age past an hour, gone past six hours or once its reset has passed.
+MUC="$STATE/model-usage-.claude.json"
+mline() { # now seen-at used
+    mkdir -p "$STATE"
+    printf '{"checked_at":%d,"seen_at":%d,"windows":{"Fable":{"used_percentage":%s,"resets_at":%d}}}\n' "$1" "$2" "$3" "$R" >"$MUC"
+    echo "$1 42 $((R - 604800))" >"$STATE/strong-share-.claude"
+    TZ=UTC STATUSLINE_NOW=$1 MODEL_USAGE_NOW=$1 CLAUDE_CONFIG_DIR="$HOME/.claude" \
+        bash "$LINE" <<<"{\"cwd\":\"/\",\"rate_limits\":{\"seven_day\":{\"used_percentage\":65,\"resets_at\":$R}}}"
+}
+reset
+out=$(mline $T0 $((T0 - 600)) 72)
+check "a recent reading: what is left of the model's week, in place of the share" '[[ $out == *" 1d:35% f:28% | "* ]]'
+out=$(mline $((R - 4 * 86400)) $((R - 4 * 86400)) 72)
+check "ahead of pace: 72% used with three of seven days gone is marked" '[[ $out == *" !f:28% | "* ]]'
+out=$(mline $T0 $((T0 - 7200)) 72)
+check "a reading two hours old says so" '[[ $out == *" f:28%·2h | "* ]]'
+out=$(mline $T0 $((T0 - 7 * 3600)) 72)
+check "a reading over six hours old is not shown: the share stands in" '[[ $out == *" 1d:35% fs:42% | "* && $out != *" f:"* ]]'
+out=$(mline $((R + 60)) $((R - 60)) 72)
+check "once its reset has passed, not shown" '[[ $out != *" f:"* ]]'
+settle
+
+reset
+rm -f "$TMP/usage-reads"
+seatb() { TZ=UTC STATUSLINE_NOW=$T0 MODEL_USAGE_NOW=$T0 FAKE_USAGE=ok CLAUDE_CONFIG_DIR="$TMP/seat-b" bash "$LINE" <<<"$INPUT"; }
+out=$(seatb)
+settle
+out=$(seatb)
+check "with no reading for its seat, a render starts one read, and a later render shows it" \
+    '[ "$(reads)" = 1 ] && [[ $(cat "$TMP/usage-reads") == "$TMP/seat-b|"* && $out == *" f:28% | "* ]]'
+settle
 
 # The login countdown. The lookup runs behind a render, so a case renders once to
 # start it, waits for it, and renders again. Each case has a config dir of its own,

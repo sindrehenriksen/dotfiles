@@ -82,6 +82,12 @@ if [ "${1:-} ${2:-}" = "auth status" ]; then
 	if [ -n "${FAKE_AUTH:-}" ]; then printf '%s\n' "$FAKE_AUTH"; else echo '{"loggedIn":true,"authMethod":"api_key"}'; fi
 	exit 0
 fi
+# model-usage.sh's usage request: the captured answer, or a failure.
+if [[ " $* " == *" --input-format stream-json "* ]]; then
+	[ -z "${FAKE_USAGE_FAIL:-}" ] || exit 1
+	jq -c --arg id "$(jq -r .request_id)" '.response.request_id = $id' "$BRIEF_TEST_USAGE_FIXTURE"
+	exit 0
+fi
 settings="" tools=""
 args=("$@")
 for ((i = 0; i < ${#args[@]}; i++)); do
@@ -121,6 +127,7 @@ esac
 echo '{"type":"result","subtype":"success","total_cost_usd":0.01}'
 FAKE
 chmod +x "$FAKEBIN/claude"
+export BRIEF_TEST_USAGE_FIXTURE="$HERE/../../claude/tests/fixtures/model-usage/get-usage-response.jsonl"
 export BRIEF_TEST_SENT="$ROOT/sent.jsonl"
 : > "$BRIEF_TEST_SENT"
 # The desktop notification of a brief that could not be delivered.
@@ -332,6 +339,18 @@ before_notified="$(notified_n)"
 jq 'del(.central_session)' "$cfg" > "$ROOT/cfg-nocentral.json"
 DESK_RUNS_ROOT="$ROOT/runs-nocentral" DESK_CONFIG="$ROOT/cfg-nocentral.json" DESK_NOW="$(day 2026-10-26)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
 assert_eq "a config with no central_session keeps its brief back on purpose, telling no one" "$before_notified" "$(notified_n)"
+
+echo
+echo "=== usage_read: the per-model windows are read before usage.json is seeded ==="
+jq 'del(.central_session) | .usage_read = {} | .passes.testpass.brief.input_files += ["usage.json"]' "$cfg" > "$ROOT/cfg-usage.json"
+DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-01)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+assert_eq "the pass exits ok" "0" "$?"
+assert_eq "the read ran under the config dir desk runs under, and its figure is seeded" "[72,1796421599]" \
+	"$(jq -c '.[] | select(.seat == "claude-config") | .model_windows.Fable | [.used_percent, .resets_at]' "$ROOT/runs-usage/testpass-2026-12-01/inputs/usage.json" 2> /dev/null)"
+FAKE_USAGE_FAIL=1 DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-02)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+assert_eq "a failed read does not fail the pass" "0 ok" "$? $(jq -r '.result' "$ROOT/runs-usage/testpass-2026-12-02/run.json" 2> /dev/null)"
+assert_eq "and the day-old figure is left out: unread" "false" \
+	"$(jq -c '.[] | select(.seat == "claude-config") | has("model_windows")' "$ROOT/runs-usage/testpass-2026-12-02/inputs/usage.json" 2> /dev/null)"
 
 echo
 echo "=== a failed pass still briefs, saying where it stopped ==="
