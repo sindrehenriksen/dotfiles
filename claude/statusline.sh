@@ -19,10 +19,10 @@
 # running out more than 10% faster than the week. No mark when w: is not known.
 # The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
 # 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
-# They are marked, as !3h: and !5d:, when more than PACE_PERCENT
-# (110) percent of the window is used compared with its elapsed share, so 10% ahead of
-# pace; for w: only working hours count (weekdays 09-17 local, working_seconds below), so
-# nights and weekends do not make the week look slower than it is.
+# They are marked, as !3h: and !5d:, when the window is ahead of pace by the rule in
+# usage-pace.sh (more than 10% more used than its elapsed share), the week's elapsed
+# share counted in the seat's basis from the same file: working hours on a work seat,
+# calendar time on any other, unless configured.
 # On a work seat, w1 or w2 leads the line after q:; f: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
@@ -260,46 +260,20 @@ case "$login_state" in
     unknown) login=$'\e[2m'"login ?"$'\e[0m' ;;
 esac
 
-# Pace of a rate-limit window: "!" when more than 10% more of it is used than has
-# elapsed (used x 100 > elapsed x PACE_PERCENT), and the time left until its reset.
-PACE_PERCENT=110
-# Working time in [$1, $2] (epoch seconds), in seconds: weekdays, between the hours
-# below, in local time (TZ).
-working_seconds() {
-    local WORK_DAYS="1 2 3 4 5" # weekdays, 0 is Sunday
-    local WORK_START_HOUR=9
-    local WORK_END_HOUR=17
-    jq -n --arg days "$WORK_DAYS" --argjson from "$1" --argjson to "$2" \
-        --argjson ws "$WORK_START_HOUR" --argjson we "$WORK_END_HOUR" '
-        ($days | split(" ") | map(tonumber)) as $d
-        | [range(-1; ((($to - $from) / 86400) | ceil) + 2) as $k
-           | ($from + $k * 86400) as $t | ($t | localtime) as $l
-           | select($d | index($l[6]))
-           | ($t - ($l[3] * 3600 + $l[4] * 60 + $l[5])) as $mid
-           | ([$mid + $ws * 3600, $from] | max) as $a
-           | ([$mid + $we * 3600, $to] | min) as $b
-           | if $b > $a then $b - $a else 0 end] | add // 0' 2>/dev/null
-}
-# window_pace <used%> <reset epoch> <window seconds> <working-hours-only: 1|0>
+# Pace of a rate-limit window, from usage-pace.sh (shared with desk): "!" when its
+# use is ahead of the share of it elapsed, and the time left until its reset.
+# shellcheck source=usage-pace.sh
+. "$here/usage-pace.sh"
+# window_pace <used%> <reset epoch> <window seconds> <basis...>
 # prints "<mark>|<seconds left>"; empty when the reset time is not usable.
 window_pace() {
-    local used=$1 reset=$2 len=$3 work=$4 start=$(($2 - $3)) elapsed total left mark=""
+    local used=$1 reset=$2 len=$3 elapsed left mark=""
+    shift 3
     case $reset in '' | *[!0-9]*) return ;; esac
-    if [ "$work" = 1 ]; then
-        elapsed=$(working_seconds "$start" "$((now < reset ? now : reset))")
-        total=$(working_seconds "$start" "$reset")
-    else
-        elapsed=$((now - start))
-        total=$len
-    fi
-    case $elapsed$total in '' | *[!0-9-]*) return ;; esac
-    [ "$elapsed" -lt 0 ] && elapsed=0
     left=$((reset - now))
     [ "$left" -le 0 ] && return
-    if [ "$total" -gt 0 ] && awk -v u="$used" -v e="$elapsed" -v t="$total" -v p="$PACE_PERCENT" \
-        'BEGIN{exit !(u * t * 100 > e * 100 * p)}'; then
-        mark="!"
-    fi
+    elapsed=$(usage_elapsed_percent "$reset" "$len" "$now" "$@")
+    [ -n "$elapsed" ] && usage_ahead "$used" "$elapsed" && mark="!"
     printf '%s|%s' "$mark" "$left"
 }
 # Whole hours, or minutes under an hour.
@@ -311,13 +285,18 @@ five_used=$(jq -r '.rate_limits.five_hour.used_percentage // empty' <<<"$input")
 five_reset=$(jq -r 'if (.rate_limits.five_hour.resets_at | type) == "number" then (.rate_limits.five_hour.resets_at | floor | tostring) else empty end' <<<"$input")
 five_mark="" five_label="5h"
 if [ -n "$five_used" ] && [ -n "$five_reset" ]; then
-    IFS='|' read -r five_mark five_left <<<"$(window_pace "$five_used" "$five_reset" 18000 0)"
+    IFS='|' read -r five_mark five_left <<<"$(window_pace "$five_used" "$five_reset" 18000 calendar)"
     [ -n "$five_left" ] && five_label=$(left_hours "$five_left")
 fi
 week_reset=$(jq -r 'if (.rate_limits.seven_day.resets_at | type) == "number" then (.rate_limits.seven_day.resets_at | floor | tostring) else empty end' <<<"$input")
 week_mark="" week_label="w"
 if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
-    IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 1)"
+    # A session with no config dir runs on the default one, ~/.claude.
+    week_seat=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+    week_seat=${week_seat%/}
+    week_seat=${week_seat##*/}
+    # shellcheck disable=SC2046 # the basis is words by design
+    IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 $(usage_week_basis "$week_seat"))"
     [ -n "$week_left" ] && week_label=$(left_days "$week_left")
 fi
 

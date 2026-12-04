@@ -4,6 +4,9 @@
 # input files a brief's run directory is seeded with.
 set -u
 
+# shellcheck source=../usage-pace.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../usage-pace.sh"
+
 # desk_render_prompt <template> <placeholders json>: every `{{name}}` whose
 # key the object holds replaced by its value, in one left-to-right pass over
 # the template, so a value is never read as a pattern or rescanned for
@@ -157,9 +160,11 @@ desk_write_session_queue() {
 # `strong_remaining` is what is left of the strong tier's weekly allowance, 0 to 100,
 # worked out as the status line does (claude/statusline.sh, STRONG_ALLOWANCE: the strong
 # tier may use half of the weekly limit); absent when the share was made for another
-# week than the seat's saved reset time says. Per window, `elapsed_percent` is how
-# much of it has passed now (five_hour and seven_day only, whose lengths are known).
-# `stale` is true when no usage was ever seen, a window's reset has passed since
+# week than the seat's saved reset time says. Per window whose length is known
+# (five_hour and seven_day) and reset is saved, from claude/usage-pace.sh as the
+# status line has it: `elapsed_percent`, how much of it has passed now, counted in
+# `elapsed_basis` ("calendar", or "working_hours" for a seat whose week counts only
+# those); and `ahead_of_pace`, the status line's "!" mark. `stale` is true when no usage was ever seen, a window's reset has passed since
 # it was seen, or a window without a known reset was seen over a day ago.
 desk_write_usage() {
 	local out="$1" dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude" f seat now seats=() entries=()
@@ -180,8 +185,22 @@ desk_write_usage() {
 		[ -r "$dir/strong-share-$seat" ] && read -r _ share since < "$dir/strong-share-$seat"
 		case "$share" in '' | *[!0-9]*) share='' ;; esac
 		case "$since" in '' | *[!0-9]*) since=0 ;; esac
-		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" --argjson since "$since" '
-			def len: {five_hour: 18000, seven_day: 604800}[.] // null;
+		local pace='{}' w len basis used reset elapsed ahead
+		for w in five_hour:18000 seven_day:604800; do
+			len="${w#*:}" w="${w%%:*}" basis=calendar
+			[ "$w" = seven_day ] && basis="$(usage_week_basis "$seat")"
+			IFS='|' read -r used reset <<< "$(jq -r --arg w "$w" '(.windows // {})[$w] // {}
+				| "\(.used_percentage // "")|\(if (.resets_at | type) == "number" then .resets_at | floor else "" end)"' <<< "$usage" 2> /dev/null)"
+			[ -n "$used" ] && [ -n "$reset" ] || continue
+			# shellcheck disable=SC2086 # the basis is words by design
+			elapsed="$(usage_elapsed_percent "$reset" "$len" "$now" $basis)"
+			[ -n "$elapsed" ] || continue
+			ahead=false
+			usage_ahead "$used" "$elapsed" && ahead=true
+			pace="$(jq -c --arg w "$w" --argjson e "$elapsed" --argjson a "$ahead" --arg b "${basis%% *}" \
+				'.[$w] = {elapsed_percent: $e, elapsed_basis: (if $b == "hours" then "working_hours" else "calendar" end), ahead_of_pace: $a}' <<< "$pace")"
+		done
+		entries+=("$(jq -nc --arg seat "$seat" --argjson now "$now" --argjson usage "$usage" --arg share "$share" --argjson since "$since" --argjson pace "$pace" '
 			def pct: . * 10 | round / 10;
 			($usage.seen_at // null) as $seen
 			| ($usage.windows // {}) as $w
@@ -189,9 +208,7 @@ desk_write_usage() {
 				.key as $k | .value as $v
 				| .value = ({used_percent: ($v.used_percentage | pct)}
 					+ (if ($v.resets_at | type) == "number" then {resets_at: $v.resets_at} else {} end)
-					+ (if ($v.resets_at | type) == "number" and ($k | len) != null
-						then {elapsed_percent: ((1 - ($v.resets_at - $now) / ($k | len)) * 100 | if . < 0 then 0 elif . > 100 then 100 else . end | pct)}
-						else {} end))
+					+ ($pace[$k] // {} | if has("elapsed_percent") then .elapsed_percent |= pct else . end))
 			)) as $windows
 			| {seat: $seat, seen_at: $seen, windows: $windows}
 				+ (if $share == "" then {} else {strong_share: ($share | tonumber)} end)

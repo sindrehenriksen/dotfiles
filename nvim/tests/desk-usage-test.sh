@@ -15,6 +15,7 @@ check() { if eval "$2"; then pass=$((pass + 1)); printf 'ok   - %s\n' "$1"; else
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 export XDG_STATE_HOME="$ROOT/state"
+export XDG_CONFIG_HOME="$ROOT/xdg-config"
 export DESK_CONFIG="$ROOT/config.json"
 STATE="$XDG_STATE_HOME/claude"
 mkdir -p "$STATE"
@@ -59,6 +60,25 @@ check "a seat with a share and no usage is stale, without windows" '[ "$(get ".[
 check "an old reading with no reset is stale" '[ "$(get ".[3].stale")" = true ]'
 check "the strong tier's remaining allowance, as the status line works it out" '[ "$(get ".[0].strong_remaining, .[4].strong_remaining, .[5].strong_remaining")" = "$(printf "%s\n%s\n%s" 63 1 44)" ]'
 check "no remaining figure for a share made for another week, or no weekly figure" '[ "$(get ".[1,2,3,6] | has(\"strong_remaining\")" | sort -u)" = false ]'
+
+# How much of the week has gone follows the seat's basis, as on its status line
+# (claude/usage-pace.sh): working hours on a work seat, calendar time on the
+# private one. Wednesday 2026-12-02 12:00 UTC, the week resetting Monday 00:00.
+rm -rf "$STATE"
+mkdir -p "$STATE"
+WED=1796212800
+export DESK_NOW=$WED TZ=UTC
+printf '{"seen_at":%d,"windows":{"seven_day":{"used_percentage":53,"resets_at":%d}}}\n' "$WED" $((WED + 388800)) > "$STATE/usage-.claude-work.json"
+printf '{"seen_at":%d,"windows":{"five_hour":{"used_percentage":45,"resets_at":%d},"seven_day":{"used_percentage":39,"resets_at":%d}}}\n' \
+	"$WED" $((WED + 10800)) $((WED + 388800)) > "$STATE/usage-.claude.json"
+desk_write_usage "$OUT"
+seat() { jq -rc --arg s "$1" ".[] | select(.seat == \$s) | $2" "$OUT"; }
+check "a work seat's week counts working hours: 19 of 40 gone, 53% used is ahead" \
+	'[ "$(seat .claude-work ".windows.seven_day | [.elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[47.5,\"working_hours\",true]" ]'
+check "the private seat's week counts calendar time: 60 of 168 hours gone, 39% used is not ahead" \
+	'[ "$(seat .claude ".windows.seven_day | [.elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[35.7,\"calendar\",false]" ]'
+check "the five-hour window is calendar time, under the same pace rule" \
+	'[ "$(seat .claude ".windows.five_hour | [.elapsed_percent, .elapsed_basis, .ahead_of_pace]")" = "[40,\"calendar\",true]" ]'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

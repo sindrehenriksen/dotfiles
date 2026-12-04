@@ -23,6 +23,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 unset CLAUDE_CONFIG_DIR
 export XDG_STATE_HOME="$TMP/state"
+export XDG_CONFIG_HOME="$TMP/config"
 STATE="$XDG_STATE_HOME/claude"
 CACHE="$STATE/strong-share"
 
@@ -135,10 +136,11 @@ check "5h: a reset time already past keeps the 5h label and no mark" '[[ $out ==
 out=$(bash "$LINE" <<<"$INPUT")
 check "no reset time: neither time left nor mark" '[[ $out == "t:2 | 5h:1% w:82% | "* ]]'
 
-# Week window Mon 2026-11-30 00:00 to Mon 2026-12-07 00:00 UTC; 40 working hours (Mon-Fri 09-17).
+# Week window Mon 2026-11-30 00:00 to Mon 2026-12-07 00:00 UTC; 40 working hours (Mon-Fri 09-17),
+# which is what a work seat counts.
 WRESET=$(epoch "2026-12-07 00:00:00")
 FIVE=$((WRESET + 99999))
-wk() { paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
+wk() { CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
 out=$(wk "2026-11-30 13:00:00" 11)
 check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked" '[[ $out == *" 6d:89% "* ]]'
 out=$(wk "2026-11-30 13:00:00" 12)
@@ -153,7 +155,52 @@ out=$(wk "2026-12-05 12:00:00" 90)
 check "week: Saturday counts the whole working week as gone: 90% used is not marked, a day left" '[[ $out == *" 1d:10% "* ]]'
 out=$(wk "2026-12-06 20:00:00" 90)
 check "week: under a day left shows hours" '[[ $out == *" 4h:10% "* ]]'
+# The private seat, and a session with no config dir (which is that seat), count calendar time.
+priv() { CLAUDE_CONFIG_DIR="$HOME/.claude" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
+out=$(priv "2026-11-30 13:00:00" 8)
+check "private week: Monday 13:00 is 13 of 168 hours: 8% used is not marked" '[[ $out == *" 6d:92% "* ]]'
+out=$(priv "2026-11-30 13:00:00" 9)
+check "private week: Monday 13:00, 9% used is marked" '[[ $out == *" !6d:91% "* ]]'
+out=$(priv "2026-12-05 12:00:00" 90)
+check "private week: Saturday noon is 132 of 168 hours: 90% used is marked" '[[ $out == *" !1d:10% "* ]]'
+out=$(paced "$(epoch "2026-12-05 12:00:00")" 0 $FIVE 90 $WRESET)
+check "no config dir counts as the private seat" '[[ $out == *" !1d:10% "* ]]'
+mkdir -p "$XDG_CONFIG_HOME"
+printf '# seat basis\n.claude hours 12345 9-17\n.claude-work calendar\n' >"$XDG_CONFIG_HOME/claude-week-basis"
+out=$(priv "2026-11-30 13:00:00" 11)
+check "a configured basis wins: the private seat on working hours" '[[ $out == *" 6d:89% "* ]]'
+out=$(wk "2026-12-05 12:00:00" 90)
+check "a configured basis wins: a work seat on calendar time" '[[ $out == *" !1d:10% "* ]]'
+printf '.claude-work hours 0 25-9\n' >"$XDG_CONFIG_HOME/claude-week-basis"
+out=$(wk "2026-11-30 13:00:00" 11)
+check "a malformed line is ignored: the seat keeps its default" '[[ $out == *" 6d:89% "* ]]'
+printf '.claude hours 12345 9-17' >"$XDG_CONFIG_HOME/claude-week-basis"
+out=$(priv "2026-11-30 13:00:00" 11)
+check "a last line without a newline still counts" '[[ $out == *" 6d:89% "* ]]'
+printf '.claude hours 12345 9-17\r\n.claude-work calendar\r\n' >"$XDG_CONFIG_HOME/claude-week-basis"
+out=$(priv "2026-11-30 13:00:00" 11)
+out2=$(wk "2026-12-05 12:00:00" 90)
+check "lines ending in CRLF count" '[[ $out == *" 6d:89% "* && $out2 == *" !1d:10% "* ]]'
+rm -f "$XDG_CONFIG_HOME/claude-week-basis"
 settle
+
+# A week across a daylight-saving change counts each local day once: halfway through
+# it, half has gone with every hour of every day counted, and a work seat's default
+# still has 40 hours in the week.
+# shellcheck source=../usage-pace.sh
+. "$HERE/../usage-pace.sh"
+oslo() { TZ=Europe/Oslo usage_elapsed_percent "$1" 604800 "$2" "${@:3}"; }
+FALL=1792580400   # Wednesday 2026-10-21 13:00 Oslo; clocks go back on the 25th
+SPRING=1774436400 # Wednesday 2026-03-25 12:00 Oslo; clocks go forward on the 29th
+check "all hours counted, clocks going back: half the week at its middle" \
+    '[ "$(oslo $((FALL + 604800)) $((FALL + 302400)) hours 0123456 0 24)" = 50 ]'
+check "all hours counted, clocks going forward: half the week at its middle" \
+    '[ "$(oslo $((SPRING + 604800)) $((SPRING + 302400)) hours 0123456 0 24)" = 50 ]'
+# Thursday 00:00 to Thursday 00:00 local, with Monday 13:00 20 of the 40 working hours in.
+check "working hours, clocks going back: 20 of 40 by Monday 13:00" \
+    '[ "$(oslo $((1792620000 + 604800)) 1793016000 hours 12345 9 17)" = 50 ]'
+check "working hours, clocks going forward: 20 of 40 by Monday 13:00" \
+    '[ "$(oslo $((1774479600 + 604800)) 1774868400 hours 12345 9 17)" = 50 ]'
 
 # The weekly window began at its reset time minus seven days.
 RESET=1900000000
