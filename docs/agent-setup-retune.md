@@ -180,13 +180,13 @@ for how fast a subscription limit drains, not as a bill.
 - **Subagent share**: the part of total cost spent in subagents. Large
   means delegation is where the limit goes, so look at their tier and
   how many there are before the main loop.
-- **Strong-tier share per day**: a seat may use at most half of the weekly
-  limit on the strong tier, so a share well above half on most days means
-  that tier runs out first; move work to the lower tiers. The status line
-  shows what is left of that allowance as `f:<remaining>%` beside the
-  weekly figure, read like `5h:` and `w:` (`!f:` when it is below 90% of
-  `w:`). It is estimated from the weekly percent used and the strong tier's
-  share of the usage since the weekly window began, from
+- **Strong-tier share per day**: how much of the cost went to the strong
+  tier, which has a weekly limit of its own beside the all-models one. How
+  much of that limit is left is not readable here: it is a separate meter
+  on the provider's side that Claude Code does not hand the status line,
+  and a share of this machine's use cannot stand in for it, so read it off
+  the provider's usage screen (`/usage`). The status line shows the share for the current weekly window as
+  `fs:<share>%` beside the weekly figure, from
   `claude-usage-tally --strong-share --since <epoch>`, which prints only
   that share. The tally takes about 30 seconds, so the status line reads
   `~/.local/state/claude/strong-share` and refreshes it in the background

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ [!]f:<rem%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ fs:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # login <left> counts down the last seven days of this config dir's claude.ai login,
 # which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
@@ -9,21 +9,21 @@
 # th:<state> is the effort level when thinking is on, "on" when thinking is on but the
 # model has no effort parameter, or "off" when thinking is disabled.
 # !mem: appears only above MEM_WARN_KB — see below.
-# f:<rem%> is what is left of the strong tier's weekly allowance, 0 to 100 like 5h: and w:.
-# A seat may use the strong tier for at most half of the weekly limit (STRONG_ALLOWANCE), so
-# it is estimated as 100 minus (w used x the strong tier's share of the seat's usage since
-# the weekly window began) / that half. The share comes from claude-usage-tally
-# --strong-share --since, by API list-price cost, from a cache and shown only once one
-# exists for the current window (the last seven days when no reset time is sent). It reads
-# !f: when it is below STRONG_PACE percent (90) of w:, both as shown: the strong tier is
-# running out more than 10% faster than the week. No mark when w: is not known.
+# fs:<share%> is the strong tier's share of this seat's usage since the weekly window
+# began (desk's strong_share), by API list-price cost from this machine's transcripts
+# (claude-usage-tally --strong-share --since), from a cache and shown only once one exists
+# for the current window (the last seven days when no reset time is sent). It is a share
+# of use, not what is left: the strong tier's weekly limit is a separate meter on the
+# provider's side that Claude Code does not hand the status line, and a share of this
+# machine's use cannot stand in for it, so read it off the provider's usage screen
+# (/usage). No figure when w: is not known.
 # The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
 # 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
 # They are marked, as !3h: and !5d:, when the window is ahead of pace by the rule in
 # usage-pace.sh (more than 10% more used than its elapsed share), the week's elapsed
 # share counted in the seat's basis from the same file: working hours on a work seat,
 # calendar time on any other, unless configured.
-# On a work seat, w1 or w2 leads the line after q:; f: then counts that seat's transcripts only.
+# On a work seat, w1 or w2 leads the line after q:; fs: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
 input=$(cat)
@@ -167,10 +167,6 @@ fi
 # every render. A share cached for an earlier window is not shown: the week reset.
 STRONG_TTL=3600
 STRONG_LOCK_STALE=900
-# A seat may use the strong tier for at most this percent of the weekly limit.
-STRONG_ALLOWANCE=50
-# f: is marked !f: when it is below this percent of w: (strong tier used up over 10% faster than the week).
-STRONG_PACE=90
 week_start=$(jq -r 'if (.rate_limits.seven_day.resets_at | type) == "number" then (.rate_limits.seven_day.resets_at - 604800 | floor | tostring) else "0" end' <<<"$input")
 case $week_start in '' | *[!0-9]*) week_start=0 ;; esac
 week_used=$(jq -r '.rate_limits.seven_day.used_percentage // empty' <<<"$input")
@@ -305,18 +301,7 @@ middle=""
 [ -n "$mem" ] && middle="${middle:+$middle }$mem"
 [ -n "$five_rem" ] && middle="${middle:+$middle }${five_mark}${five_label}:${five_rem}%"
 [ -n "$week_rem" ] && middle="${middle:+$middle }${week_mark}${week_label}:${week_rem}%"
-if [ -n "$strong" ] && [ -n "$week_used" ]; then
-    # Remaining share of the strong tier's allowance, from the cached share and the
-    # live weekly figure: the strong tier's part of the weekly limit used is the
-    # weekly percent times its share of the usage, against STRONG_ALLOWANCE.
-    strong_rem=$(awk -v w="$week_used" -v s="$strong" -v a="$STRONG_ALLOWANCE" 'BEGIN{
-        r = 100 - (w * s / 100) / a * 100
-        if (r < 0) r = 0; if (r > 100) r = 100
-        printf "%.0f", r }')
-    strong_mark=""
-    [ -n "$week_rem" ] && [ $((strong_rem * 100)) -lt $((week_rem * STRONG_PACE)) ] && strong_mark="!"
-    middle="${middle:+$middle }${strong_mark}f:${strong_rem}%"
-fi
+[ -n "$strong" ] && [ -n "$week_used" ] && middle="${middle:+$middle }fs:${strong}%"
 
 right="$model"
 case "$thinking" in

@@ -58,8 +58,9 @@ check "the strong share and the age ride along" '[ "$(get ".[0] | [.strong_share
 check "a passed reset is stale" '[ "$(get ".[1].stale")" = true ]'
 check "a seat with a share and no usage is stale, without windows" '[ "$(get ".[2] | [.stale, .strong_share, (.windows | length)]")" = "[true,12,0]" ]'
 check "an old reading with no reset is stale" '[ "$(get ".[3].stale")" = true ]'
-check "the strong tier's remaining allowance, as the status line works it out" '[ "$(get ".[0].strong_remaining, .[4].strong_remaining, .[5].strong_remaining")" = "$(printf "%s\n%s\n%s" 63 1 44)" ]'
-check "no remaining figure for a share made for another week, or no weekly figure" '[ "$(get ".[1,2,3,6] | has(\"strong_remaining\")" | sort -u)" = false ]'
+check "no seat has a strong-tier remaining figure: its own limit is not readable here" '[ "$(get "map(has(\"strong_remaining\")) | any")" = false ]'
+check "the share for the seat's current week is passed on, one made for another week is not" \
+	'[ "$(get ".[4,5].strong_share")" = "$(printf "%s\n%s" 95 64)" ] && [ "$(get ".[6] | has(\"strong_share\")")" = false ]'
 
 # How much of the week has gone follows the seat's basis, as on its status line
 # (claude/usage-pace.sh): working hours on a work seat, calendar time on the

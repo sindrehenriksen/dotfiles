@@ -157,15 +157,16 @@ desk_write_session_queue() {
 # line's state files in $XDG_STATE_HOME/claude: usage-<seat>.json (each rate-limit
 # window's used percent and reset time as last seen) and strong-share-<seat> (the
 # strong tier's share of the seat's usage since the week began, and the week's start).
-# `strong_remaining` is what is left of the strong tier's weekly allowance, 0 to 100,
-# worked out as the status line does (claude/statusline.sh, STRONG_ALLOWANCE: the strong
-# tier may use half of the weekly limit); absent when the share was made for another
-# week than the seat's saved reset time says. Per window whose length is known
-# (five_hour and seven_day) and reset is saved, from claude/usage-pace.sh as the
-# status line has it: `elapsed_percent`, how much of it has passed now, counted in
-# `elapsed_basis` ("calendar", or "working_hours" for a seat whose week counts only
-# those); and `ahead_of_pace`, the status line's "!" mark. `stale` is true when no usage was ever seen, a window's reset has passed since
-# it was seen, or a window without a known reset was seen over a day ago.
+# `strong_share` is that share, the status line's fs:, absent when it was made for
+# another week than the seat's saved reset time says. It is a share of use, not what
+# is left: the strong tier's own weekly limit is not in anything Claude Code hands the
+# status line, so there is no remaining figure for it. Per window whose length is
+# known (five_hour and seven_day) and reset is saved, from claude/usage-pace.sh as
+# the status line has it: `elapsed_percent`, how much of it has passed now, counted
+# in `elapsed_basis` ("calendar", or "working_hours" for a seat whose week counts
+# only those); and `ahead_of_pace`, the status line's "!" mark. `stale` is true when
+# no usage was ever seen, a window's reset has passed since it was seen, or a window
+# without a known reset was seen over a day ago.
 desk_write_usage() {
 	local out="$1" dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude" f seat now seats=() entries=()
 	now="$(desk_now)"
@@ -211,12 +212,9 @@ desk_write_usage() {
 					+ ($pace[$k] // {} | if has("elapsed_percent") then .elapsed_percent |= pct else . end))
 			)) as $windows
 			| {seat: $seat, seen_at: $seen, windows: $windows}
-				+ (if $share == "" then {} else {strong_share: ($share | tonumber)} end)
-				+ (($w.seven_day // {}) as $wk
-					| (if ($wk.resets_at | type) == "number" then ($wk.resets_at - 604800 | floor) else 0 end) as $start
-					| if $share != "" and ($wk.used_percentage | type) == "number" and $start == $since
-						then {strong_remaining: ((100 - ($wk.used_percentage * ($share | tonumber) / 100) / 50 * 100) | if . < 0 then 0 elif . > 100 then 100 else . end | round)}
-						else {} end)
+				+ (($w.seven_day.resets_at // null) as $reset
+					| (if ($reset | type) == "number" then ($reset - 604800 | floor) else 0 end) as $start
+					| if $share != "" and $start == $since then {strong_share: ($share | tonumber)} else {} end)
 				+ {stale: (
 					$seen == null
 					or ($w | to_entries | any(
