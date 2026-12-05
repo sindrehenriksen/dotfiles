@@ -91,8 +91,8 @@ read-only lookups are not rounds and may run alongside.
 
 **Say which tier and effort you are running at, chosen before the
 job starts.** The choice is the owner's. How to pick, and which
-model is the strong tier (a Fable 5.2 trial runs from 2026-11-16),
-are in `execution`, "Model and effort choice".
+model is the strong tier (Fable 5.2, paced by its own weekly
+allowance), are in `execution`, "Model and effort choice".
 
 **A long session compacts when it sits idle**, shortly before its
 one-hour prompt cache expires, as well as when its context fills;
