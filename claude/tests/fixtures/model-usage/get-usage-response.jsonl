@@ -1,1 +1,1 @@
-{"type":"control_response","response":{"subtype":"success","request_id":"REQUEST_ID","response":{"rate_limits":{"model_scoped":[{"display_name":"Fable","utilization":72,"resets_at":"2026-12-04T21:59:59.951139+00:00"}]}}}}
+{"type":"control_response","response":{"subtype":"success","request_id":"REQUEST_ID","response":{"rate_limits":{"seven_day":{"utilization":13,"resets_at":"2026-12-04T21:59:59.951139+00:00"},"model_scoped":[{"display_name":"Fable","utilization":72,"resets_at":"2026-12-04T21:59:59.951139+00:00"}]}}}}

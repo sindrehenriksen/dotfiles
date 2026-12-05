@@ -30,6 +30,13 @@
 # and, when it is not fresh, starts one detached read, for the status line.
 # Prints the kept JSON on one line.
 #
+# Each fresh read that returned windows also appends one line to
+# model-usage-<dir name>.history.jsonl: {"at", "windows" (as above), "seven_day"
+# (the all-models week's used_percentage and resets_at, when the answer has it)}.
+# It is for calibrating how fast the strongest model's allowance draws against
+# list-price cost (claude-usage-tally), so a cached answer or a failed read adds
+# nothing, and past 5,000 lines the oldest half is dropped.
+#
 # The call: --restricted (no user or project settings, so no hooks), no tools,
 # no MCP servers, no slash commands, no session saved, dontAsk, from a scratch
 # directory, a model and spend ceiling named in case it ever sends a prompt,
@@ -45,6 +52,7 @@ set -u
 FRESH=900
 # A lock older than this is a read that died.
 LOCK_STALE_MIN=5
+HISTORY_MAX=5000
 
 CLAUDE_BIN="${MODEL_USAGE_CLAUDE_BIN:-claude}"
 TIMEOUT_SECS="${MODEL_USAGE_TIMEOUT_SECS:-30}"
@@ -69,6 +77,21 @@ seat=.claude
 
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude"
 cache="$state_dir/model-usage-$seat.json"
+history="$state_dir/model-usage-$seat.history.jsonl"
+
+# history_append <result> <at>: one line per read that returned windows, in
+# the history beside the reading, kept under HISTORY_MAX lines by dropping the
+# oldest half. A failed read adds nothing.
+history_append() {
+	local line
+	line="$(jq -c --argjson at "$2" 'select(has("windows")) | {at: $at, windows} + (if has("seven_day") then {seven_day} else {} end)' <<< "$1" 2> /dev/null)"
+	[ -n "$line" ] || return 0
+	mkdir -p "$state_dir" 2> /dev/null || return 0
+	printf '%s\n' "$line" >> "$history" 2> /dev/null || return 0
+	if [ "$(wc -l < "$history" | tr -d ' ')" -gt "$HISTORY_MAX" ]; then
+		tail -n $((HISTORY_MAX / 2)) "$history" > "$history.$$" 2> /dev/null && mv -f "$history.$$" "$history"
+	fi
+}
 
 # read_now <previous reading or ""> <at>: the reading after a read made now.
 read_now() {
@@ -117,26 +140,32 @@ read_now() {
 		fi
 		wait "$pid"
 		jq -cnR --arg id "$REQUEST_ID" '
+				def epoch: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601 | floor;
 			[inputs | fromjson? | objects | select(.type == "control_response" and .response.request_id == $id)] | last
 			| if . == null then {error: "claude gave no answer to the usage request"}
 			  elif .response.subtype != "success" then {error: "the usage request failed"}
 			  elif (.response.response.rate_limits | type) != "object" then {error: "no plan rate limits in the answer"}
 			  elif (.response.response.rate_limits.model_scoped | type) != "array" then {error: "no per-model windows in the answer"}
-			  else .response.response.rate_limits.model_scoped as $listed
+			  else .response.response.rate_limits as $rl | $rl.model_scoped as $listed
 				| ($listed
 					| map(select((.display_name | type) == "string" and (.utilization | type) == "number")
 						| {key: .display_name, value: ({used_percentage: .utilization}
-							+ (try {resets_at: (.resets_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601 | floor)} catch {}))})
+							+ (try {resets_at: (.resets_at | epoch)} catch {}))})
 					| from_entries) as $windows
 				# Only an empty list means no per-model window; listed ones none of
 				# which can be read mean the shape changed.
 				| if ($listed | length) > 0 and ($windows | length) == 0
 				  then {error: "per-model windows in a shape this cannot read"}
-				  else {windows: $windows} end
+				  else {windows: $windows}
+						# Kept for the history line only, not in the reading.
+						+ ($rl.seven_day | if type == "object" and (.utilization | type) == "number"
+							then {seven_day: ({used_percentage: .utilization} + (try {resets_at: (.resets_at | epoch)} catch {}))}
+							else {} end) end
 			  end' < "$out" 2> /dev/null || jq -cn '{error: "the answer could not be read"}'
 		rm -rf "$scratch"
 	)"
 	jq -e 'objects' > /dev/null 2>&1 <<< "$result" || result='{}'
+	history_append "$result" "$at"
 	jq -cn --argjson prev "$prev" --argjson r "$result" --argjson at "$at" '
 		if ($r | has("windows")) then {checked_at: $at, seen_at: $at, windows: $r.windows}
 		else {checked_at: $at, seen_at: ($prev.seen_at // null)}

@@ -366,6 +366,22 @@ rm -f "$TMP/usage-reads"
 check "no config dir: Claude Code's own default, kept as the .claude seat" \
     '[[ $(cat "$TMP/usage-reads") == "|-p "* ]] && [ -f "$STATE/model-usage-.claude.json" ]'
 
+# Every fresh successful read also appends one line to a history beside the reading.
+HIST="$STATE/model-usage-seat-a.history.jsonl"
+rm -f "$MUFILE" "$HIST"
+FAKE_USAGE=ok mu --now "$TMP/seat-a" >/dev/null
+check "a fresh read appends one history line: when, each model's window, the all-models week" \
+    '[ "$(wc -l <"$HIST" | tr -d " ")" = 1 ] && [ "$(jq -c . "$HIST")" = "{\"at\":$T0,\"windows\":{\"Fable\":{\"used_percentage\":72,\"resets_at\":$R}},\"seven_day\":{\"used_percentage\":13,\"resets_at\":$R}}" ]'
+MU_NOW=$((T0 + 600)) FAKE_USAGE=ok mu "$TMP/seat-a" >/dev/null
+check "a cached answer appends nothing" '[ "$(wc -l <"$HIST" | tr -d " ")" = 1 ]'
+MU_NOW=$((T0 + 1200)) mu --now "$TMP/seat-a" >/dev/null
+MU_NOW=$((T0 + 1300)) FAKE_USAGE=unscoped mu --now "$TMP/seat-a" >/dev/null
+check "a failed read appends nothing" '[ "$(wc -l <"$HIST" | tr -d " ")" = 1 ]'
+for i in $(seq 1 5000); do echo "{\"at\":$i}"; done >"$HIST"
+MU_NOW=$((T0 + 1800)) FAKE_USAGE=ok mu --now "$TMP/seat-a" >/dev/null
+check "past 5,000 lines the oldest half goes, and the new reading stays" \
+    '[ "$(wc -l <"$HIST" | tr -d " ")" = 2500 ] && [ "$(head -n 1 "$HIST" | jq -r .at)" = 2502 ] && [ "$(tail -n 1 "$HIST" | jq -r .at)" = $((T0 + 1800)) ]'
+
 # On the status line, as what is left of each model's window beside w:, its initial
 # for a label, in place of the fs: share; marked by the same pace rule, with the
 # reading's age past an hour, gone past six hours or once its reset has passed.

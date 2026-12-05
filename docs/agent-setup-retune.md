@@ -234,7 +234,10 @@ for how fast a subscription limit drains, not as a bill.
   which prints only that share. The tally takes about 30 seconds, so the
   status line reads `~/.local/state/claude/strong-share` and refreshes it
   in the background when it is over an hour old or the week has reset;
-  nothing shows until the first refresh ends.
+  nothing shows until the first refresh ends. Each fresh read also appends
+  a line to `model-usage-<seat>.history.jsonl` beside the reading (every
+  model's window and the all-models week), to calibrate how fast the
+  strongest model's allowance draws against list-price cost.
 - **What the share does not say.** The provider documents the strongest
   model's allowance as up to half of the weekly limit, and says its use
   also draws the all-models limit faster than other models
