@@ -101,31 +101,73 @@ next pass, not settled facts.
   by requested effort). Also open: whether the provider's advisor tool earns a
   place.
 
-## Fable 5.2 trial, from 2026-11-16
+## Fable 5.2 trial, 2026-11-16 to 2026-12-05
 
 Fable 5.2 (released 2026-11-09) is, by the provider's account, above Opus
 5.5 on almost every benchmark, and at a lower effort matches Opus's scores
-for less per task, at twice the per-token price ($8/$40 against $4/$20 per
-MTok; cache reads $0.20 on both). The trial tests that on this setup's work:
-Fable 5.2 at medium takes Opus 5.5's place in sessions and strong-tier
-subagents (`execution`, "Model and effort choice"), Sonnet and Haiku keep
-theirs, and Opus is only the fallback. It runs two to three weeks, then the
-method above compares it with the baseline below and settles the tier.
+for less per task, at twice the per-token price. Per MTok, read 2026-11-26:
+Fable $8 in, $40 out, cache writes $10 for five minutes and $16 for an hour;
+Opus $4, $20, $5 and $8; cache reads $0.20 on both. The trial made Fable the
+strong tier at medium in sessions and strong-tier subagents, with Opus as the
+fallback. It ran under rationing from 2026-11-22, after Fable's allowance ran
+out despite two paid resets, so in practice it tested a split: Opus took most
+builds and fix passes, Fable most reviews, critic walks and facilitation.
 
-Baseline, Opus 5.5 period 2026-09-23 to 2026-11-16 (both config dirs):
+Findings, from this machine's transcripts at list price (a proxy for limit
+draw, not a bill). Each account is used from one machine, so the local cost
+share is close to the account's share:
 
-- Main loop: about 590 output tokens per message; by tokens almost all Opus
-  5.5 (2.59B cache read, 62.5M cache write, 5.95M output).
-- Subagents: 5.2x the main loop's total tokens (4.75x on output); 84% of
-  total tokens Opus, 16% Sonnet; 44% started by another subagent. Requested
-  model: Opus 36%, inherit 35%, Sonnet 28%. Effort was inherited for 92%.
-- Comparable only from CLI 2.1.310 on: the recording gap above covers about
-  three weeks of this window, so subagent output is compared on that slice.
-- Sessions ran at high before and run at medium in the trial, so effort and
-  model change together; the per-call effort split keeps them apart where
-  it can.
-- On a subscription the binding cost is the weekly allocation: note the
-  `/usage` share each week of the trial against the weeks before.
+- Per comparable task Fable cost 1.6 to 1.7 times Opus, at about half the
+  turns: neutral and PR reviews median $2.74 and 14 turns (n=87) against
+  $1.69 and 29 (n=64); critic walks $5.38 and 39 against $3.18 and 74;
+  builds and fix passes $8.70 and 58 against $5.43 and 91. On the same
+  tokens it cost 1.65 times Opus over the trial (1.50 to 1.80 by week), not
+  2: 21% of Fable's cost was cache reads, priced the same on both.
+- Cache writes were 56% of Fable's cost, and re-writing a context whose
+  cache had lapsed was 26% of it (228 events, $455). In main sessions that
+  was 33% of their cost (75 events, $216): a 300k to 530k context re-sent
+  after a break of over an hour. Idle sessions now compact on their own
+  (since early December), which addresses it. In subagents it was eighteen
+  workers that lived over six hours: 41% of Fable's subagent cost, 43% of
+  that in lapse rewrites. The one-hour subagent cache would still cost more
+  overall (+11.5%), so it stays off.
+- 40% of Fable's subagent cost ($443) went to builds, lookups and
+  measurements, the work the rule sends lower.
+- On the plan, one Fable allowance came to at most about $190 to $250 of
+  this machine's Fable list cost on Max (week of 2026-11-20) and about $455
+  on Ultra (week from 2026-12-04, from 24% in the first nine hours). The
+  trial average of $92 a day exhausted it in 2 to 3 days and about 5. To
+  last a week on Ultra, Fable has to stay under about $65 a day.
+- The weighting of Fable's draw against its list-price cost is the open
+  quantity. In the one window with both meters read and no reset (the first
+  nine hours of the week from 2026-12-04), Fable was 83% of local list cost
+  and about 92% of the meter's draw: the meter drew it at roughly 2.5 times
+  its list-price share, with a wide margin (1.4 to 10, from whole-percent
+  rounding alone). With the 1.65 list ratio, the same work on Fable drew the
+  all-models limit about 2.3 to 4 times what it draws on Opus. The reading
+  history kept beside the usage state (see "Where the usage went") is what
+  narrows it.
+- Not measured: quality (step 3 of the method was not run), and effort apart
+  from model, since everything on Fable ran at medium.
+
+The split that followed is the rule in `execution`, "Model and effort
+choice": sessions, orchestrators, facilitators and judgement that finishes
+within the sitting on Fable; what an automated gate checks on Sonnet or
+Haiku; Opus only in between; no Opus or Fable worker waiting. To reproduce
+the per-model, per-week cost table, run `claude-usage-tally --from
+2026-11-16 --to 2026-12-05`, which prices every day and model at list price,
+and add the days of each weekly window (`--since EPOCH` for one that does
+not start at midnight); `claude-usage-baseline` gives the comparison below.
+The lapse and subagent-class breakdowns came from one-off scripts that were
+not kept.
+
+Baseline for the next re-tune, Opus 5.5 period 2026-09-23 to 2026-11-16
+(both config dirs): main loop about 580 output tokens per message, median
+context 218k; subagents 5.2 times the main loop's total tokens (4.75 on
+output), 84% Opus and 16% Sonnet by tokens, 44% started by another subagent,
+35% of spawns inheriting the model. Targets after a week under the split:
+Fable under about $65 a day of local list cost, lapse rewrites under 10% of
+its cost, Fable workers over six hours near zero.
 
 ## Start-up load
 
@@ -202,9 +244,13 @@ for how fast a subscription limit drains, not as a bill.
   week). On 2026-12-04 that answer put the tier's use at 42% of the week
   with the week at 65% used, so about two thirds of the week's draw, while
   the local list-price share read 39%. So the local share understates the
-  tier's draw on the limits. Whether that is the provider weighting the
-  tier above list price, use off this machine, or both is not verified.
-  Don't rebuild a remaining figure from the share: read the meter.
+  tier's draw on the limits. Each account is used from one machine, so the
+  gap is the provider's weighting of the tier above list price, and its size
+  is the open quantity: the clean window in the trial section gives about
+  2.5 times, with a wide margin, and this comparison is less solid than it
+  reads, since the plan changed and refills may have been used in the weeks
+  it spans, with no date on disk. The direction holds. Don't rebuild a
+  remaining figure from the share: read the meter.
 - **Cold-wake cost**: cache writes on turns that start over five minutes
   after the agent's last turn ended (a long tool call is not one), as a
   share of subagent cost. This is what a lapsed cache costs. The what-if
