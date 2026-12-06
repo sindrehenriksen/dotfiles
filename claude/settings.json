@@ -288,6 +288,7 @@
     ]
   },
   "model": "claude-fable-5-2",
+  "autoCompactWindow": 400000,
   "skillOverrides": {
     "dataviz": "name-only",
     "artifact-design": "name-only",
