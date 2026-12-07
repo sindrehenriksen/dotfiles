@@ -103,7 +103,7 @@ desk_follow_fetch_slack() {
 		echo '{"events": [], "state": {}}' > "$out_dir/slack.json"
 		return 0
 	fi
-	jq -n --argjson s "$prev" '{events: [], state: $s}' > "$out_dir/slack.json"
+	jq -n --slurpfile s <(printf '%s\n' "$prev") '{events: [], state: $s[0]}' > "$out_dir/slack.json"
 	cfg="$(jq -c '.slack // {}' <<< "$pass_config")"
 	if ! jq -e 'all(.channel_tool, .thread_tool, .prompt, .connector_url; (. // "") != "")' > /dev/null <<< "$cfg"; then
 		desk_log "$pass" "follow: slack.channel_tool, thread_tool, prompt and connector_url are not all configured — no Slack read"
@@ -114,9 +114,9 @@ desk_follow_fetch_slack() {
 		return 1
 	fi
 	tz="$(jq -r '.timezone // empty' "$DESK_CONFIG" 2> /dev/null)"
-	jq -n --argjson refs "$refs" --argjson state "$prev" --argjson now "$now" --arg since "$since" \
+	jq -n --argjson refs "$refs" --slurpfile statef <(printf '%s\n' "$prev") --argjson now "$now" --arg since "$since" \
 		--arg local "$([ -z "$since" ] || TZ="${tz:-${TZ:-UTC}}" jq -rn --argjson t "$since" '$t | strflocaltime("%Y-%m-%d %H:%M:%S")')" \
-		'{refs: $refs, state: $state, now: $now,
+		'{refs: $refs, state: $statef[0], now: $now,
 		  since: (if $since == "" then null else ($since | tonumber) end),
 		  since_local: (if $local == "" then null else $local end)}' > "$out_dir/slack-input.json"
 	: > "$out_dir/slack-uses.jsonl"

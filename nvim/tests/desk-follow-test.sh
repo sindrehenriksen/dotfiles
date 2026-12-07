@@ -400,6 +400,17 @@ out="$("$CLI" list)"
 assert_contains "list names each follow with its liveness" "alpha-session  (aaaaaaaa, live)" "$out"
 assert_contains "list shows tracked and related keys" "tracks: ABC-1, ABC-2; related: XYZ-9" "$out"
 assert_eq "list --json is the machine-readable seam" "2" "$("$CLI" list --json | jq length)"
+# State past what one command line can carry (1 MB on macOS, 128 KB per
+# argument on Linux) must not break list.
+big_state="$ROOT/big-follow-state.json"
+had_state=0
+[ -f "$DESK_FOLLOW_STATE_FILE" ] && { had_state=1; cp "$DESK_FOLLOW_STATE_FILE" "$big_state.orig"; }
+jq -n --arg sid "$SID_A" '{queues: {($sid): {changes: [range(0; 3000) | {ref: "ABC-\(.)", text: ("x" * 600)}], queued_since: 1700000000}}}' > "$DESK_FOLLOW_STATE_FILE"
+[ "$(wc -c < "$DESK_FOLLOW_STATE_FILE")" -gt 1500000 ] && ok "the oversized state fixture is past the 1 MB line limit" || bad "the oversized state fixture is too small"
+out="$("$CLI" list 2>&1)"; rc=$?
+assert_eq "list with an oversized state file succeeds" "0" "$rc"
+assert_contains "list still counts the queue of an oversized state" "queued: 3000" "$out"
+if [ "$had_state" = 1 ]; then mv "$big_state.orig" "$DESK_FOLLOW_STATE_FILE"; else rm -f "$DESK_FOLLOW_STATE_FILE"; fi
 # A missing option value is a usage error, never a loop: the alarm kills a
 # hung call, which then exits 142 instead of 2.
 for args in "add --label" "add --session" "run --lookback-minutes"; do

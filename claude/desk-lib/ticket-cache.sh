@@ -155,12 +155,12 @@ desk_build_ticket_cache() {
 		local old
 		old="$(jq -c '.tickets // {}' "$DESK_TICKET_CACHE" 2> /dev/null)"
 		jq -e 'type == "object"' > /dev/null 2>&1 <<< "$old" || old='{}'
-		tickets="$(jq -c --argjson old "$old" '$old + .' <<< "$tickets")"
+		tickets="$(jq -c --slurpfile old <(printf '%s\n' "$old") '$old[0] + .' <<< "$tickets")"
 	fi
 	local now out
 	now="$(desk_now)"
-	out="$(jq -n --argjson now "$now" --argjson tickets "$tickets" \
-		'{checked_at: $now, tickets: $tickets}')"
+	out="$(jq -n --argjson now "$now" --slurpfile tickets <(printf '%s\n' "$tickets") \
+		'{checked_at: $now, tickets: $tickets[0]}')"
 	desk_write_atomic "$DESK_TICKET_CACHE" "$out"
 	echo "ok"
 }

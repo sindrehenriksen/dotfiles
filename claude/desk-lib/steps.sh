@@ -127,9 +127,9 @@ desk_write_tickets_diff() {
 	local new_cache_json
 	new_cache_json="$(cat "$cache_file" 2> /dev/null || echo '{}')"
 	jq -e . > /dev/null 2>&1 <<< "$new_cache_json" || new_cache_json='{}'
-	jq -n --argjson old "$old_cache_json" --argjson new "$new_cache_json" '
-		($old.tickets // {}) as $ot
-		| ($new.tickets // {}) as $nt
+	jq -n --slurpfile oldf <(printf '%s\n' "$old_cache_json") --slurpfile newf <(printf '%s\n' "$new_cache_json") '
+		($oldf[0].tickets // {}) as $ot
+		| ($newf[0].tickets // {}) as $nt
 		| [ $nt | to_entries[]
 			| select($ot[.key] != null and $ot[.key].status != .value.status)
 			| {key: .key, summary: (.value.summary // ""), status: .value.status, previous_status: $ot[.key].status}
@@ -514,8 +514,8 @@ desk_followed_sessions() {
 	local state_file="${DESK_FOLLOW_STATE_FILE:-$DESK_STATE_DIR/follow-state.json}" state out
 	state="$(cat "$state_file" 2> /dev/null)"
 	jq -e 'type == "object"' > /dev/null 2>&1 <<< "$state" || state='{}'
-	out="$(jq -c --argjson st "$state" '
-		(.entries // {}) | with_entries(.value = {label: .value.label, all_closed_since: ($st.all_closed[.key] // null)})
+	out="$(jq -c --slurpfile stf <(printf '%s\n' "$state") '
+		$stf[0] as $st | (.entries // {}) | with_entries(.value = {label: .value.label, all_closed_since: ($st.all_closed[.key] // null)})
 	' "$list" 2> /dev/null)"
 	jq -e 'type == "object"' > /dev/null 2>&1 <<< "$out" || out='{}'
 	printf '%s' "$out"

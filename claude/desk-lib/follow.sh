@@ -251,8 +251,9 @@ desk_follow_cli_list() {
 	sessions="$(_desk_follow_reader 2> /dev/null | jq -cs 'map({(.id): {name, live}}) | add // {}' 2> /dev/null)"
 	[ -n "$sessions" ] || sessions='{}'
 	local listed
-	listed="$(jq -c --argjson s "$state" --argjson live "$sessions" '
-		[to_entries[] | .key as $sid | .value
+	listed="$(jq -c --slurpfile sf <(printf '%s\n' "$state") --slurpfile livef <(printf '%s\n' "$sessions") '
+		$sf[0] as $s | $livef[0] as $live
+		| [to_entries[] | .key as $sid | .value
 		 | . + {session_id: $sid,
 		        name: ($live[$sid].name // null), live: ($live[$sid].live // false),
 		        slack_named: [(.slack // [])[] | . as $r | ($r | split(":")) as $p
@@ -537,8 +538,8 @@ desk_follow_fetch_jira() {
 		return 0
 	fi
 	# The parents: the tracked keys, then their known children.
-	parents="$(jq -c --argjson c "$(_desk_follow_known_children "$entries" "$state")" \
-		'[.[] | (.keys // [])[]] | unique | . + $c' <<< "$entries")"
+	parents="$(jq -c --slurpfile c <(_desk_follow_known_children "$entries" "$state") \
+		'[.[] | (.keys // [])[]] | unique | . + $c[0]' <<< "$entries")"
 	if [ "$scope_due" = "true" ]; then
 		scope_jql="key in ($(_desk_follow_jql_keys "$tracked"))"
 		[ "$(jq 'length' <<< "$parents")" -gt 0 ] && scope_jql="$scope_jql OR parent in ($(_desk_follow_jql_keys "$parents"))"
@@ -866,7 +867,7 @@ desk_follow_fetch_prs() {
 			fi
 		fi
 		listed="$(_desk_follow_norm_prs "$repo" "$repo_keys" <<< "$listed")"
-		all="$(jq -c --argjson a "$all" '$a + .' <<< "$listed")"
+		all="$(jq -c --slurpfile a <(printf '%s\n' "$all") '$a[0] + .' <<< "$listed")"
 	done
 	if [ "$with_comments" = "true" ]; then
 		# Comments and reviews only for a PR that moved since its snapshot.
@@ -881,8 +882,8 @@ desk_follow_fetch_prs() {
 			repo_of="$(jq -r .repo <<< "$pr")"
 			view="$(desk_follow_gh pr view "$num" --repo "$repo_of" --json comments,reviews,commits 2> /dev/null)" || continue
 			jq -e . > /dev/null 2>&1 <<< "$view" || continue
-			all="$(jq -c --argjson i "$i" --argjson v "$view" '
-				.[$i].comments = (
+			all="$(jq -c --argjson i "$i" --slurpfile vf <(printf '%s\n' "$view") '
+				$vf[0] as $v | .[$i].comments = (
 					[($v.comments // [])[] | {id: ("c" + (.id // .url // .createdAt | tostring)), kind: "comment",
 					   author: (.author.login // "someone"), at: .createdAt, body: (.body // "")}]
 					+ [($v.reviews // [])[] | {id: ("r" + (.id // .submittedAt | tostring)), kind: "review",
@@ -914,8 +915,8 @@ desk_follow_seed_repos() {
 			continue
 		}
 		jq -e 'length >= 200' > /dev/null <<< "$listed" && desk_log "$pass" "follow: $repo has 200 or more open PRs; only the 200 listed are snapshotted"
-		result="$(jq -c --arg r "$repo" --arg b "$branch" --argjson p "$(_desk_follow_norm_prs "$repo" null <<< "$listed")" \
-			'.prs += $p | .repos[$r | ascii_downcase] = {default_branch: $b}' <<< "$result")"
+		result="$(jq -c --arg r "$repo" --arg b "$branch" --slurpfile p <(_desk_follow_norm_prs "$repo" null <<< "$listed") \
+			'.prs += $p[0] | .repos[$r | ascii_downcase] = {default_branch: $b}' <<< "$result")"
 	done < <(jq -r '.[]' <<< "$repos")
 	printf '%s\n' "$result" > "$out"
 	return "$ok"
@@ -937,7 +938,7 @@ desk_follow_fetch_runs() {
 			|| { desk_log "$pass" "follow: gh run list failed for $repo"; return 1; }
 		jq -e 'type == "array"' > /dev/null 2>&1 <<< "$listed" || { desk_log "$pass" "follow: gh run list for $repo was not a list"; return 1; }
 		jq -e 'length >= 200' > /dev/null <<< "$listed" && desk_log "$pass" "follow: $repo listed 200 CI runs in the window, the most it reads; older failures in it may be missed"
-		all="$(jq -c --argjson a "$all" --arg r "$repo" --arg b "$branch" '$a + [.[]
+		all="$(jq -c --slurpfile af <(printf '%s\n' "$all") --arg r "$repo" --arg b "$branch" '$af[0] + [.[]
 			| select(.status == "completed" and ((.conclusion // "") | IN("failure", "timed_out", "startup_failure")))
 			| {id: "\($r):\(.databaseId):\(.attempt // 1)", repo: $r, workflow: (.workflowName // "a workflow"),
 			   title: (.displayTitle // ""), branch: .headBranch, event, conclusion, attempt: (.attempt // 1),
@@ -965,13 +966,14 @@ desk_follow_note_cost() {
 desk_follow_message() {
 	local entry="$1" queue="$2" name="$3" preamble_file="$4" max="$5" tz="$6" intro="${7:-}" preamble=""
 	[ -f "$preamble_file" ] && preamble="$(cat "$preamble_file")"
-	TZ="${tz:-${TZ:-UTC}}" jq -jn --argjson e "$entry" --argjson q "$queue" --arg name "$name" \
+	TZ="${tz:-${TZ:-UTC}}" jq -jn --slurpfile ef <(printf '%s\n' "$entry") --slurpfile qf <(printf '%s\n' "$queue") --arg name "$name" \
 		--arg marker "$DESK_FOLLOW_MARKER" --arg preamble "$preamble" --arg lead "$intro" --argjson max "$max" '
 		def when: strflocaltime("%a %d %b %H:%M");
 		def ctx_of: ([(.context // "") | select(. != "")]
 		           + (if ((.also // []) | length) > 0 then ["also followed by " + (.also | join(", "))] else [] end))
 		           | if length > 0 then " (" + join("; ") + ")" else "" end;
-		($q.changes // []) as $c
+		$ef[0] as $e | $qf[0] as $q
+		| ($q.changes // []) as $c
 		| ([$c[].ref] | unique) as $refs
 		| ($q.dropped // 0) as $dropped
 		# The own Slack messages of the user kept since the last update go in, in
@@ -1292,7 +1294,8 @@ desk_follow_main() {
 	# children and links the scope query just found, and in a followed
 	# repo every one.
 	local all_scope gh_ok="true"
-	all_scope="$(jq -c --argjson s "$scope_issues" --argjson c "$change_issues" --argjson k "$keys_sig" '
+	all_scope="$(jq -c --slurpfile sf <(printf '%s\n' "$scope_issues") --slurpfile cf <(printf '%s\n' "$change_issues") --slurpfile kf <(printf '%s\n' "$keys_sig") '
+		$sf[0] as $s | $cf[0] as $c | $kf[0] as $k |
 		[(.queues // {})[] | (.scope // [])[]] + $k
 		+ [($s // [])[] | .key, (.links[] | .key)] + [($c // [])[] | .key] | unique' <<< "$state")"
 	local with_comments="true"
@@ -1398,7 +1401,7 @@ desk_follow_main() {
 		[ -n "$sid" ] || continue
 		entry="$(jq -c --arg s "$sid" '.[$s]' <<< "$entries")"
 		queue="$(jq -c --arg s "$sid" '.queues[$s] // {changes: []}' <<< "$new_state")"
-		queue="$(jq -c --argjson st "$new_state" --arg s "$sid" '.since = ($st.last_sent[$s].at // null)' <<< "$queue")"
+		queue="$(jq -c --argjson at "$(jq -c --arg s "$sid" '.last_sent[$s].at // null' <<< "$new_state")" '.since = $at' <<< "$queue")"
 		n="$(jq '.changes | length' <<< "$queue")"
 		[ "$n" -gt 0 ] || continue
 		local label
