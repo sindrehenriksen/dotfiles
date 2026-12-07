@@ -66,9 +66,12 @@ fi
 # The login check (desk-lib/login.sh) runs at the start of every pass once
 # the config has a `login_check`, so as often as the passes are scheduled;
 # it tells each dir at most once a day. A dry run, which sends nothing,
-# checks nothing.
+# checks nothing. Nor does a slot whose date a judged run already took
+# (`trigger.judged_runs`, below), which calls no model at all.
 login_check="$(jq -c '.login_check | objects' <<< "$config")"
-if [ -n "$login_check" ] && [[ " ${*:2} " != *" --dry-run "* ]]; then
+if [ -n "$login_check" ] && [[ " ${*:2} " != *" --dry-run "* ]] \
+	&& { [ "$rerun" = "true" ] || ! desk_guard_judged_on "$pass_config" \
+		"$(desk_scheduled_date_for "$(jq -c '.trigger.start_calendar_interval // []' <<< "$pass_config")")"; }; then
 	desk_login_check "$pass" "$config" "$login_check"
 fi
 
@@ -137,23 +140,37 @@ fi
 
 # The once-a-day guard: a slot firing after this date's pass already ran is
 # a no-op, whatever came of that run, except that it sends a brief still
-# waiting for the central session.
+# waiting for the central session. `trigger.judged_runs`: a date a judged
+# run already took (desk_guard_judged_on) calls no model, so it runs only
+# the commit step, and neither prepares nor sends a brief, nor retries one.
+judged_skip="false"
 if [ "$rerun" = "true" ]; then
 	desk_log "$pass" "--rerun: running $scheduled_date again"
 elif desk_guard_already_ran_today "$pass" "$scheduled_date"; then
 	desk_log "$pass" "already ran today (scheduled $scheduled_date): no-op"
-	desk_brief_retry "$pass" "$pass_config" "$config"
+	if desk_guard_judged_on "$pass_config" "$scheduled_date"; then
+		desk_log "$pass" "$DESK_JUDGED_RUN judged a run of $scheduled_date: no brief retry"
+	else
+		desk_brief_retry "$pass" "$pass_config" "$config"
+	fi
 	exit 0
+elif desk_guard_judged_on "$pass_config" "$scheduled_date"; then
+	judged_skip="true"
+	desk_log "$pass" "$DESK_JUDGED_RUN judged a run of $scheduled_date: commit step only, no model call"
 fi
 
 PASS_SCRATCH="$(desk_scratch_dir "$pass-pass")"
 desk_sleep_inhibit "$pass" "$PASS_SCRATCH"
 
+# A weekend slot of a weekdays-only pass, or a date a judged run took, makes
+# no model calls: every step but commit_push is skipped, and no brief of its
+# own.
+model_skip=""
+[ "$weekday_only_pass" = "true" ] && [ "$is_weekend" = "true" ] && model_skip="weekend — model steps run weekdays only"
+[ "$judged_skip" = "true" ] && model_skip="$DESK_JUDGED_RUN judged this date's run"
+
 # Optional: start each listed seat's usage window now (desk-lib/warm-up.sh).
-# Not on a weekend slot of a weekdays-only pass, which makes no model calls.
-if [ "$weekday_only_pass" != "true" ] || [ "$is_weekend" != "true" ]; then
-	desk_warm_up "$pass" "$pass_config" "$PASS_SCRATCH"
-fi
+[ -n "$model_skip" ] || desk_warm_up "$pass" "$pass_config" "$PASS_SCRATCH"
 
 # Every call this pass makes runs this copy of the deny hook, so a pull of
 # this repo mid-pass never changes it under a call. No copy, no pass.
@@ -246,8 +263,8 @@ for ((i = 0; i < steps_len; i++)); do
 	id="$(jq -r '.id' <<< "$step_json")"
 	kind="$(jq -r '.kind' <<< "$step_json")"
 
-	if [ "$weekday_only_pass" = "true" ] && [ "$is_weekend" = "true" ] && [ "$kind" != "commit_push" ]; then
-		desk_log "$pass" "step $id ($kind): skipped (weekend — model steps run weekdays only)"
+	if [ -n "$model_skip" ] && [ "$kind" != "commit_push" ]; then
+		desk_log "$pass" "step $id ($kind): skipped ($model_skip)"
 		continue
 	fi
 
@@ -285,11 +302,12 @@ if [ "${#failed_steps[@]}" -gt 0 ]; then
 fi
 desk_status_set_result "$pass" "$overall_result" "$stopped_at" "$failed_json" "$scheduled_date"
 
-# A weekend slot of a weekdays-only pass prepares no brief of its own.
+# A weekend slot of a weekdays-only pass prepares no brief of its own; a
+# date a judged run took neither prepares nor sends one.
 DESK_PASS_WEEKEND_SKIP="false"
 [ "$weekday_only_pass" = "true" ] && [ "$is_weekend" = "true" ] && DESK_PASS_WEEKEND_SKIP="true"
 export DESK_PASS_WEEKEND_SKIP
-desk_brief_after_pass "$pass" "$pass_config" "$config" "$repo" "$scheduled_date" "$pass_ctx" \
+[ "$judged_skip" = "true" ] || desk_brief_after_pass "$pass" "$pass_config" "$config" "$repo" "$scheduled_date" "$pass_ctx" \
 	"$(jq -c --arg caps "$(desk_usual_size_string "$(desk_pass_caps_json "$pass" "$pass_config" "$config")")" \
 		'. + {caps: $caps}' <<< "$placeholders")" "${files[@]}"
 

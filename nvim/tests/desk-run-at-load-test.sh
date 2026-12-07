@@ -6,7 +6,9 @@
 # the day's first slot belongs to the previous day's last slot, so it is a
 # no-op once that day finished ok. A pass with `trigger.same_day_only` only
 # ever runs a slot of the current day, which keeps the weekly pass to the
-# Wednesday it missed. Drives desk-run itself with the clock pinned through
+# Wednesday it missed. With `trigger.judged_runs`, a run judged that day in
+# a directory of its own takes the date: the slots then call no model.
+# Drives desk-run itself with the clock pinned through
 # $DESK_NOW and a fake claude that counts calls.
 set -u
 
@@ -66,7 +68,7 @@ git -C "$repo" branch -M main
 prompt="$ROOT/prompt.md"
 echo "a generic test prompt" > "$prompt"
 cfg="$ROOT/config.json"
-jq -n --arg repo "$repo" --arg prompt "$prompt" '{
+jq -n --arg repo "$repo" --arg prompt "$prompt" --arg root "$ROOT" '{
 	notes_repo: $repo,
 	timezone: "UTC",
 	ticket_search_tool: "none-t", mail_search_tool: "none-m",
@@ -88,6 +90,13 @@ jq -n --arg repo "$repo" --arg prompt "$prompt" '{
 		weekly: {
 			trigger: { same_day_only: true, start_calendar_interval: [ { weekday: 3, hour: 7, minute: 0 } ] },
 			steps: [ { id: "F", kind: "fetch", prompt: $prompt, tools: ["Read"], connector: false, timeout: 30 } ]
+		},
+		afternoon: {
+			warm_up: { config_dirs: [ ($root + "/seat") ] },
+			trigger: { same_day_only: true, judged_runs: "afternoon-*",
+				start_calendar_interval: [ { hour: 16, minute: 0 }, { hour: 18, minute: 0 } ] },
+			steps: [ { id: "C", kind: "commit_push" },
+				{ id: "F", kind: "fetch", prompt: $prompt, tools: ["Read"], connector: false, timeout: 30 } ]
 		}
 	}
 }' > "$cfg"
@@ -143,6 +152,30 @@ run_at 2026-10-28 06:30 weekly
 assert_eq "a Wednesday login before 07:00 does not run last week's" "6" "$(calls)"
 run_at 2026-10-28 07:00 weekly
 assert_eq "and the 07:00 slot runs this week's" "7" "$(calls)"
+
+iso_at() { # YYYY-MM-DD HH:MM, local time -> ISO 8601 with its offset
+	if [ -r /proc/stat ]; then date -d "$1 $2:00" +%FT%T%:z; else date -j -f '%Y-%m-%d %H:%M:%S' "$1 $2:00" +%FT%T%z; fi
+}
+notes_commits() { git -C "$repo" rev-list --count HEAD; }
+
+# 2026-10-17 is a Saturday.
+echo
+echo "=== trigger.judged_runs: a run judged by hand that day takes the slot ==="
+mkdir -p "$DESK_RUNS_ROOT/afternoon-byhand-2026-10-17" "$ROOT/seat"
+jq -n --arg end "$(iso_at 2026-10-17 11:00)" '{window_start: "x", window_end: $end, staged: []}' \
+	> "$DESK_RUNS_ROOT/afternoon-byhand-2026-10-17/judgement.json"
+printf 'Section B\n' >> "$repo/notes.md"
+before_commits="$(notes_commits)"
+run_at 2026-10-17 16:00 afternoon
+assert_eq "the 16:00 slot calls no model, warm-up included" "7" "$(calls)"
+assert_eq "but still commits the notes" "$((before_commits + 1))" "$(notes_commits)"
+assert_eq "and says why" "1" "$(grep -c 'afternoon-byhand-2026-10-17 judged a run of 2026-10-17: commit step only' "$ROOT/runs.log")"
+run_at 2026-10-17 18:00 afternoon
+assert_eq "the 18:00 slot is a no-op" "7" "$(calls)"
+run_at 2026-10-18 16:00 afternoon
+assert_eq "Saturday's judgement does not take Sunday's slot (warm-up and fetch)" "9" "$(calls)"
+DESK_NOW="$(at 2026-10-17 19:00)" "$DESK_RUN" afternoon --rerun >> "$ROOT/runs.log" 2>&1
+assert_eq "--rerun runs a judged date anyway" "11" "$(calls)"
 
 echo
 echo "=== summary: $pass passed, $fail failed ==="

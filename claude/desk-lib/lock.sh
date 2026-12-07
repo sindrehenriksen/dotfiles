@@ -143,6 +143,43 @@ desk_guard_already_ran_today() {
 	[ "$last_scheduled_date" = "$scheduled_date" ]
 }
 
+# The local calendar date (YYYY-MM-DD) of an ISO 8601 time with an offset or
+# Z, fractional seconds allowed; empty on a parse failure.
+desk_local_date_of_iso() {
+	local iso="$1"
+	if desk_is_linux; then
+		date -d "$iso" +%F 2> /dev/null
+		return
+	fi
+	iso="${iso%Z}"
+	[ "$iso" != "$1" ] && iso="$iso+0000"
+	iso="$(sed -E 's/\.[0-9]+//; s/([+-][0-9]{2}):([0-9]{2})$/\1\2/' <<< "$iso")"
+	date -j -f "%Y-%m-%dT%H:%M:%S%z" "$iso" +%F 2> /dev/null
+}
+
+# True (exit 0) if a run of date $2 was already judged outside this pass's
+# own slots, by `trigger.judged_runs` in the pass config $1: a glob of run
+# directory names under the runs root (no `/`), and a match counts when its
+# judgement.json has a `window_end` on $2, local time. That is how a run the
+# central session did by hand, in a directory of its own, takes the day's
+# slot. The judgement is the session's word that the run was done.
+desk_guard_judged_on() {
+	local pass_config="$1" scheduled_date="$2" glob dir end
+	glob="$(jq -r '.trigger.judged_runs // empty | strings' <<< "$pass_config")"
+	[ -n "$glob" ] || return 1
+	case "$glob" in */* | .*) return 1 ;; esac
+	for dir in "$DESK_RUNS_ROOT"/$glob; do
+		[ -f "$dir/judgement.json" ] || continue
+		end="$(jq -r '.window_end // empty | strings' "$dir/judgement.json" 2> /dev/null)"
+		[ -n "$end" ] || continue
+		if [ "$(desk_local_date_of_iso "$end")" = "$scheduled_date" ]; then
+			DESK_JUDGED_RUN="${dir##*/}"
+			return 0
+		fi
+	done
+	return 1
+}
+
 # One lock for every scheduled pass, which share the notes repo, the ledger
 # and the status file; the follow pass takes its own
 # (DESK_LOCK_NAME="$DESK_FOLLOW_LOCK_NAME"). tests/run-all.sh holds both for
