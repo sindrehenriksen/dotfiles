@@ -87,7 +87,13 @@ const saveRecords = () => restore.save(dir, records);
 const notesFile = notes.file(dir);
 const hooksDir = path.join(dir, 'hooks');
 fs.mkdirSync(hooksDir, { recursive: true, mode: 0o700 });
-const pluginDir = claude.hooksPlugin(dir, [process.execPath, path.join(here, 'hook.mjs')]);
+// The hooks outlive this server, so they name node by a path that survives
+// an upgrade: Homebrew's link rather than the versioned one this runs from.
+function stableNode() {
+  const m = /^(.*)\/Cellar\/node(?:@\d+)?\/[^/]+\/bin\/node$/.exec(process.execPath);
+  return m && fs.existsSync(`${m[1]}/bin/node`) ? `${m[1]}/bin/node` : process.execPath;
+}
+const pluginDir = claude.hooksPlugin(dir, [stableNode(), path.join(here, 'hook.mjs')]);
 const accountFile = path.join(dir, 'restore-account.json');
 let account = null;
 try {
@@ -579,7 +585,15 @@ async function restoreOne(rec) {
   const out = { id: rec.id, unsent: text };
   const live = sessions.get(rec.id);
   if (live && !live.exited) return { ...out, skipped: 'running' };
-  const running = rec.kind === 'shell' ? [] : restore.runningWith(rec.sessionId);
+  // A session whose holder just went takes a few seconds to exit (started
+  // through the shell, Claude Code outlives the shell the holder ran), so a
+  // process with its id gets ten seconds to go; one still there runs
+  // elsewhere.
+  let running = rec.kind === 'shell' ? [] : restore.runningWith(rec.sessionId);
+  for (let i = 0; running.length && i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    running = restore.runningWith(rec.sessionId);
+  }
   if (running.length) return { ...out, refused: `still running as pid ${running.join(', ')}` };
   let real;
   try {
