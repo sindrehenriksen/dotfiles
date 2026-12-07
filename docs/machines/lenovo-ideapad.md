@@ -28,6 +28,22 @@ go stale quietly there. The list is here so opening this file surfaces them.
   at 5% rather than dying; untested until then. "Hibernation" in
   `system/README.md`.
 
+## The self-built kernel, for agents
+
+`AGENTS.md` sends agents here. The kernel is not Ubuntu's, and nothing updates
+it — no security patches — because the fix for an s2idle display bug never
+reached the 7.0.y branch Ubuntu is stuck on. When working in `system/`, or
+whenever kernels, suspend or updates come up, offer to check kernel.org for a
+newer release, rebuild with `system/kernel-mainline-build.sh`, and move the
+"Last checked" date in "Mainline kernel (self-built)". That section also holds
+the two triggers for abandoning the arrangement — take them when they fire
+rather than carrying this indefinitely.
+
+The display bug it was built for is still open, and `pm_trace` is switched on to
+catch the next occurrence at the cost of a wrong clock after every resume. That
+is time-boxed, so check "Display freeze on resume" for whether its removal date
+has passed.
+
 ## Quirks and history
 
 ### Battery conservation mode (`battery-limit.service`)
