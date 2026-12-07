@@ -19,6 +19,8 @@ them.
   build tree: `rm -rf ~/src/kernel-mainline/linux-7.2 ~/src/kernel-mainline/*7.2.0*`.
 - **On trigger** — Ubuntu ships >=7.1, or 7.2 goes EOL: drop the self-built
   kernel. Both triggers and the teardown are in that same section.
+- **Next time the TV flickers over HDMI** — run the three checks before
+  replugging. "External display flicker over HDMI".
 - **First time a suspended laptop runs low on battery** — confirm it hibernated
   at 5% rather than dying; untested until then. "Hibernation".
 
@@ -367,6 +369,72 @@ refresh is already disabled and `amdgpu.dcdebugmask=0x10` would be a no-op.
 **Nothing is filed upstream.** AMD's advice on bug 221383 was that this belongs
 in a report of its own, and "resume hangs, no log, no stack" is not something a
 maintainer can act on. A `pm_trace` device name is what would make it filable.
+
+### External display flicker over HDMI (open)
+
+The TV (2018 Samsung 55", HDMI 2.0, reached through an AV receiver) sometimes
+flickers when plugged into the laptop's own HDMI port: steady on/off blanking,
+or grey noise with the desktop showing clearly for a tenth of a second.
+**Replugging until the link comes up clean is the workaround**; once clean it
+holds, at 4K 60 Hz included.
+
+Cause not found. What 2026-12-06 established:
+
+- **Each plug-in rolls the dice.** The pattern differs per replug, and one
+  replug cleared it with nothing else changed.
+- **The kernel sees no difference** between a flickering link and a clean one:
+  connector connected and enabled, same mode, no HDMI, link or underrun errors.
+  The `pstate TEST_DEBUG_DATA` lines appear on every hotplug and mode switch,
+  good or bad.
+- **Ruled out:** signal rate (it also flickered at 1080p 30 Hz), the cable (two
+  tried, both fine with consoles), the charger (on battery), VRR (off, and the
+  TV advertises none), plug angle (wiggling changed nothing).
+- **Not yet separated:** the laptop's HDMI output against the receiver's
+  handling of it.
+
+Next time it flickers, before replugging:
+
+1. Capture the link state, to compare with the clean baseline below:
+   `sudo sh -c 'grep -r . /sys/kernel/debug/dri/1/HDMI-A-1/'`. Clean, it reads
+   `output_bpc: Maximum: 12`, HDCP 1.4 and 2.2, `force_yuv420_output: 0`.
+2. Plug straight into the TV once, bypassing the receiver.
+3. Reboot with the TV connected and watch it at the GRUB menu, where the Linux
+   driver is not loaded yet. Flicker there means hardware.
+
+**No sound from the receiver with a clean picture** happened the same day,
+with the laptop demonstrably streaming stereo to the right HDMI output. Changing
+Settings > Sound > Configuration from Digital Stereo to Digital Surround 5.1
+brought it back. Whether the receiver needs 5.1 from this source, or the switch
+only restarted the audio stream, is untested: switch back to Stereo to find out.
+
+### USB-C link resets with the Samsung ultrawide (open)
+
+A different failure from the HDMI one, and this one the kernel does log: the
+whole USB-C connection to the C34H89x drops and renegotiates, the monitor's USB
+hub and charging included, so the picture cuts out with it.
+
+- **First seen October 2026.** Replugging or flipping the plug restored it. A
+  marginal cable or connector was the likely cause, never confirmed.
+- **2026-12-06, cable untouched:** four resets in 36 seconds right after
+  plugging in (`usb 6-1: USB disconnect` then re-enumeration, about every ten
+  seconds), then stable. Charging sat at 15 W (5 V, 3 A in
+  `/sys/class/power_supply/ucsi-source-psy-*`) with no higher level agreed.
+- **The cable was replaced after October** and it happens less, but still
+  occasionally, so the cable was part of it and is not all of it. The laptop
+  has one USB-C port, so there is no second port to compare against: what
+  remains is the laptop's port or its power-delivery controller, or the
+  monitor's.
+- **Charging stays at 15 W even when the picture is stable**, so the power
+  negotiation is failing either way. A failed negotiation resets the whole
+  link, which would explain the drops; that is an inference.
+- **No firmware fix is known.** `fwupdmgr` offers nothing for BIOS QBCN29WW
+  (2026-01-15). Lenovo has a newer QBCN32WW
+  (`https://download.lenovo.com/consumer/mobiles/qbcn32ww.txt`), whose notes
+  name no USB-C or charging fix; the nearest line is "Optimize UsbPort code
+  related logic". It ships only as a Windows flasher.
+
+To see whether it is happening:
+`journalctl -k -b -g "USB disconnect" --since "-10 min"`.
 
 ### Mainline kernel (self-built)
 
