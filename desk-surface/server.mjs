@@ -424,6 +424,15 @@ async function cardOf(s) {
   return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged };
 }
 
+// A directory as a card line has room for it: ~ for home, and only its
+// last two parts when it is long.
+function shortPath(p) {
+  const home = process.env.HOME;
+  const t = home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p;
+  const parts = t.split('/');
+  return t.length > 40 && parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : t;
+}
+
 // A plain shell: its directory and its last rows.
 async function shellCard(s) {
   const { lines } = await readScreen(s);
@@ -434,7 +443,7 @@ async function shellCard(s) {
     name: rec?.name || 'shell',
     state: s.exited ? 'exited' : 'shell',
     needsYou: false,
-    now: rec?.cwd ?? s.meta.cwd,
+    now: shortPath(rec?.cwd ?? s.meta.cwd),
     last: null,
     tail: lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-8),
     detail: [],

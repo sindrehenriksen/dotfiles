@@ -147,8 +147,10 @@ async function poll() {
     await server.request({ op: 'watch', id });
     if (grid) await server.request({ op: 'resize', id, ...grid }).catch(() => {});
   }
-  toPage('status', r.gone ?? '');
-  toPage('account', r.account && r.account.at !== d.accountSeen ? r.account : null);
+  // One notice line: what the holder's loss means while sessions are gone,
+  // else the last restore's account until it is clicked away.
+  const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
+  toPage('account', r.gone ? { gone: r.gone } : unseen);
   const next = desk.place(d, ids, notesId);
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   toPage('cards', r.cards);

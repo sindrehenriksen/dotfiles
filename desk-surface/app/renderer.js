@@ -101,12 +101,16 @@ window.desk.on('status', (s) => {
 });
 
 let account = null;
+let noticeHtml = null;
 window.desk.on('account', (a) => {
-  account = a;
+  account = a?.gone ? null : a;
   $('account').hidden = !a;
+  $('account').classList.toggle('gone', !!a?.gone);
   if (!a) return;
-  $('account').innerHTML = `<span class="k">Restored ${esc(hhmm(a.at))}:</span> ${esc(a.line)} <span class="k">· click to hide</span>`;
-  $('account').title = a.line;
+  const html = a.gone ? esc(a.gone) : `<span class="k">Restored ${esc(hhmm(a.at))}:</span> ${esc(a.line)} <span class="k">· click to hide</span>`;
+  // Polled like the cards: an unchanged line is not drawn again.
+  if (html !== noticeHtml) $('account').innerHTML = noticeHtml = html;
+  $('account').title = a.gone ?? a.line;
 });
 $('account').addEventListener('click', () => {
   if (account) window.desk.click(null, 'account', account.at);
