@@ -13,7 +13,8 @@ test('each hook event says what the session is doing, or nothing', () => {
   assert.equal(hookState({ ev: 'PermissionRequest', tool: 'Bash' }), 'permission');
   assert.equal(hookState({ ev: 'PermissionRequest', tool: 'AskUserQuestion' }), 'choice');
   assert.equal(hookState({ ev: 'PostToolUse', tool: 'Bash' }), 'working');
-  assert.equal(hookState({ ev: 'Notification', type: 'permission_prompt' }), 'permission');
+  // Late, and sent for a question's dialog too: PermissionRequest says it.
+  assert.equal(hookState({ ev: 'Notification', type: 'permission_prompt' }), null);
   assert.equal(hookState({ ev: 'Notification', type: 'idle_prompt' }), 'idle');
   assert.equal(hookState({ ev: 'Notification', type: 'auth_success' }), null);
   assert.equal(hookState({ ev: 'Stop' }), 'idle');

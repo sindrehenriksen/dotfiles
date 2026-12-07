@@ -459,7 +459,9 @@ export function lastFromTranscript(text) {
 // owner's wrapper already passes one. Plugin hooks run beside the seat's.
 export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
 
-const NOTIFICATION_STATE = { permission_prompt: 'permission', elicitation_dialog: 'choice', elicitation_url_dialog: 'choice', idle_prompt: 'idle' };
+// permission_prompt says nothing new: it comes about six seconds after
+// PermissionRequest, for a question's dialog too, which it would mislabel.
+const NOTIFICATION_STATE = { elicitation_dialog: 'choice', elicitation_url_dialog: 'choice', idle_prompt: 'idle' };
 
 // What one hook line says the session is doing, or null for nothing. A
 // subagent's tools mean the main turn is working; a subagent's end is not
