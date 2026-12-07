@@ -153,7 +153,7 @@ fi
 # Default account is personal. Override per machine with DEFAULT_ACCOUNT=work
 # in ~/.shellrc.early (untracked) to flip every account-aware tool at once, or
 # CLAUDE_DEFAULT_ACCOUNT=work for just this one.
-# Explicit: claude-personal, claude-work, claude-work-2 (a second work seat: its
+# Explicit: claude-personal, claude-work, claude-work-2, claude-work-3 (further work seats: each its
 # own config dir and login, the same work account settings otherwise, so two
 # subscriptions run side by side and no session ever switches login).
 # Each account uses its own config dir,
@@ -253,6 +253,7 @@ claude() {
 claude-personal() { __claude-run personal ~/.claude "$@"; }
 claude-work()     { __claude-run work ~/.claude-work "$@"; }
 claude-work-2()   { __claude-run work ~/.claude-work-2 "$@"; }
+claude-work-3()   { __claude-run work ~/.claude-work-3 "$@"; }
 
 
 #### Desk instance switcher

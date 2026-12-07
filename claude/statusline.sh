@@ -76,7 +76,7 @@ if [ -n "$sid" ]; then
         [ -f "$f" ] && queued=$((queued + 1))
     done
 fi
-# Which work seat this session is on (w1 for ~/.claude-work, w2 for ~/.claude-work-2),
+# Which work seat this session is on (w1 for ~/.claude-work, wN for ~/.claude-work-N),
 # so two subscriptions side by side can be told apart. Nothing for any other config dir.
 seat=""
 case "${CLAUDE_CONFIG_DIR%/}" in

@@ -26,7 +26,7 @@ die() {
 }
 [ $# -eq 2 ] || die "usage: move-session-seat.sh <session-id> <seat: 1, 2, ...>" 2
 [[ "$id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || die "not a session id" 2
-[[ "$seat" =~ ^[0-9]+$ ]] || die "seat is a number: 1 for ~/.claude-work, 2 for ~/.claude-work-2" 2
+[[ "$seat" =~ ^[0-9]+$ ]] || die "seat is a number: 1 for ~/.claude-work, n for ~/.claude-work-n" 2
 
 target="$HOME/.claude-work"
 [ "$seat" = 1 ] || target="$HOME/.claude-work-$seat"

@@ -47,10 +47,10 @@ link ~/dotfiles/claude/settings.json ~/.claude/settings.json
 link ~/dotfiles/claude/statusline.sh ~/.claude/statusline.sh
 link ~/dotfiles/claude/keybindings.json ~/.claude/keybindings.json
 # Claude Code work-account config dirs (shared config symlinked from personal).
-# ~/.claude-work is seat 1 and ~/.claude-work-2 a second subscription's seat;
-# the tools that enumerate sessions treat ~/.claude-work and every
-# ~/.claude-work-<n> as one account's seats, so a third is another entry here.
-for seat in ~/.claude-work ~/.claude-work-2; do
+# ~/.claude-work is seat 1 and each ~/.claude-work-<n> another subscription's
+# seat; the tools that enumerate sessions treat them all as one account's
+# seats, so a further seat is another entry here.
+for seat in ~/.claude-work ~/.claude-work-2 ~/.claude-work-3; do
     mkdir -p "$seat"
     link ~/dotfiles/agents/AGENTS.md "$seat"/CLAUDE.md
     link ~/dotfiles/claude/settings.json "$seat"/settings.json
