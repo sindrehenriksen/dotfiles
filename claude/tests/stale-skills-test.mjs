@@ -7,6 +7,7 @@
 // marker-edited and marker-gone, in that order.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { LEAD, pathOfRestored, readPaths, render } from '../mods/stale-skills/hooks/files.ts'
 import { filter, parse } from '../mods/stale-skills/hooks/sections.ts'
 
 const blob = readFileSync(new URL('./fixtures/stale-skills/three-skills.txt', import.meta.url), 'utf8')
@@ -162,6 +163,42 @@ await check('text in another form is reported unparsed, never rewritten', async 
   assert.deepEqual(await filter(blob.replaceAll('### Skill: ', '## Skill '), look, ON), { status: 'unparsed' })
   assert.deepEqual(await filter(blob.replaceAll('\nPath: ', '\nSource: '), look, ON), { status: 'unparsed' })
   assert.deepEqual(await filter('', look, ON), { status: 'unparsed' })
+})
+
+const restored = path =>
+  `Called the Read tool with the following input: ${JSON.stringify({ file_path: path })}\n` +
+  'Result of calling the Read tool:\n1\t# text\n'
+const read = path => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: path } }] } })
+const boundary = JSON.stringify({ type: 'system', subtype: 'compact_boundary' })
+const other = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } })
+
+await check('the path of a restored file is read from its call line', () => {
+  assert.equal(pathOfRestored(restored('/tmp/a b/notes.md')), '/tmp/a b/notes.md')
+  assert.equal(pathOfRestored('Result of calling the Read tool:\n1\tx'), undefined)
+  assert.equal(pathOfRestored('Called the Read tool with the following input: {oops}'), undefined)
+})
+
+await check('reads since the previous compaction, most recent first, each once', () => {
+  const log = [read('/old'), boundary, read('/a'), other, read('/b'), read('/a'), read('/c')].join('\n')
+
+  assert.deepEqual(readPaths(log), ['/c', '/a', '/b'])
+})
+
+await check('a boundary already written for the running compaction is passed over', () => {
+  const log = [read('/old'), boundary, read('/a'), read('/b'), boundary].join('\n')
+
+  assert.deepEqual(readPaths(log), ['/b', '/a'])
+})
+
+await check('subagent reads, other tools and broken lines are left out', () => {
+  const side = JSON.stringify({ isSidechain: true, type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/side' } }] } })
+
+  assert.deepEqual(readPaths([read('/a'), side, other, '{"type":"tool_use","name":"Read"', ''].join('\n')), ['/a'])
+  assert.deepEqual(readPaths(''), [])
+})
+
+await check('the list is a lead line and one path per line', () => {
+  assert.equal(render(['/a', '/b']), `${LEAD}\n- /a\n- /b`)
 })
 
 console.log(`${pass} passed, ${fail} failed`)

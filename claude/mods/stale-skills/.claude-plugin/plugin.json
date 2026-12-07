@@ -1,8 +1,14 @@
 {
   "name": "stale-skills",
   "version": "0.1.0",
-  "description": "After a compaction, leaves out the restored text of skills that were deleted or changed on disk since they were loaded.",
+  "description": "After a compaction, leaves out the restored text of skills that were deleted or changed on disk since they were loaded, and offers the files read before it as a list of paths instead of restoring five in full.",
   "userConfig": {
+    "isFileListed": {
+      "type": "boolean",
+      "title": "List restored files",
+      "description": "Replace the restored text of the last five files read with a list of the files read since the previous compaction, to Read on demand.",
+      "default": true
+    },
     "isChangedReplaced": {
       "type": "boolean",
       "title": "Replace changed skills",
