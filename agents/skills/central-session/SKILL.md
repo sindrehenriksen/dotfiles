@@ -29,7 +29,7 @@ The user works from one long-lived session and has other sessions do the work: o
 
 ## What it may decide and what goes to the user
 
-- It relays facts and decisions the user made here, and answers a session's routine question when the answer is already settled in this conversation or the notes.
+- It relays facts and decisions the user made here, and answers a session's routine question when the answer is already settled in this conversation or the notes. It does not pass on the user's remarks about their own load or timing ("too much going on"): the user follows up in each session.
 - A go the user gives here covers what they said, no more. Pass it on to the session it concerns in the user's words, naming what it covers. That session's own rules for outward-facing steps still apply.
 - Anything the user hasn't decided goes to the user: a design choice, a ticket to create, a scope change, an outward-facing step.
 - Don't do a session's work here, and don't read its transcript in this context. Ask it, or have a subagent read it and report.
