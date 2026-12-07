@@ -329,3 +329,12 @@ enrollment reboot.
 refuses to boot. Do not delete these while a mainline kernel is installed. A
 capsule BIOS flash resets firmware settings and can clear enrolled MOKs, so
 re-enrol afterwards before rebooting into a self-built kernel.
+
+### GitHub CLI
+
+`gh` comes from mise (`aqua:cli/cli`, in the machine-local
+`~/.config/mise/config.toml`) with `expiring_credentials` enabled: the
+token sits in plain text in `hosts.yml`, so it is the kind that expires
+within hours and refreshes itself (login of 2026-12-07; the refresh token
+lasts six months). Nothing here caches `gh auth token`, which is the one
+thing an expiring token breaks.
