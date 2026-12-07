@@ -378,6 +378,19 @@ turned out to be genuine, which is not the point: nobody had asked.
 Record provenance where a fixture is added; that is the only moment
 anyone reliably knows it.
 
+## A test suite has a budget
+
+A suite exists to say quickly whether a change broke something, so
+the time each lane takes (on commit, on push, on a pull request) is a
+budget the repo sets and writes down, not a by-product of whichever
+tests were added. Each behaviour is tested at the lowest level that
+can fail for it. A check that applies to everything runs once, where
+it adds information, and is not repeated across every case or
+configuration. A test that passes only on retry is a failure to fix.
+A lane over its budget is a defect like a red one: the change that
+crosses it pays it back by moving, merging or deleting tests, and the
+ceiling moves only as a decision recorded with its reason.
+
 ## A plausible cause is not a cause
 
 Two things that appear together invite a story about why, and the
