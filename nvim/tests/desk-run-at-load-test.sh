@@ -6,8 +6,9 @@
 # the day's first slot belongs to the previous day's last slot, so it is a
 # no-op once that day finished ok. A pass with `trigger.same_day_only` only
 # ever runs a slot of the current day, which keeps the weekly pass to the
-# Wednesday it missed. With `trigger.judged_runs`, a run judged that day in
-# a directory of its own takes the date: the slots then call no model.
+# Wednesday it missed. With `trigger.judged_runs`, a run judged or in
+# progress that day in a directory of its own takes the date: the slots then
+# call no model, and briefs still waiting are retired.
 # Drives desk-run itself with the clock pinned through
 # $DESK_NOW and a fake claude that counts calls.
 set -u
@@ -96,7 +97,8 @@ jq -n --arg repo "$repo" --arg prompt "$prompt" --arg root "$ROOT" '{
 			trigger: { same_day_only: true, judged_runs: "afternoon-*",
 				start_calendar_interval: [ { hour: 16, minute: 0 }, { hour: 18, minute: 0 } ] },
 			steps: [ { id: "C", kind: "commit_push" },
-				{ id: "F", kind: "fetch", prompt: $prompt, tools: ["Read"], connector: false, timeout: 30 } ]
+				{ id: "F", kind: "fetch", prompt: $prompt, tools: ["Read"], connector: false, timeout: 30 } ],
+			brief: { instructions: [ $prompt ], send: { prompt: $prompt, model: "sonnet" } }
 		}
 	}
 }' > "$cfg"
@@ -161,21 +163,68 @@ notes_commits() { git -C "$repo" rev-list --count HEAD; }
 # 2026-10-17 is a Saturday.
 echo
 echo "=== trigger.judged_runs: a run judged by hand that day takes the slot ==="
-mkdir -p "$DESK_RUNS_ROOT/afternoon-byhand-2026-10-17" "$ROOT/seat"
+runs="$DESK_RUNS_ROOT"
+mkdir -p "$runs/afternoon-byhand-2026-10-17" "$ROOT/seat"
 jq -n --arg end "$(iso_at 2026-10-17 11:00)" '{window_start: "x", window_end: $end, staged: []}' \
-	> "$DESK_RUNS_ROOT/afternoon-byhand-2026-10-17/judgement.json"
+	> "$runs/afternoon-byhand-2026-10-17/judgement.json"
+# Friday's brief still waiting, and one of another pass whose name shares
+# the prefix.
+for d in afternoon-2026-10-16 afternoon-x-2026-10-16; do
+	mkdir -p "$runs/$d"
+	echo '{}' > "$runs/$d/run.json"
+	echo '{"unconfirmed_sends": 0}' > "$runs/$d/brief.pending"
+done
 printf 'Section B\n' >> "$repo/notes.md"
 before_commits="$(notes_commits)"
 run_at 2026-10-17 16:00 afternoon
 assert_eq "the 16:00 slot calls no model, warm-up included" "7" "$(calls)"
 assert_eq "but still commits the notes" "$((before_commits + 1))" "$(notes_commits)"
 assert_eq "and says why" "1" "$(grep -c 'afternoon-byhand-2026-10-17 judged a run of 2026-10-17: commit step only' "$ROOT/runs.log")"
+assert_eq "no brief of its own" "no" "$([ -e "$runs/afternoon-2026-10-17" ] && echo yes || echo no)"
+assert_eq "Friday's waiting brief is retired, not kept for the next day" "no retired" \
+	"$([ -e "$runs/afternoon-2026-10-16/brief.pending" ] && echo yes || echo no) $(jq -r 'if .retired then "retired" else "?" end' "$runs/afternoon-2026-10-16/brief.sent")"
+assert_eq "another pass's waiting brief is left alone" "yes" "$([ -e "$runs/afternoon-x-2026-10-16/brief.pending" ] && echo yes || echo no)"
 run_at 2026-10-17 18:00 afternoon
 assert_eq "the 18:00 slot is a no-op" "7" "$(calls)"
+
+# 2026-10-18 is a Sunday.
+echo
+echo "=== a run by hand still in progress takes the day's slots too ==="
+mkdir -p "$runs/afternoon-byhand-2026-10-18"
+jq -n --arg at "$(iso_at 2026-10-18 15:30)" '{notes_head: "x", started_at: $at}' > "$runs/afternoon-byhand-2026-10-18/run.json"
 run_at 2026-10-18 16:00 afternoon
-assert_eq "Saturday's judgement does not take Sunday's slot (warm-up and fetch)" "9" "$(calls)"
+assert_eq "16:00 calls no model" "7" "$(calls)"
+assert_eq "and says why" "1" "$(grep -c 'afternoon-byhand-2026-10-18 started a run of 2026-10-18, still in progress: commit step only' "$ROOT/runs.log")"
+run_at 2026-10-18 18:00 afternoon
+assert_eq "18:00 calls no model" "7" "$(calls)"
+
+echo
+echo "=== the next day, the unfinished run takes nothing, and the slot's own run never blocks itself ==="
+run_at 2026-10-19 16:00 afternoon
+assert_eq "Monday 16:00 runs (warm-up and fetch)" "9" "$(calls)"
+assert_eq "and leaves its brief waiting" "yes" "$([ -e "$runs/afternoon-2026-10-19/brief.pending" ] && echo yes || echo no)"
+waits() { grep -c 'no central_session in the config — afternoon-2026-10-19 waits' "$ROOT/runs.log"; }
+waits_before="$(waits)"
+run_at 2026-10-19 18:00 afternoon
+assert_eq "18:00 tries the waiting brief again" "$((waits_before + 1))" "$(waits)"
+assert_eq "its own run is not a run in progress" "0" "$(grep -c 'afternoon-2026-10-19 started a run' "$ROOT/runs.log")"
+
+echo
+echo "=== --rerun runs a taken date anyway ==="
 DESK_NOW="$(at 2026-10-17 19:00)" "$DESK_RUN" afternoon --rerun >> "$ROOT/runs.log" 2>&1
-assert_eq "--rerun runs a judged date anyway" "11" "$(calls)"
+assert_eq "warm-up and fetch" "11" "$(calls)"
+
+echo
+echo "=== a brief still waiting when a run by hand is done is retired, not sent the next day ==="
+touch -d "2026-10-19 16:00" "$runs/afternoon-2026-10-19/run.json"
+mkdir -p "$runs/afternoon-byhand-2026-10-19"
+jq -n --arg end "$(iso_at 2026-10-19 20:00)" '{window_start: "x", window_end: $end, staged: []}' \
+	> "$runs/afternoon-byhand-2026-10-19/judgement.json"
+run_at 2026-10-20 16:00 afternoon
+assert_eq "Tuesday runs" "13" "$(calls)"
+assert_eq "Monday's brief is retired" "no 1" \
+	"$([ -e "$runs/afternoon-2026-10-19/brief.pending" ] && echo yes || echo no) $(grep -c 'afternoon-2026-10-19 retired unsent (afternoon-byhand-2026-10-19 covered it)' "$ROOT/runs.log")"
+assert_eq "Tuesday's own waits" "yes" "$([ -e "$runs/afternoon-2026-10-20/brief.pending" ] && echo yes || echo no)"
 
 echo
 echo "=== summary: $pass passed, $fail failed ==="

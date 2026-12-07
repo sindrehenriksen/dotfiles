@@ -267,12 +267,59 @@ desk_brief_message() {
 }
 
 # desk_brief_pending_runs <pass>: every run directory of the pass still
-# waiting to be delivered, oldest first (the names end in the date).
+# waiting to be delivered, oldest first (the names end in the date). Only
+# <pass>-<date>, so a pass whose name extends this one's is not taken in.
 desk_brief_pending_runs() {
 	local f
-	for f in "$DESK_RUNS_ROOT/$1"-*/brief.pending; do
+	for f in "$DESK_RUNS_ROOT/$1"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/brief.pending; do
 		[ -f "$f" ] && dirname "$f"
 	done | sort
+}
+
+# desk_brief_retire <pass> <date> <reason>: marks the pass's own runs still
+# waiting, dated <date> or earlier, as no longer pending, without sending
+# them: another run took the date and covers them. Another pass's briefs
+# are never touched (desk_brief_pending_runs).
+desk_brief_retire() {
+	local pass="$1" date="$2" reason="$3" r name
+	while IFS= read -r r; do
+		[ -n "$r" ] || continue
+		name="${r##*/}"
+		[[ "${name: -10}" > "$date" ]] && continue
+		_desk_brief_retire_one "$pass" "$r" "$reason"
+	done < <(desk_brief_pending_runs "$pass")
+}
+
+# A retired run is marked as a sent one is, so nothing tries it again.
+_desk_brief_retire_one() {
+	jq -cn --argjson at "$(desk_now)" --arg why "$3" '{at: $at, confirmed: false, retired: $why}' > "$2/brief.sent"
+	rm -f "$2/brief.pending"
+	desk_log "$1" "brief: ${2##*/} retired unsent ($3)"
+}
+
+# desk_brief_retire_covered <pass> <pass_config>: retires the pass's briefs
+# still waiting that a later run already covered: one `trigger.judged_runs`
+# matches whose judgement.json has a `window_end` after the waiting run was
+# prepared (its run.json's mtime). Such a run read everything that brief
+# would have, so sending it would only ask for the same run twice.
+desk_brief_retire_covered() {
+	local pass="$1" pass_config="$2" dir end e newest=0 by="" r prepared
+	while IFS= read -r dir; do
+		[ -n "$dir" ] && [ -f "$dir/judgement.json" ] || continue
+		end="$(jq -r '.window_end // empty | strings' "$dir/judgement.json" 2> /dev/null)"
+		[ -n "$end" ] || continue
+		e="$(desk_epoch_of_iso "$end")"
+		[ -n "$e" ] && [ "$e" -gt "$newest" ] || continue
+		newest="$e"
+		by="${dir##*/}"
+	done < <(desk_judged_runs_dirs "$pass_config")
+	[ -n "$by" ] || return 0
+	while IFS= read -r r; do
+		[ -n "$r" ] || continue
+		prepared="$(_desk_brief_mtime "$r/run.json")"
+		[ "$prepared" -gt 0 ] && [ "$prepared" -le "$newest" ] || continue
+		_desk_brief_retire_one "$pass" "$r" "$by covered it"
+	done < <(desk_brief_pending_runs "$pass")
 }
 
 # desk_brief_deliver <pass> <brief json> <config>: sends every pending run of

@@ -143,37 +143,80 @@ desk_guard_already_ran_today() {
 	[ "$last_scheduled_date" = "$scheduled_date" ]
 }
 
-# The local calendar date (YYYY-MM-DD) of an ISO 8601 time with an offset or
-# Z, fractional seconds allowed; empty on a parse failure.
-desk_local_date_of_iso() {
+# The epoch of an ISO 8601 time with an offset or Z, fractional seconds
+# allowed; empty on a parse failure.
+desk_epoch_of_iso() {
 	local iso="$1"
 	if desk_is_linux; then
-		date -d "$iso" +%F 2> /dev/null
+		date -d "$iso" +%s 2> /dev/null
 		return
 	fi
 	iso="${iso%Z}"
 	[ "$iso" != "$1" ] && iso="$iso+0000"
 	iso="$(sed -E 's/\.[0-9]+//; s/([+-][0-9]{2}):([0-9]{2})$/\1\2/' <<< "$iso")"
-	date -j -f "%Y-%m-%dT%H:%M:%S%z" "$iso" +%F 2> /dev/null
+	date -j -f "%Y-%m-%dT%H:%M:%S%z" "$iso" +%s 2> /dev/null
 }
 
-# True (exit 0) if a run of date $2 was already judged outside this pass's
-# own slots, by `trigger.judged_runs` in the pass config $1: a glob of run
-# directory names under the runs root (no `/`), and a match counts when its
-# judgement.json has a `window_end` on $2, local time. That is how a run the
-# central session did by hand, in a directory of its own, takes the day's
-# slot. The judgement is the session's word that the run was done.
-desk_guard_judged_on() {
-	local pass_config="$1" scheduled_date="$2" glob dir end
-	glob="$(jq -r '.trigger.judged_runs // empty | strings' <<< "$pass_config")"
-	[ -n "$glob" ] || return 1
-	case "$glob" in */* | .*) return 1 ;; esac
-	for dir in "$DESK_RUNS_ROOT"/$glob; do
-		[ -f "$dir/judgement.json" ] || continue
-		end="$(jq -r '.window_end // empty | strings' "$dir/judgement.json" 2> /dev/null)"
-		[ -n "$end" ] || continue
-		if [ "$(desk_local_date_of_iso "$end")" = "$scheduled_date" ]; then
-			DESK_JUDGED_RUN="${dir##*/}"
+# The local calendar date (YYYY-MM-DD) of an ISO 8601 time, as above.
+desk_local_date_of_iso() {
+	local e
+	e="$(desk_epoch_of_iso "$1")"
+	[ -n "$e" ] || return 0
+	if desk_is_linux; then date -d "@$e" +%F; else date -j -r "$e" +%F; fi
+}
+
+# The run directories `trigger.judged_runs` in the pass config $1 matches,
+# one per line: a glob of names under the runs root, matched as one word
+# however it is spaced. Nothing without one, or for a glob holding `/` or
+# starting with a dot.
+desk_judged_runs_dirs() {
+	local glob
+	glob="$(jq -r '.trigger.judged_runs // empty | strings' <<< "$1")"
+	[ -n "$glob" ] || return 0
+	case "$glob" in */* | .*) return 0 ;; esac
+	compgen -G "$DESK_RUNS_ROOT/$glob" || true
+}
+
+# True (exit 0) if date $2 is already taken by a run outside this pass's own
+# slots, by `trigger.judged_runs` in the pass config $1
+# (desk_judged_runs_dirs). A match takes the date when
+#  - its judgement.json has a `window_end` on $2, local time: a run done; or
+#  - it has a run.json but no judgement.json, and no brief.pending or
+#    brief.sent (so not a run desk prepared, whose own slot already counts),
+#    started on $2: a run in progress, by the run.json's `started_at` (ISO
+#    8601), else its mtime. Only the same local date counts, so a run left
+#    unfinished never takes the next day.
+# That is how a run the central session does by hand, in a directory of its
+# own, takes the day's slots. Sets DESK_DAY_TAKEN_BY to a phrase naming the
+# run, for the log.
+desk_guard_day_taken() {
+	local pass_config="$1" scheduled_date="$2" dir end started
+	local -a dirs=()
+	mapfile -t dirs < <(desk_judged_runs_dirs "$pass_config")
+	for dir in "${dirs[@]}"; do
+		[ -n "$dir" ] || continue
+		if [ -f "$dir/judgement.json" ]; then
+			end="$(jq -r '.window_end // empty | strings' "$dir/judgement.json" 2> /dev/null)"
+			if [ -n "$end" ] && [ "$(desk_local_date_of_iso "$end")" = "$scheduled_date" ]; then
+				DESK_DAY_TAKEN_BY="${dir##*/} judged a run of $scheduled_date"
+				return 0
+			fi
+			continue
+		fi
+		[ -f "$dir/run.json" ] || continue
+		[ -e "$dir/brief.pending" ] || [ -e "$dir/brief.sent" ] && continue
+		started="$(jq -r '.started_at // empty | strings' "$dir/run.json" 2> /dev/null)"
+		if [ -n "$started" ]; then
+			started="$(desk_local_date_of_iso "$started")"
+		else
+			if desk_is_linux; then
+				started="$(date -r "$dir/run.json" +%F 2> /dev/null)"
+			else
+				started="$(date -j -r "$(stat -f %m "$dir/run.json")" +%F 2> /dev/null)"
+			fi
+		fi
+		if [ "$started" = "$scheduled_date" ]; then
+			DESK_DAY_TAKEN_BY="${dir##*/} started a run of $scheduled_date, still in progress"
 			return 0
 		fi
 	done
