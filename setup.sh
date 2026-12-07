@@ -150,5 +150,6 @@ claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.86
 
 #### Linux system setup (if linux)
 # Keyboard layer, window grid and GNOME settings: linux/README.md, "First run".
-# Lenovo-specific (battery conservation, keyboard resume fix, power button):
-# See system/README.md for install instructions
+# Power button, hibernation, OOM policy: system/README.md for install lines.
+# Lenovo laptop (battery conservation, self-built kernel):
+# docs/machines/lenovo-ideapad.md

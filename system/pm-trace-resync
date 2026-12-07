@@ -8,6 +8,7 @@
 # polls only about every half hour, so restart it. The network is not up yet at
 # this point, which is fine: timesyncd retries every 30s until it is.
 #
-# Remove together with pm-trace.conf. README.md, "Display freeze on resume".
+# Remove together with pm-trace.conf. docs/machines/lenovo-ideapad.md,
+# "Display freeze on resume".
 [ "$1" = post ] && systemctl restart --no-block systemd-timesyncd.service
 exit 0

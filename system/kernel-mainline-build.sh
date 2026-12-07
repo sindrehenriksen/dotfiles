@@ -3,8 +3,8 @@
 #
 #   ~/dotfiles/system/kernel-mainline-build.sh 7.2.3
 #
-# Why this exists at all, and when to stop using it: README.md, "Mainline
-# kernel (self-built)".
+# Why this exists at all, and when to stop using it:
+# docs/machines/lenovo-ideapad.md, "Mainline kernel (self-built)".
 set -euo pipefail
 
 VERSION="${1:-}"
@@ -15,7 +15,7 @@ MOK_CRT="$HOME/mok.crt"
 
 [ -n "$VERSION" ] || { echo "usage: ${0##*/} <version>   e.g. 7.2.3" >&2; exit 1; }
 for f in "$MOK_KEY" "$MOK_CRT"; do
-    [ -r "$f" ] || { echo "missing $f — Secure Boot needs it; see README 'MOK signing key'" >&2; exit 1; }
+    [ -r "$f" ] || { echo "missing $f — Secure Boot needs it; see docs/machines/lenovo-ideapad.md, 'MOK signing key'" >&2; exit 1; }
 done
 
 SERIES="v${VERSION%%.*}.x"
