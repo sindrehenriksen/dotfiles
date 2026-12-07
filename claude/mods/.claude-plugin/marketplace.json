@@ -5,7 +5,7 @@
     {
       "name": "stale-skills",
       "source": "./stale-skills",
-      "description": "After a compaction, leaves out the restored text of skills that were deleted or changed on disk since they were loaded, and offers the files read before it as a list of paths instead of restoring five in full."
+      "description": "After a compaction, lists the skills used before it by name and path instead of restoring their text (marking those deleted or changed on disk), and offers the files read before it as a list of paths instead of restoring five in full."
     }
   ]
 }

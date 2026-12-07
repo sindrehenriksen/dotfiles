@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { LEAD, pathOfRestored, readPaths, render } from '../mods/stale-skills/hooks/files.ts'
-import { filter, parse } from '../mods/stale-skills/hooks/sections.ts'
+import { filter, LIST_LEAD, parse } from '../mods/stale-skills/hooks/sections.ts'
 
 const blob = readFileSync(new URL('./fixtures/stale-skills/three-skills.txt', import.meta.url), 'utf8')
 const SKILLS = '/private/tmp/skill-restore-probe/.claude/skills'
@@ -199,6 +199,33 @@ await check('subagent reads, other tools and broken lines are left out', () => {
 
 await check('the list is a lead line and one path per line', () => {
   assert.equal(render(['/a', '/b']), `${LEAD}\n- /a\n- /b`)
+})
+
+await check('listed: one line per skill under a lead line, changed and gone marked', async () => {
+  const look = disk({
+    [`${SKILLS}/marker-edited`]: { isDirThere: true, skillText: skillFile('Something else entirely.\n') },
+    [`${SKILLS}/marker-gone`]: gone,
+  })
+  const out = await filter(blob, look, { ...ON, isListed: true })
+
+  assert.equal(out.status, 'rewritten')
+  assert.equal(
+    out.text,
+    [
+      LIST_LEAD,
+      `- marker-kept: ${SKILLS}/marker-kept/SKILL.md`,
+      `- marker-edited: changed on disk since it was loaded; re-read ${SKILLS}/marker-edited/SKILL.md`,
+      '- marker-gone: gone from disk, do not use',
+    ].join('\n'),
+  )
+})
+
+await check('listed: unchanged skills are listed too, unparsed text still left alone', async () => {
+  const out = await filter(blob, disk({}), { ...ON, isListed: true })
+
+  assert.equal(out.text.split('\n').length, 4)
+  assert.ok(!out.text.includes('passphrase'))
+  assert.deepEqual(await filter('', disk({}), { ...ON, isListed: true }), { status: 'unparsed' })
 })
 
 console.log(`${pass} passed, ${fail} failed`)

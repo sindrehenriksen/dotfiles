@@ -73,7 +73,10 @@ export const register: Register = (on, options) => {
         return { isDirThere, skillText: await $.fs.read(path).catch(() => undefined) }
       }
 
-      result = await filter(String(e.text), look, { isChangedReplaced: options.isChangedReplaced !== false })
+      result = await filter(String(e.text), look, {
+        isChangedReplaced: options.isChangedReplaced !== false,
+        isListed: options.isSkillListed !== false,
+      })
 
       if (result.status === 'unparsed' && !hasSaidUnparsed) {
         hasSaidUnparsed = true

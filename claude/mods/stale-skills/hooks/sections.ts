@@ -41,7 +41,7 @@ export type Disk = { isDirThere?: boolean; skillText?: string | null }
 
 export type Verdict = 'keep' | 'drop' | 'changed'
 
-export type Options = { isChangedReplaced: boolean }
+export type Options = { isChangedReplaced: boolean; isListed?: boolean }
 
 export type Filtered =
   | { status: 'unparsed' | 'same' }
@@ -121,6 +121,24 @@ export const verdict = (restored: Section, disk: Disk, options: Options): Verdic
 export const changedLine = (restored: Section) =>
   `${TITLE}${restored.name}: changed on disk since it was loaded; re-read ${restored.dir}/SKILL.md before acting under it`
 
+export const LIST_LEAD =
+  'Skills used before the compaction, not restored in full; re-read any that still apply before acting under them:'
+
+/** One list entry: the skill's name and where its SKILL.md is, or what became of it. */
+export const listLine = (restored: Section, v: Verdict) => {
+  const path = restored.dir === undefined ? '' : `${restored.dir}/SKILL.md`
+
+  if (v === 'drop') return `- ${restored.name}: gone from disk, do not use`
+  if (restored.dir === undefined) return `- ${restored.name}`
+  if (v === 'changed') return `- ${restored.name}: changed on disk since it was loaded; re-read ${path}`
+
+  return `- ${restored.name}: ${path}`
+}
+
+/** The attachment's text as a list, one line per skill. */
+export const listing = (blob: Blob, verdicts: readonly Verdict[]) =>
+  [LIST_LEAD, ...blob.sections.map((restored, i) => listLine(restored, verdicts[i] ?? 'keep'))].join('\n')
+
 /**
  * The attachment's text with each section treated by its verdict (one per
  * section, in order), or null when no text is left to attach.
@@ -154,6 +172,12 @@ export const filter = async (
 
   for (const restored of blob.sections) {
     verdicts.push(restored.dir === undefined ? 'keep' : verdict(restored, await look(restored.dir), options))
+  }
+
+  if (options.isListed === true) {
+    const named = (v: Verdict) => blob.sections.filter((_, i) => verdicts[i] === v).map(s => s.name)
+
+    return { status: 'rewritten', text: listing(blob, verdicts), dropped: named('drop'), changed: named('changed') }
   }
 
   if (verdicts.every(v => v === 'keep')) return { status: 'same' }
