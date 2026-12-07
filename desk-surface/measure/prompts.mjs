@@ -4,7 +4,7 @@
 // permission prompt that brings is answered through the harness, allow or
 // deny. Afterwards each answer is checked against what happened.
 //
-//   node measure/prompts.mjs --n 30 [--sessions 5] [--out runs/<name>]
+//   node measure/prompts.mjs --n 30 [--sessions 5] [--out runs/<name>] [--shell /bin/zsh]
 //
 // A misfire is an answer whose effect differs from the one intended: an
 // allowed file missing, a denied file present, a different option taken
@@ -127,7 +127,7 @@ async function drive(sess, sn) {
 
 const sessions = [];
 for (let i = 1; i <= Number(opt.sessions); i++) {
-  const sess = await scratchSession(h, root, `p${i}`, ev);
+  const sess = await scratchSession(h, root, `p${i}`, ev, opt.shell ? { shell: opt.shell } : {});
   sessions.push(sess);
 }
 

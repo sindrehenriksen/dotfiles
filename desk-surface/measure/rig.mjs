@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { client, startServer } from '../lib/client.mjs';
 import { launch } from './scratch.mjs';
+import { runningWith } from '../lib/restore.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -210,7 +211,10 @@ export async function finish(c, root, cwds) {
   const pids = (await c.call({ op: 'holder-list' })).sessions.map((s) => s.pid);
   await c.call({ op: 'holder-shutdown' }).catch(() => {});
   for (let i = 0; i < 50 && pids.some(alive); i++) await sleep(200);
-  const left = pids.filter(alive);
+  // Started through the shell, Claude Code outlives the pty's process for a
+  // moment, and its SessionEnd hooks write into the root.
+  for (let i = 0; i < 100 && runningWith(root).length; i++) await sleep(100);
+  const left = [...pids.filter(alive), ...runningWith(root)];
   fs.rmSync(root, { recursive: true, force: true });
   forgetTranscripts(cwds);
   return { stillRunning: left };

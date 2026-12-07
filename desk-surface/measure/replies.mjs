@@ -10,7 +10,7 @@
 //   decoy                        dialog-like text printed by the model; an
 //                                answer or a pick must be refused
 //
-//   node measure/replies.mjs [--k 10] [--out runs/<name>]
+//   node measure/replies.mjs [--k 10] [--out runs/<name>] [--shell /bin/zsh]
 //
 // Each result is checked against the transcript (what Claude Code received)
 // and the screen afterwards (what was left in the box).
@@ -25,7 +25,7 @@ const stateDir = opt.dir || path.join(root, 'state');
 const ev = evidence(opt.out || path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'runs', `replies-${Date.now()}`));
 const c = await connectServer(stateDir);
 const h = harness(c);
-const sess = await scratchSession(h, root, opt.id || 'r1', ev);
+const sess = await scratchSession(h, root, opt.id || 'r1', ev, opt.shell ? { shell: opt.shell } : {});
 const id = sess.id;
 const results = [];
 const word = () => Math.random().toString(36).slice(2, 8);

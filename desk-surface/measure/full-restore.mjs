@@ -44,6 +44,12 @@ let h = harness(c);
 const sess = {};
 for (const id of ids) sess[id] = await scratchSession(h, root, id, ev, launchOpts);
 const cwds = ids.map((id) => sess[id].cwd);
+// A run that fails still ends everything it started.
+process.on('unhandledRejection', async (e) => {
+  console.error(e);
+  console.log(JSON.stringify(await finish(await client(stateDir).catch(() => c), root, cwds).catch((x) => x.message)));
+  process.exit(1);
+});
 const shellHome = path.join(root, 'shell-home');
 fs.mkdirSync(path.join(shellHome, 'harbour'), { recursive: true });
 await c.call({ op: 'shell', id: 'sh', cwd: shellHome });
@@ -116,7 +122,13 @@ async function round(name, killServerToo) {
   process.kill(p.holderPid, 'SIGKILL');
   if (killServerToo) process.kill(p.serverPid, 'SIGKILL');
   for (let i = 0; i < 100 && (Object.values(p.sessions).some(alive) || alive(p.serverPid)); i++) await sleep(100);
-  r.down = { sessionsGoneMs: Date.now() - killedAt, sessionsLeft: Object.entries(p.sessions).filter(([, pid]) => alive(pid)).map(([id]) => id), serverExitedOnItsOwn: !killServerToo && !alive(p.serverPid) };
+  const ptysGoneMs = Date.now() - killedAt;
+  // Started through the shell, Claude Code itself may outlive the pty's
+  // process. The crash round waits for it, to time it; the holder-only
+  // round restores at once, which leaves the waiting to the restore.
+  const sids = Object.values(restore.load(stateDir)).map((x) => x.sessionId).filter(Boolean);
+  for (let i = 0; killServerToo && i < 300 && sids.some((sid) => restore.runningWith(sid).length); i++) await sleep(100);
+  r.down = { ptysGoneMs, claudeGoneMs: Date.now() - killedAt, claudeLeft: sids.filter((sid) => restore.runningWith(sid).length).length, ptysLeft: Object.entries(p.sessions).filter(([, pid]) => alive(pid)).map(([id]) => id), serverExitedOnItsOwn: !killServerToo && !alive(p.serverPid) };
 
   // What the owner would run: `cli.mjs restore`, which starts the server
   // (and a holder) when nothing answers.
