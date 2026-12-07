@@ -3,26 +3,34 @@
 // window holds no session; closing it leaves every session running under the
 // holder, and it reattaches when started again.
 //
-//   electron app/main.mjs --dir D [--size WxH] [--log-keys F] [--pid-file F]
+//   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,...] [--gap ms] [--after ms]
 //                         [--frames DIR]
+//   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
 //
+// The state dir defaults to ~/.local/state/desk-surface (lib/client.mjs).
+// The window opens where it last was, on that screen (lib/placement.mjs),
+// unless --size is given; where it is goes to desk.json as it moves.
 // Keys are taken in `before-input-event`, before the page sees them, by
 // physical position (lib/keys.mjs). Everything else goes to the stage.
 // --log-keys appends every press with Ctrl, Opt or Cmd held, every Tab and
 // every plain key the window takes (a move's slot key) to F as NDJSON, with
 // the action it made; plain typing and lone modifiers are never logged. The
 // log goes to the file only, never on screen.
-// --shot draws the window at WxH, saves it and quits. --press first sends
+// --shot draws the window at WxH, saves it and quits. With --placement it
+// opens where desk.json says instead and prints where that was; with
+// --set-bounds it then moves there and saves that to desk.json, as a move
+// by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus.
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
-import { startServer } from '../lib/client.mjs';
+import { startServer, defaultDir } from '../lib/client.mjs';
+import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
@@ -30,12 +38,12 @@ import { isReport, fit } from '../lib/stage.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = {};
 const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) opt[argv[i].slice(2)] = argv[i + 1], i++;
-if (!opt.dir) {
-  console.error('usage: electron app --dir <state dir> [--log-keys F] [--shot F --size WxH]');
-  app.exit(2);
+for (let i = 0; i < argv.length; i++) {
+  if (!argv[i].startsWith('--')) continue;
+  if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) opt[argv[i].slice(2)] = true;
+  else opt[argv[i].slice(2)] = argv[i + 1], i++;
 }
-const dir = path.resolve(opt.dir);
+const dir = path.resolve(opt.dir || defaultDir());
 const deskFile = path.join(dir, 'desk.json');
 const shot = opt.shot ? path.resolve(opt.shot) : null;
 
@@ -51,9 +59,27 @@ let grid = null;
 // pty to watch.
 const watched = new Map();
 
+// A screenshot run saves nothing, except where --set-bounds asks it to
+// show that a moved window is saved.
 function save() {
-  if (shot) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip }), { mode: 0o600 });
+  if (shot && !opt['set-bounds']) return;
+  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen }), { mode: 0o600 });
+}
+
+function placement() {
+  const displays = screen.getAllDisplays().map((x) => ({ id: x.id, workArea: x.workArea }));
+  return windowBounds(d.win ?? null, displays, screen.getPrimaryDisplay().id);
+}
+
+let winTimer = null;
+function windowMoved() {
+  clearTimeout(winTimer);
+  winTimer = setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    const bounds = win.getBounds();
+    d = { ...d, win: { bounds, display: screen.getDisplayMatching(bounds).id } };
+    save();
+  }, 300);
 }
 
 const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.send(channel, msg);
@@ -121,8 +147,8 @@ async function poll() {
     await server.request({ op: 'watch', id });
     if (grid) await server.request({ op: 'resize', id, ...grid }).catch(() => {});
   }
-  const gone = r.cards.filter((c) => c.state === 'gone').length;
-  toPage('status', gone ? `${gone} gone with the holder: node cli.mjs restore --dir ${dir} brings them back` : '');
+  toPage('status', r.gone ?? '');
+  toPage('account', r.account && r.account.at !== d.accountSeen ? r.account : null);
   const next = desk.place(d, ids, notesId);
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   toPage('cards', r.cards);
@@ -170,16 +196,22 @@ ipcMain.on('size', async (_e, { box, cell }) => {
   for (const id of watched.keys()) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
 });
 
-ipcMain.on('click', (_e, { slot, kind }) => {
+ipcMain.on('click', (_e, { slot, kind, at }) => {
   if (kind === 'open' || kind === 'notes') update(desk.apply(d, { type: kind, slot }));
+  // The restore account stays until clicked away.
+  if (kind === 'account') {
+    d = { ...d, accountSeen: at };
+    save();
+    toPage('account', null);
+  }
 });
 
+let placed = null;
 function createWindow() {
   const [w, h] = (opt.size || '1512x982').split('x').map(Number);
+  placed = opt.size && !opt.placement ? null : placement();
   win = new BrowserWindow({
-    width: w,
-    height: h,
-    useContentSize: true,
+    ...(placed ? placed.bounds : { width: w, height: h, useContentSize: true }),
     show: false,
     backgroundColor: '#15181d',
     title: 'Desk',
@@ -197,6 +229,8 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('before-input-event', onInput);
+  win.on('move', windowMoved);
+  win.on('resize', windowMoved);
   win.webContents.on('did-finish-load', () => {
     toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY });
     toPage('desk', d);
@@ -270,9 +304,20 @@ async function takeShot() {
     const page = await win.webContents.executeJavaScript('window.__frames');
     fs.writeFileSync(path.join(framesDir, 'page.ndjson'), page.map((f) => JSON.stringify({ ms: f.at - pressedAt, anims: f.anims, replaced: f.replaced })).join('\n') + '\n');
   }
+  let where = null;
+  if (opt.placement) {
+    where = { placed, opened: win.getBounds(), displays: screen.getAllDisplays().map((x) => ({ id: x.id, workArea: x.workArea })) };
+    if (opt['set-bounds']) {
+      const [x, y, width, height] = opt['set-bounds'].split(',').map(Number);
+      win.setBounds({ x, y, width, height });
+      await new Promise((r) => setTimeout(r, 800));
+      where.moved = win.getBounds();
+      where.saved = JSON.parse(fs.readFileSync(deskFile, 'utf8')).win ?? null;
+    }
+  }
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
-  console.log(JSON.stringify({ shot, size: img.getSize() }));
+  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}) }));
   app.quit();
 }
 

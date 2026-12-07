@@ -61,6 +61,11 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 #stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
 
+/* The last restore's account: one line, until clicked away. */
+#account { margin: 8px 10px 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; font-size: 12px; }
+#account[hidden] { display: none; }
+#account .k { color: var(--dim); }
+
 footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; color: var(--dim); font-size: 12px; overflow: hidden; }
 #strip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
 #strip > span { white-space: nowrap; }

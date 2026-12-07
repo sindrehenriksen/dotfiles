@@ -95,7 +95,23 @@ window.desk.on('cards', (list) => {
   draw();
 });
 
-window.desk.on('status', (s) => ($('status').textContent = s));
+window.desk.on('status', (s) => {
+  $('status').textContent = s;
+  $('status').title = s;
+});
+
+let account = null;
+window.desk.on('account', (a) => {
+  account = a;
+  $('account').hidden = !a;
+  if (!a) return;
+  $('account').innerHTML = `<span class="k">Restored ${esc(hhmm(a.at))}:</span> ${esc(a.line)} <span class="k">· click to hide</span>`;
+  $('account').title = a.line;
+});
+$('account').addEventListener('click', () => {
+  if (account) window.desk.click(null, 'account', account.at);
+  terms.get(d.stage)?.term.focus();
+});
 
 // The notes' place number, shown where a session shows its slot.
 let notesPlace = '0';
@@ -122,7 +138,7 @@ function esc(s) {
 }
 
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again' };
+const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
 
 // What a waiting move needs, and what the last step did, in words. Said in
 // the stage's head, which keeps its height, so nothing moves.
@@ -194,6 +210,12 @@ function draw() {
     const unsent = c.unsent ? ' <span class="dim">· unsent</span>' : '';
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     const tail = open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    if (c.kind === 'shell') {
+      return `<div class="${cls.join(' ')}" data-slot="${slot}">
+      <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}</span></div>
+      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${tail}
+    </div>`;
+    }
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
