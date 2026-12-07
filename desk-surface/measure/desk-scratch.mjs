@@ -3,8 +3,13 @@
 // scratch Claude Code sessions in it, put into the states a card shows. The
 // window then runs over the same state dir.
 //
-//   node measure/desk-scratch.mjs start --dir D [--n 6]
+//   node measure/desk-scratch.mjs start --dir D [--n 6] [--root R] [--direct]
 //   node measure/desk-scratch.mjs stop  --dir D
+//
+// The sessions start as hosted sessions do, through the login shell
+// (lib/launch.mjs); --direct starts the binary itself. Their directories go
+// in a new temp dir, or in R, which must not exist yet: give one outside
+// the temp dir for a check across a restart, which empties it.
 //
 // s1 idle after a short answer; s2 mid-turn on a long story; s3 at a
 // permission prompt; s4 at a choice dialog; s5 idle with unsent text; s6 and
@@ -26,7 +31,11 @@ const dir = path.resolve(opt.dir);
 const record = path.join(dir, 'scratch.json');
 
 if (cmd === 'start') {
-  const root = scratchRoot('desk');
+  let root;
+  if (opt.root) {
+    root = path.resolve(opt.root);
+    fs.mkdirSync(root, { recursive: false, mode: 0o700 });
+  } else root = scratchRoot('desk');
   scratchNotes(root, [
     '# Notes',
     '',
@@ -45,7 +54,7 @@ if (cmd === 'start') {
   const n = Number(opt.n);
   const cwds = [];
   for (let i = 1; i <= n; i++) {
-    const s = await scratchSession(h, root, `s${i}`);
+    const s = await scratchSession(h, root, `s${i}`, null, opt.direct ? {} : { shell: process.env.SHELL || '/bin/zsh' });
     cwds.push(s.cwd);
     fs.writeFileSync(record, JSON.stringify({ root, cwds }), { mode: 0o600 });
   }
@@ -70,7 +79,7 @@ if (cmd === 'start') {
   c.close();
   // Only the files the server, the window and this script write; the dir is
   // removed only if that leaves it empty.
-  for (const f of ['holder.sock', 'server.sock', 'events.log', 'server.out', 'desk.json', 'scratch.json', 'restore.json']) fs.rmSync(path.join(dir, f), { force: true });
+  for (const f of ['holder.sock', 'server.sock', 'events.log', 'server.out', 'desk.json', 'scratch.json', 'restore.json', 'restore-account.json', 'hooks', 'plugin']) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
   try {
     fs.rmdirSync(dir);
   } catch {}

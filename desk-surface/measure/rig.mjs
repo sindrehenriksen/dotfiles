@@ -12,7 +12,11 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export function parseArgs(argv, defaults) {
   const opt = { ...defaults };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--')) opt[argv[i].slice(2)] = argv[i + 1], i++;
+    if (!argv[i].startsWith('--')) continue;
+    // A flag with no value after it is true.
+    const next = argv[i + 1];
+    if (next === undefined || next.startsWith('--')) opt[argv[i].slice(2)] = true;
+    else opt[argv[i].slice(2)] = next, i++;
   }
   return opt;
 }
@@ -79,8 +83,8 @@ export function harness(c) {
 // Spawns a scratch session and walks it to an idle prompt box: trusts the
 // folder it was given and closes start-up notices with Esc. Returns its
 // launch description, or throws with the screen it stopped at.
-export async function scratchSession(h, root, id, ev) {
-  const l = launch({ root, id });
+export async function scratchSession(h, root, id, ev, opts = {}) {
+  const l = launch({ root, id, ...opts });
   await h.call({ op: 'spawn', ...l, cols: 120, rows: 40 });
   const cwd = fs.realpathSync(l.cwd);
   for (let i = 0; i < 40; i++) {

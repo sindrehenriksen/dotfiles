@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import * as launch from '../lib/launch.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
+
+test('a hosted process inherits no session identity, terminal or seat from the server', () => {
+  const env = launch.baseEnv({ PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', GHOSTTY_RESOURCES_DIR: '/g', TERM_PROGRAM: 'ghostty', DESK_SURFACE_ID: 's1', __CLAUDE_FN_SHELL: '1', TERM: 'xterm-ghostty' });
+  assert.deepEqual(env, { PATH: '/bin', HOME: '/h', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+});
+
+test('a Claude Code session runs `claude` in the interactive login shell, on its seat', () => {
+  const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', env: { PATH: '/bin' } });
+  assert.equal(l.file, '/bin/zsh');
+  assert.deepEqual(l.args, ['-l', '-i', '-c', 'claude "$@"', 'claude', '--session-id', 'u1']);
+  assert.equal(l.env.CLAUDE_CONFIG_DIR, '/seat');
+  assert.equal(l.kind, 'claude');
+  assert.deepEqual(launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', resume: 'u2', name: 'n' }).args.slice(5), ['-n', 'n', '--resume', 'u2']);
+});
+
+test('the shell comes from launch.json, else $SHELL', () => {
+  const dir = tmp();
+  assert.equal(launch.config(dir, { SHELL: '/bin/bash' }).shell, '/bin/bash');
+  fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ shell: '/opt/fish' }));
+  assert.equal(launch.config(dir, { SHELL: '/bin/bash' }).shell, '/opt/fish');
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('the shell finds `claude` as an interactive shell would, and every argument arrives as given', () => {
+  const home = tmp();
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  // An interactive shell's own startup file defines the wrapper, as the
+  // owner's profile does; the binary is never reached directly.
+  fs.writeFileSync(path.join(home, '.zshrc'), 'claude() { printf "%s|" wrapped "$@"; }\n');
+  const l = launch.viaShell('/bin/zsh', ['--settings', 'a b', '--session-id', 'u1']);
+  const out = execFileSync(l.file, l.args, { env: { HOME: home, ZDOTDIR: home, PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  assert.equal(out, 'wrapped|--settings|a b|--session-id|u1|');
+  fs.rmSync(home, { recursive: true });
+});
+
+test('a process\'s directory is read with lsof, and an unreadable one is null', async () => {
+  const run = async (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' });
+  assert.equal(await launch.cwdOf(process.pid, run), fs.realpathSync(process.cwd()));
+  assert.equal(await launch.cwdOf(999999, run), null);
+});
