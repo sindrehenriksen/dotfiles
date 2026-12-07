@@ -15,7 +15,14 @@
 //       file, args      what was started
 //       env             { set, unset }: how its environment differed from
 //                       the server's, names only for what it dropped
+//       kind            'claude', or 'shell' for a plain shell (no
+//                       session id; comes back in `cwd`, kept current)
+//       state, stateTool, stateAt
+//                       what its card last said it was doing (and the
+//                       tool, for a permission prompt): what a restore
+//                       says was lost
 //       pid, startedAt, exited, closed } } }
+//   <state dir>/restore-account.json is the last restore's { at, line }.
 //   `closed` is set when the desk ended it, `exited` when it exited while
 //   the holder was alive. A closed one, or one that exited with code 0
 //   (what /exit gives; SIGTERM at a logout gives 143), is brought back
@@ -43,6 +50,62 @@ export function save(dir, sessions) {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ sessions }, null, 1) + '\n', { mode: 0o600 });
   fs.renameSync(tmp, file);
+}
+
+const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : rec?.id);
+
+// What a session loses with its process, from the state it was last in.
+export function lostOf(rec) {
+  if (rec.kind === 'shell') return 'what ran in it';
+  if (rec.state === 'working') return 'a turn in progress';
+  if (rec.state === 'permission') return `a permission prompt${rec.stateTool ? ` for ${rec.stateTool}` : ''}`;
+  if (rec.state === 'choice') return 'a question it asked';
+  return null;
+}
+
+// One line for the window after a restore: what came back where, what did
+// not and why, and what was lost. `results` are the restore's, one per
+// session; `records` the restore file's sessions as they were before it.
+export function account(results, records) {
+  const back = [];
+  const notBack = [];
+  const lost = [];
+  const running = [];
+  for (const r of results) {
+    const rec = records[r.id] ?? { id: r.id };
+    const name = nameOf(rec);
+    if (r.skipped) {
+      running.push(name);
+      continue;
+    }
+    if (r.refused || r.error) {
+      notBack.push(`${name} (${r.refused || r.error})`);
+      continue;
+    }
+    const where = rec.slot ? `in ${rec.slot}` : 'in no place';
+    const dir = rec.kind === 'shell' && rec.cwd ? ` (${path.basename(rec.cwd)})` : '';
+    back.push(`${name} ${where}${dir}${r.restored === true ? ' (text put back)' : ''}`);
+    const parts = [lostOf(rec), r.restored === false ? 'unsent text, kept on its card' : null].filter(Boolean);
+    if (parts.length) lost.push(`${name}: ${parts.join(' and ')}`);
+  }
+  if (!back.length && !notBack.length) return running.length ? `nothing to bring back: ${running.join(', ')} ${running.length === 1 ? 'was' : 'were'} running` : 'nothing to bring back';
+  return [back.length && `back: ${back.join(', ')}`, notBack.length && `not back: ${notBack.join(', ')}`, lost.length && `lost: ${lost.join('; ')}`].filter(Boolean).join(' · ');
+}
+
+// What the window says while sessions are gone with the holder: what is
+// lost, what a restore puts back, and the command.
+export function goneLine(gone, command) {
+  const n = gone.length;
+  const lost = gone.map((rec) => [rec, lostOf(rec)]).filter(([, l]) => l).map(([rec, l]) => `${nameOf(rec)}: ${l}`);
+  const saved = gone.filter((rec) => rec.unsent || rec.unrestored).map(nameOf);
+  return [
+    `${n} ${n === 1 ? 'session' : 'sessions'} stopped with the holder.`,
+    lost.length ? `Lost: ${lost.join('; ')}.` : 'Nothing lost.',
+    saved.length ? `Unsent text is saved for ${saved.join(', ')} and goes back.` : null,
+    `${command} brings ${n === 1 ? 'it' : 'them'} back.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function envDelta(env, base = process.env) {

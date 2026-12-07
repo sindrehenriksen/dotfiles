@@ -1,0 +1,97 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { hookState, cardState, hooksPlugin, HOOK_EVENTS, lastHook } from '../lib/claude.mjs';
+
+test('each hook event says what the session is doing, or nothing', () => {
+  assert.equal(hookState({ ev: 'UserPromptSubmit' }), 'working');
+  assert.equal(hookState({ ev: 'PreToolUse', tool: 'Bash' }), 'working');
+  assert.equal(hookState({ ev: 'PreToolUse', tool: 'AskUserQuestion' }), 'choice');
+  assert.equal(hookState({ ev: 'PermissionRequest', tool: 'Bash' }), 'permission');
+  assert.equal(hookState({ ev: 'PermissionRequest', tool: 'AskUserQuestion' }), 'choice');
+  assert.equal(hookState({ ev: 'PostToolUse', tool: 'Bash' }), 'working');
+  assert.equal(hookState({ ev: 'Notification', type: 'permission_prompt' }), 'permission');
+  assert.equal(hookState({ ev: 'Notification', type: 'idle_prompt' }), 'idle');
+  assert.equal(hookState({ ev: 'Notification', type: 'auth_success' }), null);
+  assert.equal(hookState({ ev: 'Stop' }), 'idle');
+  assert.equal(hookState({ ev: 'SessionStart' }), 'idle');
+  assert.equal(hookState({ ev: 'SessionEnd' }), 'exited');
+  assert.equal(hookState({ ev: 'SubagentStop' }), null);
+});
+
+test('a subagent stopping, or its tools, never ends the main turn', () => {
+  assert.equal(hookState({ ev: 'Stop', agent: 'a1' }), null);
+  assert.equal(hookState({ ev: 'PreToolUse', tool: 'Bash', agent: 'a1' }), 'working');
+});
+
+const at = (state, since) => ({ state, since });
+
+test('no hook yet: the screen decides', () => {
+  assert.deepEqual(cardState(null, at('working', 0), 5000), { state: 'working', from: 'screen' });
+});
+
+test('a hook decides, also against a screen that has not caught up', () => {
+  assert.deepEqual(cardState({ state: 'permission', t: 1000 }, at('working', 0), 1500), { state: 'permission', from: 'hook' });
+  assert.deepEqual(cardState({ state: 'working', t: 1000 }, at('idle', 0), 1200), { state: 'working', from: 'hook' });
+  assert.deepEqual(cardState({ state: 'idle', t: 1000 }, at('other', 500), 9000), { state: 'idle', from: 'hook' });
+});
+
+test('a prompt answered or a turn interrupted, which no hook reports, goes to the screen once it has held', () => {
+  // Answered (or denied, or Esc) on the stage: the box is back and stays.
+  assert.deepEqual(cardState({ state: 'permission', t: 1000 }, at('working', 1200), 2000), { state: 'permission', from: 'hook' });
+  assert.deepEqual(cardState({ state: 'permission', t: 1000 }, at('working', 1200), 4000), { state: 'working', from: 'screen' });
+  assert.deepEqual(cardState({ state: 'choice', t: 1000 }, at('idle', 1100), 4000), { state: 'idle', from: 'screen' });
+  // An Esc during a turn: no Stop comes.
+  assert.deepEqual(cardState({ state: 'working', t: 1000 }, at('idle', 1100), 4000), { state: 'idle', from: 'screen' });
+  // A screen state from before the hook is no correction.
+  assert.deepEqual(cardState({ state: 'working', t: 1000 }, at('idle', 500), 9000), { state: 'working', from: 'hook' });
+  // An unreadable screen corrects nothing.
+  assert.deepEqual(cardState({ state: 'working', t: 1000 }, at('other', 1100), 9000), { state: 'working', from: 'hook' });
+});
+
+test('an exit is the holder\'s to say', () => {
+  assert.deepEqual(cardState({ state: 'exited', t: 1000 }, at('idle', 0), 2000), { state: 'idle', from: 'screen' });
+});
+
+test('the last hook that says something, from the tail of a hook file', () => {
+  const text = ['{"t":1,"ev":"UserPromptSubmit"}', '{"t":2,"ev":"PreToolUse","tool":"Bash"}', '{"t":3,"ev":"PermissionRequest","tool":"Bash"}', '{"t":4,"ev":"Notification","type":"auth_success"}', '{"t":5,"ev":"Notif'].join('\n');
+  assert.deepEqual(lastHook(text), { state: 'permission', t: 3, ev: 'PermissionRequest', tool: 'Bash' });
+  assert.equal(lastHook(''), null);
+});
+
+test('the plugin names every event with one command, and the hook script records a line and prints nothing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
+  const script = new URL('../hook.mjs', import.meta.url).pathname;
+  const dir = hooksPlugin(root, [process.execPath, script]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'desk-surface');
+  const hooks = JSON.parse(fs.readFileSync(path.join(dir, 'hooks', 'hooks.json'), 'utf8')).hooks;
+  assert.deepEqual(Object.keys(hooks).sort(), [...HOOK_EVENTS].sort());
+  const command = hooks.Stop[0].hooks[0].command;
+
+  const hookDir = path.join(root, 'hooks');
+  fs.mkdirSync(hookDir);
+  const out = execFileSync('/bin/sh', ['-c', command], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'secret stays out' }, session_id: 'sid-1' }),
+    env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's1' },
+    encoding: 'utf8',
+  });
+  assert.equal(out, '');
+  const line = JSON.parse(fs.readFileSync(path.join(hookDir, 's1.ndjson'), 'utf8'));
+  assert.equal(line.ev, 'PreToolUse');
+  assert.equal(line.tool, 'Bash');
+  assert.equal(line.sid, 'sid-1');
+  assert.equal(typeof line.t, 'number');
+  assert.ok(!JSON.stringify(line).includes('secret'));
+  assert.equal(fs.statSync(path.join(hookDir, 's1.ndjson')).mode & 0o777, 0o600);
+
+  // Outside a desk session (no id) it does nothing and still succeeds.
+  execFileSync('/bin/sh', ['-c', command], { input: '{}', env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: '' } });
+  // A broken payload never fails Claude Code's hook.
+  execFileSync('/bin/sh', ['-c', command], { input: 'not json', env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's2' } });
+  assert.deepEqual(fs.readdirSync(hookDir), ['s1.ndjson']);
+  fs.rmSync(root, { recursive: true });
+});

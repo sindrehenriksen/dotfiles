@@ -10,20 +10,24 @@
 //
 //   node server.mjs --dir <state dir>
 //
-// <state dir> holds holder.sock, server.sock, events.log and restore.json.
-// The holder is started (detached) when its socket does not answer. The
-// notes pty (lib/notes.mjs) is started whenever it is configured and not
-// running.
+// <state dir> holds holder.sock, server.sock, events.log, restore.json,
+// restore-account.json, the hooks plugin (plugin/) and one hook file per
+// Claude Code session (hooks/<id>.ndjson). The holder is started (detached)
+// when its socket does not answer. The notes pty (lib/notes.mjs) is started
+// whenever it is configured and not running.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn as spawnChild } from 'node:child_process';
+import { spawn as spawnChild, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { lines, send, listen, connect } from './lib/wire.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as notes from './lib/notes.mjs';
+import * as launches from './lib/launch.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -81,6 +85,15 @@ let staged = null;
 const records = restore.load(dir);
 const saveRecords = () => restore.save(dir, records);
 const notesFile = notes.file(dir);
+const hooksDir = path.join(dir, 'hooks');
+fs.mkdirSync(hooksDir, { recursive: true, mode: 0o700 });
+const pluginDir = claude.hooksPlugin(dir, [process.execPath, path.join(here, 'hook.mjs')]);
+const accountFile = path.join(dir, 'restore-account.json');
+let account = null;
+try {
+  account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
+} catch {}
+const run = async (cmd, a) => (await promisify(execFile)(cmd, a, { encoding: 'utf8' })).stdout;
 
 // Writes to one pty go through one queue, so a read-then-send never
 // interleaves with another send to the same session.
@@ -110,6 +123,9 @@ function attachLocal(meta, ring) {
     exited: meta.exited,
     title: '',
     bells: 0,
+    kind: meta.id === notes.ID ? 'notes' : (records[meta.id]?.kind ?? 'claude'),
+    hookOff: 0,
+    hook: null,
   };
   term.onTitleChange((t) => (s.title = t));
   term.onBell(() => {
@@ -253,7 +269,7 @@ async function recipe(s, kind, params) {
   // A card never writes to the session on the stage: the owner may be
   // typing there. Putting unsent text back is not a card's write, and
   // only goes into an empty box.
-  if (s.id === notes.ID) return { ok: false, refused: true, reason: 'the notes are not a Claude Code session', before };
+  if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'notes' ? 'notes are' : 'shell is'} not a Claude Code session`, before };
   if (s.id === staged && kind !== 'restore') {
     log('refusal', { id: s.id, kind, reason: 'on the stage' });
     return { ok: false, refused: true, reason: 'on the stage', before };
@@ -320,18 +336,75 @@ function lastFromTranscript(holder, rec) {
   return last;
 }
 
+// The session's own reports (lib/claude.mjs, hooks): read on from where the
+// last read stopped. A hook file is emptied when its session is started.
+function readHooks(s) {
+  let st;
+  try {
+    st = fs.statSync(path.join(hooksDir, `${s.id}.ndjson`));
+  } catch {
+    return;
+  }
+  if (st.size < s.hookOff) s.hookOff = 0;
+  if (st.size === s.hookOff) return;
+  const from = Math.max(s.hookOff, st.size - 64 * 1024);
+  const buf = Buffer.alloc(st.size - from);
+  const fd = fs.openSync(path.join(hooksDir, `${s.id}.ndjson`), 'r');
+  fs.readSync(fd, buf, 0, buf.length, from);
+  fs.closeSync(fd);
+  const text = buf.toString('utf8');
+  const end = text.lastIndexOf('\n') + 1;
+  s.hookOff = from + Buffer.byteLength(text.slice(0, end));
+  const h = claude.lastHook(text.slice(0, end));
+  if (h) s.hook = h;
+}
+
+// The card's state: hooks first, the screen where no hook reports
+// (claude.cardState). Each change is logged with what decided it, and kept
+// in the restore file, which is what a restore says was lost.
+function track(s, c) {
+  readHooks(s);
+  const now = Date.now();
+  if (c.state !== s.screenState) {
+    s.screenState = c.state;
+    s.screenSince = now;
+  }
+  const r = s.exited ? { state: 'exited', from: 'holder' } : claude.cardState(s.hook, { state: s.screenState, since: s.screenSince }, now);
+  if (r.state !== s.cardState) {
+    s.cardState = r.state;
+    s.cardSince = now;
+    log('state', { id: s.id, state: r.state, from: r.from, screen: c.state, hook: s.hook?.state ?? null });
+    const rec = records[s.id];
+    if (rec && !s.exited) {
+      rec.state = r.state;
+      rec.stateTool = r.state === 'permission' ? (s.hook?.tool ?? null) : null;
+      rec.stateAt = now;
+      saveRecords();
+    }
+  }
+  s.stateFrom = r.from;
+  return r;
+}
+
+const HOOK_NOW = { permission: (h) => `wants to use ${h?.tool ?? 'a tool'}`, choice: () => 'asks a question', working: () => 'working', idle: () => 'nothing running' };
+
 // A card per session, with the time its state last changed. Read without
 // waiting for the screen to settle: a card is redrawn on the next poll.
 // "last" comes from the transcript when there is one: the screen shows only
 // what has not scrolled off.
 async function cardOf(s) {
-  if (s.id === notes.ID) return notesCard(s);
-  const c = claude.card(await readScreen(s));
-  const state = s.exited ? 'exited' : c.state;
-  if (state !== s.cardState) {
-    s.cardState = state;
-    s.cardSince = Date.now();
+  if (s.kind === 'notes') return notesCard(s);
+  if (s.kind === 'shell') return shellCard(s);
+  const screen = await readScreen(s);
+  const c = claude.card(screen);
+  const { state, from } = track(s, claude.classify(screen));
+  // The screen's words for what it shows; the hook's when the screen has
+  // not caught up.
+  if (state !== c.state && HOOK_NOW[state]) {
+    c.now = HOOK_NOW[state](s.hook);
+    c.detail = [];
   }
+  c.needsYou = state === 'permission' || state === 'choice';
   const rec = records[s.id];
   if (rec) {
     const last = lastFromTranscript(s, rec);
@@ -342,22 +415,43 @@ async function cardOf(s) {
     }
     c.unrestored = rec.unrestored ?? null;
   }
-  return { ...sessionInfo(s), kind: 'claude', ...c, state, since: s.cardSince, staged: s.id === staged };
+  return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged };
+}
+
+// A plain shell: its directory and its last rows.
+async function shellCard(s) {
+  const { lines } = await readScreen(s);
+  const rec = records[s.id];
+  return {
+    ...sessionInfo(s),
+    kind: 'shell',
+    name: rec?.name || 'shell',
+    state: s.exited ? 'exited' : 'shell',
+    needsYou: false,
+    now: rec?.cwd ?? s.meta.cwd,
+    last: null,
+    tail: lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-8),
+    detail: [],
+    unsent: '',
+    since: s.meta.startedAt,
+    staged: s.id === staged,
+  };
 }
 
 // A session the restore file has and the holder does not: gone with the
 // holder, waiting for `restore`.
 function goneCard(rec) {
   const cache = (goneCard.cache[rec.id] ??= {});
+  const lost = restore.lostOf(rec);
   return {
     id: rec.id,
-    kind: 'claude',
+    kind: rec.kind ?? 'claude',
     cwd: rec.cwd,
-    name: rec.name,
+    name: rec.name || (rec.kind === 'shell' ? 'shell' : undefined),
     state: 'gone',
     needsYou: false,
-    now: 'gone with the holder; restore brings it back',
-    last: lastFromTranscript(cache, rec) ?? null,
+    now: `stopped with the holder${lost ? `; lost ${lost}` : ''}; restore brings it back`,
+    last: rec.kind === 'shell' ? null : (lastFromTranscript(cache, rec) ?? null),
     tail: [],
     detail: [],
     unsent: rec.unsent || rec.unrestored || '',
@@ -384,12 +478,24 @@ async function notesCard(s) {
 // Saves what each prompt box holds, when it changes, read off the screen the
 // server already keeps. Only a box read confidently counts; a dialog or an
 // unreadable screen keeps the text saved before it.
-async function saveUnsent() {
+// Also keeps each card's state current without a window, and each plain
+// shell's directory (every few seconds: lsof is not free).
+let ticks = 0;
+async function tick() {
   let changed = false;
+  ticks++;
   for (const s of sessions.values()) {
     const rec = records[s.id];
-    if (!rec || s.exited || s.acting || s.restoring) continue;
+    if (s.kind === 'shell') {
+      if (!rec || s.exited || ticks % 3) continue;
+      const cwd = await launches.cwdOf(s.meta.pid, run);
+      if (cwd && cwd !== rec.cwd) (rec.cwd = cwd), (changed = true);
+      continue;
+    }
+    if (s.kind !== 'claude' || s.exited) continue;
     const c = claude.classify(await readScreen(s));
+    track(s, c);
+    if (!rec || s.acting || s.restoring) continue;
     if (c.state !== 'idle' && c.state !== 'working') continue;
     if (c.box.text === rec.unsent) continue;
     rec.unsent = c.box.text;
@@ -400,13 +506,15 @@ async function saveUnsent() {
 }
 
 function startedRecord(id, launch, meta) {
+  const kind = launch.kind === 'shell' ? 'shell' : 'claude';
   const sessionId = claude.sessionIdOf(launch.args || []);
-  if (!sessionId) return;
+  if (kind === 'claude' && !sessionId) return;
   const env = launch.env || process.env;
-  const seat = env.CLAUDE_CONFIG_DIR;
+  const seat = kind === 'claude' ? env.CLAUDE_CONFIG_DIR : null;
   records[id] = {
     ...records[id],
     id,
+    kind,
     sessionId,
     cwd: launch.cwd,
     seat,
@@ -424,6 +532,9 @@ function startedRecord(id, launch, meta) {
     goneAt: null,
     exited: null,
     closed: null,
+    state: null,
+    stateTool: null,
+    stateAt: null,
   };
   saveRecords();
 }
@@ -432,10 +543,20 @@ function startedRecord(id, launch, meta) {
 // signal (SIGTERM, as at a logout, exits 143). Not brought back unasked.
 const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
 
+// A Claude Code session is started with the hooks plugin and told its desk
+// id, and its hook file emptied; the record keeps the launch as given.
 async function spawnSession(launch) {
-  const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args: launch.args, cwd: launch.cwd, env: launch.env, cols: launch.cols, rows: launch.rows });
+  let { args = [], env = process.env } = launch;
+  const isClaude = launch.kind !== 'shell' && launch.id !== notes.ID && !!claude.sessionIdOf(args);
+  if (isClaude) {
+    fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
+    args = [...args, '--plugin-dir', pluginDir];
+    env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir };
+  }
+  const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
   if (!r.ok) throw new Error(r.error);
-  await attach(launch.id);
+  const s = await attach(launch.id);
+  s.kind = launch.id === notes.ID ? 'notes' : launch.kind === 'shell' ? 'shell' : 'claude';
   return r.session;
 }
 
@@ -458,7 +579,7 @@ async function restoreOne(rec) {
   const out = { id: rec.id, unsent: text };
   const live = sessions.get(rec.id);
   if (live && !live.exited) return { ...out, skipped: 'running' };
-  const running = restore.runningWith(rec.sessionId);
+  const running = rec.kind === 'shell' ? [] : restore.runningWith(rec.sessionId);
   if (running.length) return { ...out, refused: `still running as pid ${running.join(', ')}` };
   let real;
   try {
@@ -470,9 +591,15 @@ async function restoreOne(rec) {
     await h.request({ op: 'forget', id: rec.id });
     sessions.delete(rec.id);
   }
+  if (rec.kind === 'shell') {
+    const launch = { id: rec.id, kind: 'shell', file: rec.file, args: rec.args, cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
+    startedRecord(rec.id, launch, await spawnSession(launch));
+    log('restore-spawn', { id: rec.id, how: 'shell' });
+    return { ...out, how: `started again in ${rec.cwd}`, upMs: Date.now() - t0 };
+  }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
-  const launch = { id: rec.id, file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
+  const launch = { id: rec.id, kind: 'claude', file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
   startedRecord(rec.id, launch, meta);
   log('restore-spawn', { id: rec.id, how: out.how });
@@ -559,16 +686,40 @@ async function handle(sock, msg) {
         return reply({ pid: process.pid, startedAt: t0, attached: sessions.size });
       case 'spawn': {
         if (msg.id === notes.ID) throw new Error(`id reserved for the notes: ${msg.id}`);
-        const launch = { id: msg.id, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
+        const launch = { id: msg.id, kind: msg.kind, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
         const session = await spawnSession(launch);
         startedRecord(msg.id, launch, session);
+        return reply({ session });
+      }
+      case 'open': {
+        // A Claude Code session as a terminal on this seat starts one
+        // (lib/launch.mjs): resumed by id, or new.
+        if (!msg.seat) throw new Error('a seat (config dir) is needed');
+        const id = msg.id || `c${Date.now().toString(36)}`;
+        const { shell } = launches.config(dir);
+        const launch = { ...launches.claudeLaunch({ id, seat: msg.seat, cwd: msg.cwd, shell, sessionId: msg.resume ? null : randomUUID(), resume: msg.resume, name: msg.name }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        if (msg.resume && restore.runningWith(msg.resume).length) throw new Error(`session ${msg.resume} is still running elsewhere`);
+        const session = await spawnSession(launch);
+        startedRecord(id, launch, session);
+        return reply({ session });
+      }
+      case 'shell': {
+        const id = msg.id || `sh${Date.now().toString(36)}`;
+        const { shell } = launches.config(dir);
+        const launch = { ...launches.shellLaunch({ id, cwd: msg.cwd || process.env.HOME, shell }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        const session = await spawnSession(launch);
+        startedRecord(id, launch, session);
         return reply({ session });
       }
       case 'list':
         return reply({ sessions: [...sessions.values()].map(sessionInfo) });
       case 'cards': {
-        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed);
-        return reply({ cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)] });
+        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
+        return reply({
+          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)],
+          gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
+          account,
+        });
       }
       case 'watch':
         get(msg.id);
@@ -591,9 +742,16 @@ async function handle(sock, msg) {
         // ids asked for. One the desk closed, or that exited while the
         // holder lived, comes back only when asked for by id.
         const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter((r) => !r.closed && !isEnd(r.exited));
+        const before = structuredClone(records);
         const results = await Promise.all(want.map((rec) => restoreOne(rec).catch((e) => ({ id: rec.id, error: e.message }))));
-        log('restore', { results: results.map(({ unsent, ...r }) => r) });
-        return reply({ results });
+        // The notes come back with the server, not by restore; what their
+        // editor asks after a crash belongs in the same account.
+        const notesPty = sessions.get(notes.ID);
+        const notesAsk = notesPty && !notesPty.exited ? notes.asks(await readScreen(notesPty)) : null;
+        account = { at: Date.now(), line: restore.account(results, before) + (notesAsk ? ` · notes: ${notesAsk}` : '') };
+        fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
+        log('restore', { results: results.map(({ unsent, ...r }) => r), account: account.line });
+        return reply({ results, account });
       }
       case 'screen': {
         const s = get(msg.id);
@@ -673,4 +831,4 @@ await listen(serverSock, (sock) => {
 });
 log('server-start', { pid: process.pid, attached: existing.sessions.length, attachMs: attachedAt - t0, gone });
 await startNotes().catch((e) => log('notes-error', { error: e.message }));
-setInterval(() => saveUnsent().catch(() => {}), 1000);
+setInterval(() => tick().catch(() => {}), 1000);

@@ -1,12 +1,13 @@
 // Everything that knows what Claude Code's screen looks like, and which keys
 // answer it, lives in this file: reading the prompt box, the vim mode and the
 // dialogs, and the keystroke plans for answering them. When Claude Code
-// changes its screen, this is the file that changes.
+// changes its screen, this is the file that changes. So do its hooks, below.
 //
 // A screen is { lines, bright, cursor: {x, y}, title? } as the server reads
 // it: `lines` the text of each row, `bright` the same with dim cells blanked.
 // Read with CLAUDE_CODE_NO_FLICKER=1 (the alternate screen), at the width the
 // session was started with.
+import fs from 'node:fs';
 
 const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
@@ -449,6 +450,88 @@ export function lastFromTranscript(text) {
     return parts.join('\n\n');
   }
   return null;
+}
+
+// Hooks. Each hosted session reports its own state: the server starts it
+// with `--plugin-dir` on a plugin whose hooks run hook.mjs, which appends
+// one line per event to <state dir>/hooks/<desk id>.ndjson. A plugin, not
+// `--settings`: a second `--settings` replaces the first whole, and the
+// owner's wrapper already passes one. Plugin hooks run beside the seat's.
+export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
+
+const NOTIFICATION_STATE = { permission_prompt: 'permission', elicitation_dialog: 'choice', elicitation_url_dialog: 'choice', idle_prompt: 'idle' };
+
+// What one hook line says the session is doing, or null for nothing. A
+// subagent's tools mean the main turn is working; a subagent's end is not
+// the main turn's.
+export function hookState({ ev, type, tool, agent }) {
+  switch (ev) {
+    case 'SessionStart':
+      return 'idle';
+    case 'UserPromptSubmit':
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      return 'working';
+    case 'PreToolUse':
+      return tool === 'AskUserQuestion' && !agent ? 'choice' : 'working';
+    case 'PermissionRequest':
+      // AskUserQuestion asks for permission too: its dialog is the question.
+      return tool === 'AskUserQuestion' && !agent ? 'choice' : 'permission';
+    case 'Notification':
+      return NOTIFICATION_STATE[type] ?? null;
+    case 'Stop':
+    case 'StopFailure':
+      return agent ? null : 'idle';
+    case 'SessionEnd':
+      return 'exited';
+    default:
+      return null;
+  }
+}
+
+// The last line of a hook file that says something, as { state, t, ev, tool }.
+export function lastHook(text) {
+  const rows = text.split('\n');
+  for (let i = rows.length - 1; i >= 0; i--) {
+    let rec;
+    try {
+      rec = JSON.parse(rows[i]);
+    } catch {
+      continue;
+    }
+    const state = hookState(rec);
+    if (state) return { state, t: rec.t, ev: rec.ev, ...(rec.tool ? { tool: rec.tool } : {}) };
+  }
+  return null;
+}
+
+// How long the screen must hold a prompt box, after a hook said otherwise,
+// before it wins. No hook fires when a prompt is denied, dismissed or
+// answered before its tool finishes, nor when Esc interrupts a turn.
+export const SCREEN_HOLD_MS = 1000;
+
+// A card's state: the last hook's, unless the screen has shown the prompt
+// box steadily since after that hook (the cases above). With no hook yet,
+// the screen's. `screen` is { state, since }: the screen's reading and when
+// it began. The holder, not a hook, says when a session has exited.
+export function cardState(hook, screen, now) {
+  if (!hook || hook.state === 'exited') return { state: screen.state, from: 'screen' };
+  const box = screen.state === 'idle' || screen.state === 'working';
+  if (box && screen.state !== hook.state && screen.since > hook.t && now - screen.since >= SCREEN_HOLD_MS) return { state: screen.state, from: 'screen' };
+  return { state: hook.state, from: 'hook' };
+}
+
+// Writes the plugin into <root>/plugin and returns its path. `command` is
+// argv for the hook script, quoted here for the shell Claude Code runs it in.
+export function hooksPlugin(root, command) {
+  const dir = `${root}/plugin`;
+  fs.mkdirSync(`${dir}/.claude-plugin`, { recursive: true });
+  fs.mkdirSync(`${dir}/hooks`, { recursive: true });
+  const quoted = command.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(' ');
+  const entry = [{ hooks: [{ type: 'command', command: quoted, timeout: 5 }] }];
+  fs.writeFileSync(`${dir}/.claude-plugin/plugin.json`, JSON.stringify({ name: 'desk-surface', version: '0.0.0', description: "Reports each hosted session's state to the desk surface" }, null, 1) + '\n');
+  fs.writeFileSync(`${dir}/hooks/hooks.json`, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((e) => [e, entry])) }, null, 1) + '\n');
+  return dir;
 }
 
 export function firstParagraph(text) {

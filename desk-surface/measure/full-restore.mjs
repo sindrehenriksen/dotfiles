@@ -7,13 +7,17 @@
 //   s3  never sent a message (no transcript); unsent text on two lines
 //   s4  a moment into a long turn when the holder and server go
 //   s5  never sent a message, nothing typed
+//   sh  a plain shell, moved into a subdirectory
 //
 // Two rounds: the holder and the server killed together with SIGKILL (what
 // a Mac restart or a hard crash leaves), then the holder alone. Then how
 // Claude Code exits on /exit and on SIGTERM, which decides whether a
-// restore can tell the owner's end from a shutdown.
+// restore can tell the owner's end from a shutdown. Each round also keeps
+// what the window says while they are gone and the account a restore gives.
 //
-//   node measure/full-restore.mjs [--out runs/<name>]
+//   node measure/full-restore.mjs [--out runs/<name>] [--shell /bin/zsh]
+//
+// --shell starts the sessions as the desk does, through the login shell.
 import fs from 'node:fs';
 import path from 'node:path';
 import { connect } from '../lib/wire.mjs';
@@ -27,6 +31,7 @@ const stateDir = path.join(root, 'state');
 const ev = evidence(opt.out || path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'runs', `full-restore-${Date.now()}`));
 const result = { root };
 const ids = ['s1', 's2', 's3', 's4', 's5'];
+const launchOpts = opt.shell ? { shell: opt.shell } : {};
 const typed = {
   s1: 'a draft long enough to wrap in the prompt box: the ferry leaves at seven, the second one at nine, and the last one from the north pier at eleven tonight',
   s2: 'a draft left in normal mode',
@@ -37,8 +42,13 @@ await startServer(stateDir);
 let c = await client(stateDir);
 let h = harness(c);
 const sess = {};
-for (const id of ids) sess[id] = await scratchSession(h, root, id, ev);
+for (const id of ids) sess[id] = await scratchSession(h, root, id, ev, launchOpts);
 const cwds = ids.map((id) => sess[id].cwd);
+const shellHome = path.join(root, 'shell-home');
+fs.mkdirSync(path.join(shellHome, 'harbour'), { recursive: true });
+await c.call({ op: 'shell', id: 'sh', cwd: shellHome });
+await sleep(2500);
+await h.keys('sh', 'cd harbour\r');
 
 for (const id of ['s1', 's2', 's4']) await h.act(id, 'reply', { text: `In one sentence, say what slot ${id} is for. No tools.` });
 for (const id of ['s1', 's2', 's4']) await h.until(id, (s) => s.state === 'idle', 60000);
@@ -48,12 +58,12 @@ await sleep(300);
 await h.keys('s2', '\x1b');
 // Ctrl+J puts a newline in the box.
 await h.keys('s3', typed.s3);
-await c.call({ op: 'stage', id: 's5', slots: ['s3', 's1', 's5', 's2', 's4'] });
+await c.call({ op: 'stage', id: 's5', slots: ['s3', 's1', 's5', 's2', 's4', 'sh'] });
 const typedAt = Date.now();
 // How long until the restore file holds what was typed.
 for (;;) {
   const recs = restore.load(stateDir);
-  if (['s1', 's2', 's3'].every((id) => recs[id]?.unsent)) break;
+  if (['s1', 's2', 's3'].every((id) => recs[id]?.unsent) && recs.sh?.cwd?.endsWith('/harbour')) break;
   if (Date.now() - typedAt > 15000) break;
   await sleep(100);
 }
@@ -114,9 +124,13 @@ async function round(name, killServerToo) {
   const up = await startServer(stateDir);
   c = await client(stateDir);
   h = harness(c);
-  const cards = (await c.call({ op: 'cards' })).cards;
-  r.cardsWhileGone = Object.fromEntries(cards.map((x) => [x.id, { state: x.state, unsent: x.unsent, last: x.last }]));
-  const res = (await c.call({ op: 'restore' }, 180000)).results;
+  const whileGone = await c.call({ op: 'cards' });
+  r.cardsWhileGone = Object.fromEntries(whileGone.cards.map((x) => [x.id, { state: x.state, unsent: x.unsent, last: x.last, now: x.now }]));
+  r.goneLine = whileGone.gone;
+  const restored = await c.call({ op: 'restore' }, 180000);
+  const res = restored.results;
+  r.account = restored.account.line;
+  r.shellBackIn = restore.load(stateDir).sh?.cwd ?? null;
   r.allBackMs = Date.now() - t0;
   r.serverUpMs = up.upMs;
   r.results = Object.fromEntries(res.map(({ id, unsent, ...x }) => [id, x]));

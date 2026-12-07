@@ -1,11 +1,17 @@
 // The driver's side of the server's control socket, and starting the server.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from './wire.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+// The state dir when none is given: it must outlive a restart, so not /tmp.
+export function defaultDir(env = process.env) {
+  return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'desk-surface');
+}
 
 export async function client(dir) {
   const c = await connect(path.join(dir, 'server.sock'));
