@@ -14,9 +14,10 @@
 # sender it records is --from, else the name of the session it runs in
 # ($CLAUDE_CODE_SESSION_ID). A session being worked in gets nothing queued:
 # when it is live, its name addresses it alone and its prompt cache is still
-# warm (the follow pass's own rule, desk_follow_session_cold), `put` exits 3
-# saying to send the message directly, which costs little there and reaches
-# it now. --anyway queues regardless. `list` counts what waits, per session,
+# warm (the follow pass's own rule, desk_follow_session_cold), and it runs
+# on the same seat (config dir) as the caller, which a SendMessage reaches
+# no further than, `put` exits 3 saying to send the message directly, which
+# costs little there and reaches it now. --anyway queues regardless. `list` counts what waits, per session,
 # and with --json adds each waiting message's id, sender, time and headline
 # (its first line, which is the sender's text: data, like the rest); `show`
 # prints one session's waiting messages with their ids, delivering nothing;
@@ -82,7 +83,9 @@ queue_idle() {
 case "$cmd" in
 	put)
 		target
-		if [ -z "$anyway" ] && to="$(desk_follow_address "$sid")" && ! desk_follow_session_cold "$sid" "$(desk_now)" "$(queue_idle)"; then
+		if [ -z "$anyway" ] && to="$(desk_follow_address "$sid")" \
+			&& [ "$(desk_follow_seat "$sid")" = "$(d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; printf %s "${d%/}")" ] \
+			&& ! desk_follow_session_cold "$sid" "$(desk_now)" "$(queue_idle)"; then
 			echo "not queued: $to is being worked in (its prompt cache is still warm). Send this to it directly instead, with SendMessage to $to; \`desk-queue put --anyway\` queues it regardless."
 			exit 3
 		fi

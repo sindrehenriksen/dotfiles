@@ -310,7 +310,7 @@ desk_brief_deliver() {
 	local work result verdict detail tries
 	work="$(desk_scratch_dir "$pass-brief")"
 	result="$(DESK_FOLLOW_COSTS="${PASS_SCRATCH:+$PASS_SCRATCH/.costs.log}" \
-		desk_follow_send "$pass" "$(jq -c '.send // {}' <<< "$brief")" "$name" "$msg" "$work")"
+		desk_follow_send "$pass" "$(jq -c '.send // {}' <<< "$brief")" "$name" "$msg" "$work" "$(desk_follow_seat "$central")")"
 	rm -rf "$work"
 	verdict="${result%%$'\t'*}"
 	detail="${result#*$'\t'}"

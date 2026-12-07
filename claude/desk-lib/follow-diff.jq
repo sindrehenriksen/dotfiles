@@ -19,6 +19,8 @@
 #                   the followed channel or thread it came from as `src`
 #   $now, $jira_since, $gh_since   epoch seconds; an item first seen with a
 #                   creation time after its source's `since` counts as new
+#   gh_repo_since   {<repo, lowercased>: epoch}: the window of a repo whose
+#                   reads failed in earlier runs, used in place of $gh_since
 #   $baseline_jira, $baseline_gh   true on a source's first run: snapshots
 #                   are recorded and nothing is queued
 #   $queue_max      the most change lines a session's queue keeps
@@ -72,7 +74,11 @@
 | (.self // []) as $self | (.self_ids // []) as $self_ids
 | (.seed_prs // []) as $seed_prs | .runs as $runs | (.follow_repos // {}) as $follow_repos
 | (.slack_events // []) as $slack_events
+| (.gh_repo_since // {}) as $gh_repo_since
 |
+
+# A repo read from its own window (gh_repo_since) is judged by it.
+def gh_since_for($repo): $gh_repo_since[$repo | ascii_downcase] // $gh_since;
 
 # HTML comments (bots' hidden metadata) are dropped: they carry nothing a
 # session reads, and opaque ids are what a copied message gets wrong.
@@ -372,7 +378,7 @@ def pr_comment_changes($prev):
 	  else [ $p.comments[] | . as $c
 	         | if ($prev.seen // null) != null then
 	             (if (($prev.seen | index($c.id)) == null) then . else empty end)
-	           elif (($c.at | ts) // 0) > $gh_since then .
+	           elif (($c.at | ts) // 0) > gh_since_for($p.repo // "") then .
 	           else empty end
 	         | {at: ($c.at | ts), author: $c.author,
 	            skip: (if is_bot($c.author; $c.body) then (if $c.kind == "review" then "bot reviews" else "bot comments" end) else null end),
@@ -393,7 +399,7 @@ def pr_events:
 	        # was already open when it came into scope) is counted.
 	        # One that already asks the user for a review is forwarded with it;
 	        # one a bot opened is counted.
-	        ((($p.created | ts) // 0) > $gh_since) as $opened
+	        ((($p.created | ts) // 0) > gh_since_for($base.repo)) as $opened
 	        | ([($p.requested // [])[] | select(asks_user) | asks_text("review requested from"; null).text]
 	           + [($p.assignees // [])[] | select(is_self(.)) | asks_text("assigned to"; null).text]) as $asks
 	        | $base + {at: (($p.updated | ts) // $now),
@@ -432,7 +438,7 @@ def run_events($snaps):
 	($state.runs_seen // []) as $seen
 	| if $runs == null or $baseline_gh then []
 	  else [ $runs[] | . as $r
-	         | select(($seen | index($r.id)) == null and ((($r.ended | ts) // 0) > $gh_since))
+	         | select(($seen | index($r.id)) == null and ((($r.ended | ts) // 0) > gh_since_for($r.repo)))
 	         | ($r.repo | ascii_downcase + "#") as $prefix
 	         | ([$snaps | to_entries[] | select((.key | ascii_downcase | startswith($prefix)) and .value.state == "OPEN" and .value.branch == $r.branch)]
 	            | first) as $pr

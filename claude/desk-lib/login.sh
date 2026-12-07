@@ -96,7 +96,7 @@ _desk_login_send() {
 		rm -rf "$work"
 		return 1
 	fi
-	result="$(DESK_DENY_HOOK_SCRIPT="$work/deny-unlisted-tool.sh" desk_follow_send "$pass" "$send" "$name" "$msg" "$work")"
+	result="$(DESK_DENY_HOOK_SCRIPT="$work/deny-unlisted-tool.sh" desk_follow_send "$pass" "$send" "$name" "$msg" "$work" "$(desk_follow_seat "$central")")"
 	rm -rf "$work"
 	case "${result%%$'\t'*}" in
 		confirmed)

@@ -35,8 +35,9 @@ source "$DESK_LIB_DIR/queue.sh"
 DESK_FOLLOW_MARKER="[desk-follow]"
 # The floor on the scheduled interval, in minutes.
 DESK_FOLLOW_MIN_INTERVAL=15
-# How many sends that ran but went unconfirmed the same queue gets before
-# its changes count as sent.
+# How many sends that ran but went unconfirmed the same brief gets before
+# it counts as sent (brief.sh). A follow update goes to the session queue
+# instead after one.
 DESK_FOLLOW_MAX_UNCONFIRMED="${DESK_FOLLOW_MAX_UNCONFIRMED:-2}"
 # Who an update left in a session's queue is from.
 DESK_FOLLOW_SENDER="the desk follow pass"
@@ -108,6 +109,18 @@ desk_follow_address() {
 	printf '%s' "$name"
 }
 
+# desk_follow_seat <session id>: the config dir a send to that session runs
+# under. SendMessage reaches only the sessions of the config dir it runs
+# in, and the reader merges every seat of an account, so a session on
+# another seat is sent to from that seat. $CLAUDE_CONFIG_DIR when the
+# reader names none.
+desk_follow_seat() {
+	local dir
+	dir="$(_desk_follow_reader resolve "$1" 2> /dev/null | jq -r '.config_dir // empty' 2> /dev/null)"
+	[ -n "$dir" ] && [ -d "$dir" ] || dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+	printf '%s' "${dir%/}"
+}
+
 # desk_follow_intro_text <entry json>: what a session is told when it is
 # made a followed session: the tickets, and to load the desk-follow skill,
 # including what its "Before compacting" section has a handoff carry. The
@@ -143,7 +156,7 @@ desk_follow_cli_intro() {
 		msg_file="$work/intro.txt"
 		printf '%s Update for %s: you are now a followed session. Not from the user.\n\n%s\n' \
 			"$DESK_FOLLOW_MARKER" "$(jq -r '.label' <<< "$entry")" "$(desk_follow_intro_text "$entry")" > "$msg_file"
-		result="$(desk_follow_send "$pass" "$(jq -c '.send // {}' <<< "$pass_config")" "$name" "$msg_file" "$work")"
+		result="$(desk_follow_send "$pass" "$(jq -c '.send // {}' <<< "$pass_config")" "$name" "$msg_file" "$work" "$(desk_follow_seat "$sid")")"
 		rm -rf "$work"
 		verdict="${result%%$'\t'*}"
 		case "$verdict" in
@@ -814,8 +827,11 @@ desk_follow_repo_set() {
 # one whose title or branch carries one of <keys> (any, when <keys> is
 # null), in a followed repo every one. The repos are the pass config's
 # `repo_set` (desk_follow_repo_set), or its github_repos when it has none.
-# Normalized, as one JSON array in <out>; returns non-zero (and writes
-# null) when a listing fails. <limit> is per repo, default 100. With
+# Normalized, as one JSON array in <out>. A repo whose listing fails is
+# left out and the others read on: it is added to DESK_FOLLOW_GH_FAILED
+# ({<repo, lowercased>: <the error's first line>}) and the call returns 1.
+# A repo in the pass config's `repo_since` ({<repo, lowercased>: epoch})
+# is listed from there rather than <since>. <limit> is per repo, default 100. With
 # `oldest_first` each listing runs oldest update first, one that fails is
 # asked again for half as many, and one that
 # reaches the limit is logged and sets DESK_FOLLOW_PRS_REACHED to the
@@ -823,7 +839,7 @@ desk_follow_repo_set() {
 # covered only that far.
 desk_follow_fetch_prs() {
 	local pass="$1" pass_config="$2" state="$3" keys="$4" since="$5" with_comments="$6" out="$7" limit="${8:-100}" order="${9:-}"
-	local since_iso all='[]' repo listed search reached n_repos r repo_keys repo_limit err
+	local since_iso all='[]' repo listed search reached n_repos r repo_keys repo_limit err repo_since rc=0
 	DESK_FOLLOW_PRS_REACHED=""
 	echo null > "$out"
 	local repo_set
@@ -833,11 +849,13 @@ desk_follow_fetch_prs() {
 		echo '[]' > "$out"
 		return 0
 	fi
-	since_iso="$(date -u -r "$since" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$since" +%Y-%m-%dT%H:%M:%SZ)"
-	search="updated:>=$since_iso"
-	[ "$order" = "oldest_first" ] && search="$search sort:updated-asc"
 	for ((r = 0; r < n_repos; r++)); do
 		repo="$(jq -r ".[$r].repo" <<< "$repo_set")"
+		repo_since="$(jq -r --arg r "$repo" '.repo_since[$r | ascii_downcase] // empty' <<< "$pass_config")"
+		repo_since="${repo_since:-$since}"
+		since_iso="$(date -u -r "$repo_since" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$repo_since" +%Y-%m-%dT%H:%M:%SZ)"
+		search="updated:>=$since_iso"
+		[ "$order" = "oldest_first" ] && search="$search sort:updated-asc"
 		repo_keys="$keys"
 		[ "$(jq -r ".[$r].all" <<< "$repo_set")" = "true" ] && repo_keys=null
 		# A long window (the first run after days off) can hold more PRs
@@ -845,20 +863,29 @@ desk_follow_fetch_prs() {
 		# then fail the same way every run. Oldest first, a shorter listing
 		# is only a window that moves less far, so a failed one is asked
 		# again for half as many.
-		repo_limit="$limit"
+		repo_limit="$limit" err=""
 		until listed="$(desk_follow_gh pr list --repo "$repo" --state all --limit "$repo_limit" --search "$search" \
 			--json "$DESK_FOLLOW_PR_FIELDS" 2> "$out.err")"; do
-			err="$(head -n 1 "$out.err" 2> /dev/null | cut -c 1-200)"
+			err="$(head -n 1 "$out.err" 2> /dev/null | sed "s/ body: .*//" | cut -c 1-200)"
 			rm -f "$out.err"
-			if [ "$order" != "oldest_first" ] || [ "$repo_limit" -lt 20 ]; then
-				desk_log "$pass" "follow: gh pr list failed for $repo${err:+: $err}"
-				return 1
+			# Asking for fewer helps a listing that timed out, never one
+			# refused outright.
+			if [ "$order" != "oldest_first" ] || [ "$repo_limit" -lt 20 ] || [[ "$err" =~ (401|403|404) ]]; then
+				desk_log "$pass" "follow: gh pr list failed for $repo${err:+: $err} — skipping it this run"
+				_desk_follow_gh_failed "$repo" "gh pr list failed${err:+: $err}"
+				rc=1
+				continue 2
 			fi
 			desk_log "$pass" "follow: gh pr list failed for $repo at $repo_limit PRs${err:+ ($err)} — asking for $((repo_limit / 2))"
 			repo_limit=$((repo_limit / 2))
 		done
 		rm -f "$out.err"
-		jq -e 'type == "array"' > /dev/null 2>&1 <<< "$listed" || { desk_log "$pass" "follow: gh pr list for $repo was not a list"; return 1; }
+		if ! jq -e 'type == "array"' > /dev/null 2>&1 <<< "$listed"; then
+			desk_log "$pass" "follow: gh pr list for $repo was not a list — skipping it this run"
+			_desk_follow_gh_failed "$repo" "gh pr list did not return a list"
+			rc=1
+			continue
+		fi
 		if [ "$order" = "oldest_first" ] && jq -e --argjson l "$repo_limit" 'length >= $l' > /dev/null 2>&1 <<< "$listed"; then
 			reached="$(jq -r '[.[].updatedAt | fromdateiso8601] | max' <<< "$listed" 2> /dev/null)"
 			desk_log "$pass" "follow: $repo reached the $repo_limit-PR limit; the window moves only to its newest update listed, and the next run carries on from there"
@@ -893,6 +920,43 @@ desk_follow_fetch_prs() {
 		done
 	fi
 	printf '%s\n' "$all" > "$out"
+	return "$rc"
+}
+
+# _desk_follow_gh_failed <repo> <reason>: notes a repo that could not be
+# read this run in DESK_FOLLOW_GH_FAILED, the first reason kept.
+_desk_follow_gh_failed() {
+	DESK_FOLLOW_GH_FAILED="$(jq -c --arg r "$1" --arg why "$2" '.[$r | ascii_downcase] //= $why' <<< "${DESK_FOLLOW_GH_FAILED:-"{}"}")"
+}
+
+# desk_follow_gh_alarm <pass> <old state> <new state> <dry run> <timezone>
+# Makes a repo that cannot be read loud, rather than only a log line: one
+# desktop notification naming every repo in the new state's `gh_failing`
+# not told of in the last day (as the login check tells, at most daily),
+# and a log line for one that reads again. Sets
+# DESK_FOLLOW_GH_ALARM_STATE to the new state with `notified_at` marked on
+# what was told. A dry run only prints what it would tell.
+desk_follow_gh_alarm() {
+	local pass="$1" old="$2" new="$3" dry_run="$4" tz="$5" due text r
+	DESK_FOLLOW_GH_ALARM_STATE="$new"
+	while IFS= read -r r; do
+		[ -n "$r" ] && desk_log "$pass" "follow: $r reads again; its PRs and CI catch up from where it last read"
+	done < <(jq -rn --argjson o "$old" --argjson n "$new" '($o.gh_failing // {}) | keys[] | select(. as $k | $n.gh_failing // {} | has($k) | not)')
+	due="$(jq -c --argjson now "$(desk_now)" '(.gh_failing // {}) | with_entries(select((.value.notified_at // 0) < $now - 86400))' <<< "$new")"
+	[ "$due" != "{}" ] || return 0
+	text="$(TZ="${tz:-${TZ:-UTC}}" jq -r 'to_entries | map("\(.key): \(.value.error | .[0:140]) (not read since \(.value.since | strflocaltime("%a %d %b %H:%M")))") | join("\n")' <<< "$due")
+The other repos are still read; these catch up from where they last read once they can be read again. If it says 401, the GitHub login the pass runs under (gh auth status, in its environment) has ended."
+	if [ "$dry_run" = "true" ]; then
+		printf '=== would notify: the follow pass cannot read GitHub ===\n%s\n\n' "$text"
+		return 0
+	fi
+	declare -F desk_notify > /dev/null || source "$DESK_LIB_DIR/notify.sh"
+	if desk_notify "Desk follow pass can't read GitHub" "$text" urgent; then
+		DESK_FOLLOW_GH_ALARM_STATE="$(jq -c --argjson d "$due" --argjson now "$(desk_now)" \
+			'reduce ($d | keys[]) as $r (.; .gh_failing[$r].notified_at = $now)' <<< "$new")"
+	else
+		desk_log "$pass" "follow: couldn't show the notification that GitHub can't be read"
+	fi
 }
 
 # desk_follow_seed_repos <pass> <repos json> <out>
@@ -911,6 +975,7 @@ desk_follow_seed_repos() {
 			&& branch="$(desk_follow_gh repo view "$repo" --json defaultBranchRef 2> /dev/null | jq -r '.defaultBranchRef.name // empty' 2> /dev/null)" \
 			&& [ -n "$branch" ] || {
 			desk_log "$pass" "follow: couldn't read $repo's open PRs or default branch — following it starts on the next run that can"
+			_desk_follow_gh_failed "$repo" "couldn't read its open PRs or default branch"
 			ok=1
 			continue
 		}
@@ -922,21 +987,36 @@ desk_follow_seed_repos() {
 	return "$ok"
 }
 
-# desk_follow_fetch_runs <pass> <repos json: {<repo>: <default branch>}> <since epoch> <out>
+# desk_follow_fetch_runs <pass> <repos json: {<repo>: <default branch>}> <since epoch> <out> [<repo_since json>]
 # The followed repos' CI runs that failed (failure, timed out, or could
 # not start; a cancelled run is usually one superseded), listed from two
 # hours before <since> so a long run that ends in the window is seen; the
 # diff keeps those that ended in it, on the default branch or an open PR.
-# One JSON array in <out>, or null (and non-zero) when a listing fails.
+# One JSON array in <out>. A repo whose listing fails is left out, as in
+# desk_follow_fetch_prs, and the call returns 1; <repo_since> is as there.
 desk_follow_fetch_runs() {
-	local pass="$1" repos="$2" since="$3" out="$4" repo branch listed all='[]' from_iso
+	local pass="$1" repos="$2" since="$3" out="$4" repo_since_map="${5:-"{}"}" repo branch listed all='[]' from_iso repo_since err rc=0
 	echo null > "$out"
-	from_iso="$(date -u -r "$((since - 7200))" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$((since - 7200))" +%Y-%m-%dT%H:%M:%SZ)"
 	while IFS=$'\t' read -r repo branch; do
 		[ -n "$repo" ] || continue
-		listed="$(desk_follow_gh run list --repo "$repo" --limit 200 --created ">=$from_iso" --json "$DESK_FOLLOW_RUN_FIELDS" 2> /dev/null)" \
-			|| { desk_log "$pass" "follow: gh run list failed for $repo"; return 1; }
-		jq -e 'type == "array"' > /dev/null 2>&1 <<< "$listed" || { desk_log "$pass" "follow: gh run list for $repo was not a list"; return 1; }
+		repo_since="$(jq -r --arg r "$repo" '.[$r | ascii_downcase] // empty' <<< "$repo_since_map")"
+		repo_since="${repo_since:-$since}"
+		from_iso="$(date -u -r "$((repo_since - 7200))" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$((repo_since - 7200))" +%Y-%m-%dT%H:%M:%SZ)"
+		if ! listed="$(desk_follow_gh run list --repo "$repo" --limit 200 --created ">=$from_iso" --json "$DESK_FOLLOW_RUN_FIELDS" 2> "$out.err")"; then
+			err="$(head -n 1 "$out.err" 2> /dev/null | sed "s/ body: .*//" | cut -c 1-200)"
+			rm -f "$out.err"
+			desk_log "$pass" "follow: gh run list failed for $repo${err:+: $err} — skipping it this run"
+			_desk_follow_gh_failed "$repo" "gh run list failed${err:+: $err}"
+			rc=1
+			continue
+		fi
+		rm -f "$out.err"
+		if ! jq -e 'type == "array"' > /dev/null 2>&1 <<< "$listed"; then
+			desk_log "$pass" "follow: gh run list for $repo was not a list — skipping it this run"
+			_desk_follow_gh_failed "$repo" "gh run list did not return a list"
+			rc=1
+			continue
+		fi
 		jq -e 'length >= 200' > /dev/null <<< "$listed" && desk_log "$pass" "follow: $repo listed 200 CI runs in the window, the most it reads; older failures in it may be missed"
 		all="$(jq -c --slurpfile af <(printf '%s\n' "$all") --arg r "$repo" --arg b "$branch" '$af[0] + [.[]
 			| select(.status == "completed" and ((.conclusion // "") | IN("failure", "timed_out", "startup_failure")))
@@ -945,6 +1025,7 @@ desk_follow_fetch_runs() {
 			   ended: .updatedAt, url, on_default: (.headBranch == $b)}]' <<< "$listed")"
 	done < <(jq -r 'to_entries[] | [.key, .value] | @tsv' <<< "$repos")
 	printf '%s\n' "$all" > "$out"
+	return "$rc"
 }
 
 desk_follow_note_cost() {
@@ -1024,11 +1105,6 @@ desk_follow_also_names() {
 		| if has("also") then .also = [.also[] | $n[.] // empty] else . end]' <<< "$queue"
 }
 
-# desk_follow_clock <epoch> <timezone>: HH:MM local, for a log line.
-desk_follow_clock() {
-	TZ="${2:-${TZ:-UTC}}" jq -rn --argjson t "$1" '$t | strflocaltime("%H:%M")'
-}
-
 # --- sending -----------------------------------------------------------------------
 
 # desk_follow_send_verdict <stream file> <pinned args file> <to>
@@ -1079,13 +1155,14 @@ desk_follow_send_verdict() {
 		| "\($v)\t\($t | gsub("[\\r\\n\\t]+"; " ") | .[0:300])"' "$stream" 2> /dev/null
 }
 
-# desk_follow_send <pass> <send config json> <to> <message file> <work dir>
+# desk_follow_send <pass> <send config json> <to> <message file> <work dir> [<config dir>]
 # One restricted model call whose only tool is SendMessage, pinned by the
-# deny hook to exactly {to, message} (its transcript-only `summary` aside).
+# deny hook to exactly {to, message} (its transcript-only `summary` aside),
+# run under <config dir> (desk_follow_seat; default $CLAUDE_CONFIG_DIR).
 # Prints desk_follow_send_verdict's line; "failed" when the call could not
 # be made at all.
 desk_follow_send() {
-	local pass="$1" send="$2" to="$3" message_file="$4" work="$5"
+	local pass="$1" send="$2" to="$3" message_file="$4" work="$5" config_dir="${6:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
 	local prompt_rel scratch prompt_file pinned settings hook out
 	prompt_rel="$(jq -r '.prompt // empty' <<< "$send")"
 	[ -n "$prompt_rel" ] || { desk_log "$pass" "follow: no send.prompt configured"; printf 'failed\tno send.prompt configured\n'; return; }
@@ -1117,7 +1194,7 @@ desk_follow_send() {
 		--max-budget-usd "$(desk_max_budget_usd)" \
 		${model:+--model "$model"} \
 		--timeout "$(jq -r --arg d "$DESK_DEFAULT_TIMEOUT_SECS" '.timeout // ($d | tonumber)' <<< "$send")" \
-		--config-dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" --out "$out" > /dev/null
+		--config-dir "$config_dir" --out "$out" > /dev/null
 	desk_follow_note_cost "$out"
 	local verdict
 	verdict="$(desk_follow_send_verdict "$out" "$pinned" "$to")"
@@ -1302,7 +1379,13 @@ desk_follow_main() {
 	[ "$baseline_gh" = "true" ] && with_comments="false"
 	local repo_set
 	repo_set="$(desk_follow_repo_set "$pass_config" "$entries")"
-	desk_follow_fetch_prs "$pass" "$(jq -c --argjson rs "$repo_set" '.repo_set = $rs' <<< "$pass_config")" \
+	# A repo that could not be read is skipped, and the rest read on; it
+	# keeps its own window (`gh_failing` in the state) until it reads again,
+	# while the shared one moves.
+	local repo_since='{}'
+	DESK_FOLLOW_GH_FAILED='{}'
+	[ -n "$lookback" ] || repo_since="$(jq -c '(.gh_failing // {}) | map_values(.since - 300)' <<< "$state")"
+	desk_follow_fetch_prs "$pass" "$(jq -c --argjson rs "$repo_set" --argjson s "$repo_since" '.repo_set = $rs | .repo_since = $s' <<< "$pass_config")" \
 		"$state" "$all_scope" "$gh_since" "$with_comments" "$work/prs.json" "" oldest_first \
 		|| gh_ok="false"
 	local gh_through="$now"
@@ -1326,8 +1409,9 @@ desk_follow_main() {
 	if [ "$(jq 'length' <<< "$follow_repos")" -gt 0 ]; then
 		desk_follow_fetch_runs "$pass" "$(jq -c --argjson i "$repo_info" \
 			'map(select(ascii_downcase as $k | $i | has($k)) | {key: ., value: $i[ascii_downcase].default_branch}) | from_entries' <<< "$follow_repos")" \
-			"$gh_since" "$work/runs.json" || gh_ok="false"
+			"$gh_since" "$work/runs.json" "$repo_since" || gh_ok="false"
 	fi
+	[ "$DESK_FOLLOW_GH_FAILED" = "{}" ] || gh_ok="false"
 
 	# Slack: each followed channel's and thread's messages since the pass
 	# last read it; a source read for the first time is only recorded.
@@ -1340,7 +1424,7 @@ desk_follow_main() {
 		--slurpfile scope "$work/scope.json" --slurpfile changes "$work/changes.json" --slurpfile prs "$work/prs.json" \
 		--slurpfile seed "$work/seed.json" --slurpfile runs "$work/runs.json" --argjson repo_info "$repo_info" \
 		--slurpfile slack "$work/slack.json" \
-		--argjson now "$now" --argjson jira_since "${jira_since:-$now}" --argjson gh_since "$gh_since" \
+		--argjson now "$now" --argjson jira_since "${jira_since:-$now}" --argjson gh_since "$gh_since" --argjson gh_repo_since "$repo_since" \
 		--argjson baseline_jira "$baseline_jira" --argjson baseline_gh "$baseline_gh" \
 		--argjson queue_max "$(jq -r '.queue_max // 200' <<< "$pass_config")" \
 		--argjson skip "$(jq -c '.skip // {}' <<< "$pass_config")" --argjson self "$(jq -c '.self // []' <<< "$pass_config")" \
@@ -1348,7 +1432,7 @@ desk_follow_main() {
 		--arg cl "$(desk_follow_changelog_configured "$pass_config" && echo yes || echo no)" --argjson lookback "$([ -n "$lookback" ] && echo true || echo false)" '
 		{entries: $entries, state: $state[0], scope_issues: $scope[0], change_issues: $changes[0], prs: $prs[0],
 		 seed_prs: $seed[0].prs, runs: $runs[0], follow_repos: $repo_info, slack_events: $slack[0].events,
-		 now: $now, jira_since: $jira_since, gh_since: $gh_since,
+		 now: $now, jira_since: $jira_since, gh_since: $gh_since, gh_repo_since: $gh_repo_since,
 		 baseline_jira: $baseline_jira, baseline_gh: $baseline_gh, queue_max: $queue_max,
 		 skip: $skip, self: $self, self_ids: $self_ids, lookback: $lookback,
 		 own_check: (if $cl == "yes" then "pending" else "off" end)}' > "$work/diff-input.json"
@@ -1371,32 +1455,48 @@ desk_follow_main() {
 			return 1
 		fi
 	fi
-	new_state="$(jq -c --argjson k "$keys_sig" --argjson c "$children_sig" --argjson now "$now" --arg jira_ok "$jira_ok" --arg gh_ok "$gh_ok" \
-		--argjson gh_through "$gh_through" --arg lookback "$lookback" --slurpfile slack "$work/slack.json" '
+	# The shared GitHub window moves whatever failed: a repo that failed
+	# keeps its own in `gh_failing`, from where it last read (or from now,
+	# on the run that first reads GitHub, which queues nothing anyway).
+	new_state="$(jq -c --argjson k "$keys_sig" --argjson c "$children_sig" --argjson now "$now" --arg jira_ok "$jira_ok" \
+		--argjson gh_through "$gh_through" --arg lookback "$lookback" --slurpfile slack "$work/slack.json" \
+		--argjson failed "$DESK_FOLLOW_GH_FAILED" --argjson gh_last "${gh_last:-null}" --argjson baseline_gh "$baseline_gh" '
 		.slack = $slack[0].state
 		| .scope.keys_sig = (if .scope.refreshed_at == $now then $k else .scope.keys_sig end)
 		| .scope.children_sig = (if .scope.refreshed_at == $now then $c else .scope.children_sig end)
 		| if $lookback != "" then . else
 		    (if $jira_ok == "true" then .last_jira_ok = $now else . end)
-		    | (if $gh_ok == "true" then .last_gh_ok = $gh_through else . end)
+		    | .last_gh_ok = $gh_through
+		    | (.gh_failing // {}) as $old
+		    | .gh_failing = ($failed | with_entries(.key as $r | .value = ({
+		        since: ($old[$r].since // (if $baseline_gh then $now else ($gh_last // $now) end)),
+		        failing_since: ($old[$r].failing_since // $now), error: .value, notified_at: $old[$r].notified_at}
+		        | with_entries(select(.value != null)))))
 		  end' <<< "$new_state")"
+	local tz
+	tz="$(jq -r '.timezone // empty' "$DESK_CONFIG" 2> /dev/null)"
+	desk_follow_gh_alarm "$pass" "$state" "$new_state" "$dry_run" "$tz"
+	[ "$dry_run" = "true" ] || new_state="$DESK_FOLLOW_GH_ALARM_STATE"
 
-	# Delivery: one message per followed session with anything queued, to
-	# its current name, only while it is live and the name addresses it
-	# alone. The queue empties only on a confirmed send. A session whose
-	# prompt cache has gone cold (desk_follow_cache_cold) gets the message
-	# in its session queue (queue.sh) instead, to be handed over when its
-	# next turn starts: a turn there now would re-read its whole context
-	# at full price. `queue_idle_minutes` on the pass replaces the cache's
-	# own lifetime, and `false` there sends every update. An update holding
-	# a change the diff marked `direct` is sent whatever the cache.
-	local send preamble_file max_chars tz sent=0 held=0 queue_idle
+	# Delivery: one message per followed session with anything queued. The
+	# session queue (queue.sh) is the path: the message waits there and is
+	# handed over when the session's next turn starts. It is sent instead,
+	# starting a turn at once, only where that is what it is for: a session
+	# whose prompt cache is still warm (desk_follow_cache_cold), and an
+	# update holding a change the diff marked `direct`, whatever the cache.
+	# A send goes to the session's current name, only while it is live and
+	# the name addresses it alone, from the seat it runs on
+	# (desk_follow_seat). A send that is not confirmed, for whatever reason,
+	# leaves the message in the session queue instead of being tried again.
+	# A session that is not running keeps its changes here until it runs.
+	# `queue_idle_minutes` on the pass replaces the cache's own lifetime,
+	# and `false` there sends every update a session that can be addressed.
+	local send preamble_file max_chars sent=0 held=0 queue_idle
 	queue_idle="$(desk_follow_queue_idle "$pass_config" "$pass")"
 	send="$(jq -c '.send // {}' <<< "$pass_config")"
 	preamble_file="$(desk_prompt_path "$(jq -r '.preamble // "prompts/follow-preamble.md"' <<< "$pass_config")")"
 	max_chars="$(jq -r '.message_max_chars // 8000' <<< "$pass_config")"
-	tz="$(jq -r '.timezone // empty' "$DESK_CONFIG" 2> /dev/null)"
-	local sid entry queue n name
+	local sid entry queue n name label to_queue why direct seat
 	while IFS= read -r sid; do
 		[ -n "$sid" ] || continue
 		entry="$(jq -c --arg s "$sid" '.[$s]' <<< "$entries")"
@@ -1404,36 +1504,32 @@ desk_follow_main() {
 		queue="$(jq -c --argjson at "$(jq -c --arg s "$sid" '.last_sent[$s].at // null' <<< "$new_state")" '.since = $at' <<< "$queue")"
 		n="$(jq '.changes | length' <<< "$queue")"
 		[ "$n" -gt 0 ] || continue
-		local label
 		label="$(jq -r '.label' <<< "$entry")"
+		to_queue="" why=""
 		if ! name="$(desk_follow_address "$sid")"; then
 			if [ "$name" = "not running" ]; then
 				desk_log "$pass" "follow: $label: $n change(s) queued, the session is not running"
-			elif [ "$name" = "unnamed" ]; then
-				desk_log "$pass" "follow: $label: the session is running but has no name to send to — $n change(s) stay queued for the first run after it is named, scheduled or by hand"
-			else
-				desk_log "$pass" "follow: $label: the name '${name#ambiguous }' does not address this session alone — $n change(s) stay queued"
+				held=$((held + 1))
+				continue
 			fi
-			held=$((held + 1))
-			continue
+			# Live, but no name a send could use: the session queue goes by id.
+			if [ "$name" = "unnamed" ]; then
+				why="it has no name to send to"
+			else
+				why="the name '${name#ambiguous }' does not address it alone"
+			fi
+			to_queue="true"
+			name="$label"
 		fi
-		# A send that failed backs off before a scheduled run tries again,
-		# doubling from the interval up to four hours; a manual run always
-		# tries.
-		local retry_at to_queue="" direct
 		direct="$(jq '[.changes[] | select(.direct == true)] | length' <<< "$queue")"
-		if [ "$queue_idle" != "off" ] && desk_follow_session_cold "$sid" "$now" "$queue_idle"; then
+		seat="$(desk_follow_seat "$sid")"
+		if [ -z "$to_queue" ] && [ "$queue_idle" != "off" ] && desk_follow_session_cold "$sid" "$now" "$queue_idle"; then
 			if [ "$direct" -gt 0 ]; then
 				desk_log "$pass" "follow: $label: its prompt cache has gone cold, but $direct of its $n change(s) always go straight through"
 			else
 				to_queue="true"
+				why="its prompt cache has gone cold"
 			fi
-		fi
-		retry_at="$(jq -r --arg s "$sid" '.queues[$s].retry_at // 0' <<< "$new_state")"
-		if [ -z "$to_queue" ] && [ "$scheduled" = "true" ] && [ "$dry_run" != "true" ] && [ "$now" -lt "$retry_at" ]; then
-			desk_log "$pass" "follow: $label: the last send failed — $n change(s) stay queued until the next try at $(desk_follow_clock "$retry_at" "$tz")"
-			held=$((held + 1))
-			continue
 		fi
 		local msg_file="$work/message-${sid:0:8}.txt"
 		queue="$(desk_follow_also_names "$queue" "$entries")"
@@ -1451,54 +1547,42 @@ desk_follow_main() {
 		[ -z "$to_queue" ] || ! desk_queue_has_from "$sid" "$DESK_FOLLOW_SENDER" || pre=""
 		desk_follow_message "$entry" "$queue" "$name" "$pre" "$max_chars" "$tz" "$lead" > "$msg_file"
 		if [ "$dry_run" = "true" ]; then
-			printf '=== would %s %s (%s change(s)) ===\n' "$([ -n "$to_queue" ] && printf 'queue for' || printf 'send to')" "$name" "$n"
+			if [ -n "$to_queue" ]; then
+				printf '=== would queue for %s (%s change(s); %s) ===\n' "$name" "$n" "$why"
+			else
+				printf '=== would send to %s (%s change(s)%s), else queue for it ===\n' "$name" "$n" \
+					"$([ "$seat" = "$(d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; printf %s "${d%/}")" ] || printf ', from %s' "$seat")"
+			fi
 			cat "$msg_file"
 			printf '\n'
 			continue
 		fi
-		if [ -n "$to_queue" ]; then
-			if desk_queue_put "$sid" "$DESK_FOLLOW_SENDER" "" "$msg_file" > /dev/null; then
+		if [ -z "$to_queue" ]; then
+			local result_line verdict detail
+			result_line="$(desk_follow_send "$pass" "$send" "$name" "$msg_file" "$work" "$seat")"
+			verdict="${result_line%%$'\t'*}"
+			detail="${result_line#*$'\t'}"
+			if [ "$verdict" = "confirmed" ]; then
 				sent=$((sent + 1))
-				desk_log "$pass" "follow: $label: queued $n change(s) for $name, whose prompt cache has gone cold — it gets them when its next turn starts"
-				new_state="$(_desk_follow_mark_sent "$new_state" "$sid" "$name" "$now" "$n" '{"queued": true}' | jq -c "$mark_intro")"
-			else
-				held=$((held + 1))
-				desk_log "$pass" "follow: $label: couldn't write to the session queue ($DESK_QUEUE_DIR) — $n change(s) stay queued"
+				desk_log "$pass" "follow: $label: sent $n change(s) to $name"
+				new_state="$(_desk_follow_mark_sent "$new_state" "$sid" "$name" "$now" "$n" '{}' | jq -c "$mark_intro")"
+				continue
 			fi
-			continue
+			# A send that ran unconfirmed may have landed too, so the session
+			# can see this update twice; that beats not at all.
+			to_queue="true"
+			why="the send from $seat was $verdict (result: $detail)"
+			if [ -n "$pre" ] && desk_queue_has_from "$sid" "$DESK_FOLLOW_SENDER"; then
+				desk_follow_message "$entry" "$queue" "$name" "" "$max_chars" "$tz" "$lead" > "$msg_file"
+			fi
 		fi
-		local result_line verdict detail
-		result_line="$(desk_follow_send "$pass" "$send" "$name" "$msg_file" "$work")"
-		verdict="${result_line%%$'\t'*}"
-		detail="${result_line#*$'\t'}"
-		local tries
-		tries="$(jq -r --arg s "$sid" '.queues[$s].unconfirmed_sends // 0' <<< "$new_state")"
-		if [ "$verdict" = "unconfirmed" ] && [ $((tries + 1)) -ge "$DESK_FOLLOW_MAX_UNCONFIRMED" ]; then
-			# The call ran each time and the session may well have every
-			# copy: sending the same changes again would only repeat them.
-			desk_log "$pass" "follow: $label: the send to $name ran but was not confirmed, ${DESK_FOLLOW_MAX_UNCONFIRMED} times — treating the $n change(s) as sent, not sending them again (result: $detail)"
+		if desk_queue_put "$sid" "$DESK_FOLLOW_SENDER" "" "$msg_file" > /dev/null; then
 			sent=$((sent + 1))
-			new_state="$(_desk_follow_mark_sent "$new_state" "$sid" "$name" "$now" "$n" '{"confirmed": false}' | jq -c "$mark_intro")"
-		elif [ "$verdict" = "confirmed" ]; then
-			sent=$((sent + 1))
-			desk_log "$pass" "follow: $label: sent $n change(s) to $name"
-			new_state="$(_desk_follow_mark_sent "$new_state" "$sid" "$name" "$now" "$n" '{}' | jq -c "$mark_intro")"
-		elif [ "$verdict" = "unconfirmed" ]; then
-			held=$((held + 1))
-			desk_log "$pass" "follow: $label: the send to $name ran but was not confirmed — $n change(s) stay queued for one more try (result: $detail)"
-			new_state="$(jq -c --arg s "$sid" '.queues[$s].unconfirmed_sends = ((.queues[$s].unconfirmed_sends // 0) + 1) | .queues[$s] |= del(.failed_sends, .retry_at)' <<< "$new_state")"
+			desk_log "$pass" "follow: $label: queued $n change(s) for $name, as $why — it gets them when its next turn starts"
+			new_state="$(_desk_follow_mark_sent "$new_state" "$sid" "$name" "$now" "$n" '{"queued": true}' | jq -c "$mark_intro")"
 		else
 			held=$((held + 1))
-			local fails wait_min
-			fails="$(jq -r --arg s "$sid" '(.queues[$s].failed_sends // 0) + 1' <<< "$new_state")"
-			wait_min=$((interval * (1 << (fails > 5 ? 4 : fails - 1))))
-			[ "$wait_min" -le 240 ] || wait_min=240
-			# A minute short, as the interval check is, so launchd's own
-			# drift never pushes the retry a whole interval later.
-			retry_at=$((now + wait_min * 60 - 60))
-			desk_log "$pass" "follow: $label: the send to $name failed — $n change(s) stay queued, next try at $(desk_follow_clock "$retry_at" "$tz") (result: $detail)"
-			new_state="$(jq -c --arg s "$sid" --argjson f "$fails" --argjson at "$retry_at" \
-				'.queues[$s].failed_sends = $f | .queues[$s].retry_at = $at' <<< "$new_state")"
+			desk_log "$pass" "follow: $label: couldn't write to the session queue ($DESK_QUEUE_DIR) — $n change(s) stay queued here ($why)"
 		fi
 	done < <(jq -r 'keys[]' <<< "$entries")
 

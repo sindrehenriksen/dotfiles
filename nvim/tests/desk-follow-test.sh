@@ -142,6 +142,7 @@ delivered() {
 }
 if [ "$tools" = "SendMessage" ]; then
 	echo "send $(pwd)" >> "$FOLLOW_TEST_CALLS"
+	printf '%s\n' "$CLAUDE_CONFIG_DIR" >> "$FOLLOW_TEST_SEND_DIRS"
 	input="$(jq -c '.[0]' pinned-args.json)"
 	[ -n "${FAKE_SEND_TO:-}" ] && input="$(jq -c --arg to "$FAKE_SEND_TO" '.to = $to' <<< "$input")"
 	# What Claude Code hands a PreToolUse hook for SendMessage: the model's
@@ -271,7 +272,7 @@ fi
 echo '{"type":"result","subtype":"success","total_cost_usd":0.01}'
 FAKE
 chmod +x "$FAKEBIN/claude"
-export FOLLOW_TEST_CALLS="$CALLS" FOLLOW_TEST_FIX="$FIX" FOLLOW_TEST_SENT="$ROOT/sent.jsonl" FOLLOW_TEST_LAST_PROMPT="$ROOT/last-prompt.txt"
+export FOLLOW_TEST_CALLS="$CALLS" FOLLOW_TEST_FIX="$FIX" FOLLOW_TEST_SENT="$ROOT/sent.jsonl" FOLLOW_TEST_LAST_PROMPT="$ROOT/last-prompt.txt" FOLLOW_TEST_SEND_DIRS="$ROOT/send-dirs.txt"
 : > "$FOLLOW_TEST_SENT"
 export DESK_CLAUDE_BIN="$FAKEBIN/claude"
 
@@ -294,6 +295,10 @@ for ((i = 0; i < \${#args[@]}; i++)); do
 	[ "\${args[\$i]}" = --state ] && [ "\${args[\$((i + 1))]}" = open ] && open="-open"
 done
 slug="\$(tr / _ <<< "\$repo")"
+if [ -n "\${FAKE_GH_FAIL_REPO:-}" ] && [ "\$repo" = "\$FAKE_GH_FAIL_REPO" ]; then
+	echo 'non-200 OK status code: 401 Unauthorized body: "Requires authentication"' >&2
+	exit 1
+fi
 case "\$1 \$2" in
 	"pr list")
 		if [ -n "\${FAKE_GH_PR_MAX:-}" ]; then
@@ -314,6 +319,12 @@ esac
 FAKE
 chmod +x "$FAKEBIN/gh"
 export DESK_GH_BIN="$FAKEBIN/gh"
+
+# desk's desktop notification: logged, never shown.
+NOTIFY_LOG="$ROOT/notify.log"
+printf '#!/usr/bin/env bash\nprintf "NOTIFY %%s\\n%%s\\n" "$1" "$2" >> %q\n' "$NOTIFY_LOG" > "$FAKEBIN/notify"
+chmod +x "$FAKEBIN/notify"
+export DESK_NOTIFY_BIN="$FAKEBIN/notify"
 
 # --- instance -------------------------------------------------------------------
 
@@ -578,7 +589,8 @@ last_call "$SID_A" 0
 write_config
 
 echo
-echo "=== a name that does not address the session alone holds the queue ==="
+echo "=== a name that does not address the session alone: the update goes to its session queue ==="
+qcount() { find "$DESK_QUEUE_DIR/$SID_A" -maxdepth 1 -name '*.json' 2> /dev/null | wc -l | tr -d ' '; }
 issue ABC-2 "To Do" | with_assignee "Dev Four" | rest > "$FIX/changes-result.json"
 sessions << EOF
 $SID_A alpha-renamed true
@@ -586,48 +598,60 @@ $SID_OTHER alpha-renamed true
 $SID_B beta-session true
 EOF
 : > "$FOLLOW_TEST_SENT"
+before_q="$(qcount)"
 "$RUN" follow > "$ROOT/dup.out" 2>&1
 assert_eq "no send when two sessions share the name" "0" "$(wc -l < "$FOLLOW_TEST_SENT" | tr -d ' ')"
-assert_contains "and it says why" "does not address this session alone" "$(cat "$ROOT/dup.out")"
+assert_eq "the update waits in its session queue, which goes by id" "$((before_q + 1))" "$(qcount)"
+assert_contains "and it says why" "does not address it alone" "$(cat "$ROOT/dup.out")"
+assert_eq "the follow's own queue is emptied" "0" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
 
 echo
-echo "=== the send is pinned to the resolved name ==="
+echo "=== a send that is not confirmed leaves the update in the session queue, never retried ==="
 sessions << EOF
 $SID_A alpha-renamed true
 $SID_B beta-session true
 $SID_OTHER some-other-session true
 EOF
+issue ABC-2 "To Do" | with_assignee "Dev Pinned" | rest > "$FIX/changes-result.json"
 : > "$FOLLOW_TEST_SENT"
-FAKE_SEND_TO=some-other-session "$RUN" follow > /dev/null 2>&1
+before_q="$(qcount)"
+FAKE_SEND_TO=some-other-session "$RUN" follow > "$ROOT/pinned.out" 2>&1
 assert_eq "the model tried another peer" "some-other-session" "$(jq -r .to "$FOLLOW_TEST_SENT")"
-assert_eq "the deny hook refused it, so the queue stays" "1" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
-assert_eq "a send that never ran backs off" "true" "$(jq --arg s "$SID_A" '.queues[$s].retry_at > .last_run.at' "$DESK_FOLLOW_STATE_FILE")"
+assert_eq "the deny hook refused it, so the update went to the session queue" "$((before_q + 1))" "$(qcount)"
+assert_contains "whole" "assignee Dev Four → Dev Pinned" "$(cat "$(ls -t "$DESK_QUEUE_DIR/$SID_A"/*.json | head -n1)")"
+assert_eq "and nothing waits to be retried" "0" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
+assert_contains "the log says the send failed and it was queued" "queued 1 change(s) for alpha-renamed, as the send from" "$(cat "$ROOT/pinned.out")"
+issue ABC-2 "To Do" | with_assignee "Dev Unreachable" | rest > "$FIX/changes-result.json"
+before_q="$(qcount)"
 FAKE_SEND_RESULT='{"success":false,"message":"No agent named alpha-renamed is reachable."}' "$RUN" follow > "$ROOT/unreach.out" 2>&1
-assert_eq "an unreachable name is not a confirmed send" "1" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
-assert_contains "the log says it failed and when it tries next" "the send to alpha-renamed failed — 1 change(s) stay queued, next try at" "$(cat "$ROOT/unreach.out")"
-assert_eq "a second failure doubles the wait" "true" "$(jq --arg s "$SID_A" '.queues[$s].failed_sends == 2 and (.queues[$s].retry_at - .last_run.at) == (30 * 60 - 60)' "$DESK_FOLLOW_STATE_FILE")"
-jq '.last_run.at -= 3600' "$DESK_FOLLOW_STATE_FILE" > "$ROOT/s" && mv "$ROOT/s" "$DESK_FOLLOW_STATE_FILE"
-: > "$FOLLOW_TEST_SENT"
-"$RUN" follow --scheduled > "$ROOT/backoff.out" 2>&1
-assert_eq "a scheduled run inside the back-off sends nothing" "0" "$(wc -l < "$FOLLOW_TEST_SENT" | tr -d ' ')"
-assert_contains "and says until when" "the last send failed — 1 change(s) stay queued until the next try at" "$(cat "$ROOT/backoff.out")"
-
-echo
-echo "=== a send that runs but never confirms is not repeated forever ==="
+assert_eq "an unreachable name queues the update too" "$((before_q + 1))" "$(qcount)"
+assert_contains "the log carries the result" "No agent named alpha-renamed is reachable." "$(cat "$ROOT/unreach.out")"
 held_result='{"success":true,"message":"“[desk-follow] …” → alpha-renamed (another Claude session on this machine; the message was held for that session'"'"'s approval)","msg_id":"m1"}'
-FAKE_SEND_RESULT="$held_result" "$RUN" follow > "$ROOT/held1.out" 2>&1
-assert_eq "a held delivery is not a confirmed send" "1" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
-assert_contains "the log says it ran unconfirmed, with the result" "ran but was not confirmed — 1 change(s) stay queued for one more try (result: {\"success\":true" "$(cat "$ROOT/held1.out")"
-assert_eq "a send that ran clears the back-off" "false" "$(jq --arg s "$SID_A" '.queues[$s] | has("retry_at")' "$DESK_FOLLOW_STATE_FILE")"
+issue ABC-2 "To Do" | with_assignee "Dev Held" | rest > "$FIX/changes-result.json"
+before_q="$(qcount)"
 : > "$FOLLOW_TEST_SENT"
-FAKE_SEND_RESULT="$held_result" "$RUN" follow > "$ROOT/held2.out" 2>&1
-assert_eq "the second unconfirmed send went out" "1" "$(wc -l < "$FOLLOW_TEST_SENT" | tr -d ' ')"
-assert_eq "after it, the changes count as sent" "0" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
-assert_eq "marked unconfirmed" "false" "$(jq --arg s "$SID_A" '.last_sent[$s].confirmed' "$DESK_FOLLOW_STATE_FILE")"
-assert_contains "and the log says so" "treating the 1 change(s) as sent, not sending them again" "$(cat "$ROOT/held2.out")"
+FAKE_SEND_RESULT="$held_result" "$RUN" follow > "$ROOT/held1.out" 2>&1
+assert_eq "a send that ran unconfirmed queues the update as well" "$((before_q + 1))" "$(qcount)"
+assert_contains "and says so" "was unconfirmed" "$(cat "$ROOT/held1.out")"
 : > "$FOLLOW_TEST_SENT"
 FAKE_SEND_RESULT="$held_result" "$RUN" follow > /dev/null 2>&1
 assert_eq "the next run sends nothing again" "0" "$(wc -l < "$FOLLOW_TEST_SENT" | tr -d ' ')"
+
+echo
+echo "=== a session on another seat is sent to from that seat ==="
+mkdir -p "$ROOT/seat-two"
+jq -c --arg s "$SID_A" --arg d "$ROOT/seat-two" 'if .id == $s then .config_dir = $d else . end' "$FIX/sessions.jsonl" > "$ROOT/sj" && cat "$ROOT/sj" > "$FIX/sessions.jsonl"
+issue ABC-2 "To Do" | with_assignee "Dev Seat" | rest > "$FIX/changes-result.json"
+: > "$FOLLOW_TEST_SENT"
+: > "$FOLLOW_TEST_SEND_DIRS"
+"$RUN" follow > /dev/null 2>&1
+assert_eq "one send, to its name" "alpha-renamed" "$(jq -r .to "$FOLLOW_TEST_SENT")"
+assert_eq "run under its seat's config dir" "$ROOT/seat-two" "$(cat "$FOLLOW_TEST_SEND_DIRS")"
+assert_eq "and confirmed" "0" "$(jq --arg s "$SID_A" '.queues[$s].changes | length' "$DESK_FOLLOW_STATE_FILE")"
+sessions << EOF
+$SID_A alpha-renamed true
+$SID_B beta-session true
+EOF
 
 echo
 echo "=== the verdict, on SendMessage results captured live ==="
@@ -706,6 +730,35 @@ jira_before="$(jq .last_jira_ok "$DESK_FOLLOW_STATE_FILE")"
 FAKE_JIRA_FAIL=1 "$RUN" follow > "$ROOT/fail.out" 2>&1
 assert_eq "the run reports partial" "1" "$?"
 assert_eq "the ticket window does not move" "$jira_before" "$(jq .last_jira_ok "$DESK_FOLLOW_STATE_FILE")"
+
+echo
+echo "=== a repo that cannot be read is skipped and told of, and the rest read on ==="
+jq --arg s "$SID_B" '.entries[$s].repos = ["org/broken"]' "$DESK_FOLLOW_FILE" > "$ROOT/f" && cat "$ROOT/f" > "$DESK_FOLLOW_FILE"
+echo '{"issues":[], "isLast": true}' > "$FIX/changes-result.json"
+pr 50 "[ABC-2] Fix the edge" "abc-2-edge" OPEN h50 | jq -s --arg t "$future" '.[0].createdAt = $t | .[0].updatedAt = $t' > "$FIX/prs.json"
+gh_before="$(jq .last_gh_ok "$DESK_FOLLOW_STATE_FILE")"
+: > "$FOLLOW_TEST_SENT"
+: > "$NOTIFY_LOG"
+FAKE_GH_FAIL_REPO=org/broken "$RUN" follow > "$ROOT/broken.out" 2>&1
+assert_eq "the run reports partial" "1" "$?"
+assert_contains "the other repo's PR is still forwarded" "PR #50" "$(jq -r .message "$FOLLOW_TEST_SENT")"
+assert_contains "the log says the repo is skipped" "gh pr list failed for org/broken: non-200 OK status code: 401 Unauthorized" "$(cat "$ROOT/broken.out")"
+assert_eq "the shared window moves" "true" "$(jq --argjson b "$gh_before" '.last_gh_ok > $b' "$DESK_FOLLOW_STATE_FILE")"
+assert_eq "the repo keeps its own, from where it last read" "$gh_before" "$(jq '.gh_failing["org/broken"].since' "$DESK_FOLLOW_STATE_FILE")"
+assert_eq "one notification" "1" "$(rg -c '^NOTIFY ' "$NOTIFY_LOG")"
+assert_contains "naming the repo and the error" "org/broken: gh pr list failed: non-200 OK status code: 401" "$(cat "$NOTIFY_LOG")"
+: > "$NOTIFY_LOG"
+FAKE_GH_FAIL_REPO=org/broken "$RUN" follow > /dev/null 2>&1
+assert_eq "a repo still failing is not told of again the same day" "" "$(cat "$NOTIFY_LOG")"
+assert_eq "and keeps its window" "$gh_before" "$(jq '.gh_failing["org/broken"].since' "$DESK_FOLLOW_STATE_FILE")"
+: > "$CALLS"
+"$RUN" follow > "$ROOT/mended.out" 2>&1
+assert_eq "once it reads, it is no longer failing" "{}" "$(jq -c '.gh_failing' "$DESK_FOLLOW_STATE_FILE")"
+assert_contains "and the log says so" "org/broken reads again" "$(cat "$ROOT/mended.out")"
+from_iso="$(date -u -r "$((gh_before - 300))" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$((gh_before - 300))" +%Y-%m-%dT%H:%M:%SZ)"
+assert_contains "it is read from its own window" "pr list --repo org/broken --state all --limit 100 --search updated:>=$from_iso" "$(cat "$CALLS")"
+jq --arg s "$SID_B" '.entries[$s] |= del(.repos)' "$DESK_FOLLOW_FILE" > "$ROOT/f" && cat "$ROOT/f" > "$DESK_FOLLOW_FILE"
+prs_none
 
 echo
 echo "=== gh is read-only ==="
