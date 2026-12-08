@@ -22,16 +22,48 @@
 //                                               has and the holder does not,
 //                                               unsent text included
 //   cli.mjs log    --dir D [--n 40]             the last events, one per line
+//   cli.mjs update --dir D [--dry-run] [--holder]
+//                                               take in new code after a pull
+//                                               (lib/update.mjs): reloads the
+//                                               window, restarts the server in
+//                                               place, runs npm ci when the
+//                                               lockfile moved; --holder also
+//                                               restarts the holder, by stop
+//                                               and restore
+//   cli.mjs restart --dir D (--id X | --session SID) [--force]
+//                                               end a session and resume it in
+//                                               its place, unsent text put back
+//   cli.mjs where  --dir D --session SID        whether the desk hosts that
+//                                               Claude Code session: prints
+//                                               `<desk id>\t<running|stopped>`,
+//                                               exit 0; exit 1 when it does not
+//   cli.mjs show   --dir D (--id X | --session SID)
+//                                               stage it in the window and
+//                                               bring the window forward;
+//                                               exit 3 when the desk does not
+//                                               host it or is not running
+//   cli.mjs window --dir D [--focus] [--window-args 'A B']
+//                                               open the window, or bring the
+//                                               open one forward (the
+//                                               launcher's command)
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import { client, startServer, defaultDir } from './lib/client.mjs';
-import { tail, format, logFile } from './lib/log.mjs';
+import { tail, format, logFile, logger } from './lib/log.mjs';
+import * as update from './lib/update.mjs';
+import * as restore from './lib/restore.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = {};
 for (let i = 0; i < rest.length; i++) {
-  if (rest[i].startsWith('--')) opt[rest[i].slice(2)] = rest[i + 1], i++;
+  if (!rest[i].startsWith('--')) continue;
+  // A flag with no value after it (--force, --dry-run) is true; these
+  // always take the next word, which may itself start with --.
+  const always = ['text', 'data', 'window-args'].includes(rest[i].slice(2));
+  if (rest[i + 1] === undefined || (!always && rest[i + 1].startsWith('--'))) opt[rest[i].slice(2)] = true;
+  else opt[rest[i].slice(2)] = rest[i + 1], i++;
 }
 opt.dir = path.resolve(opt.dir || defaultDir());
 // A refusal (open on a session running elsewhere, say) is a message, not a
@@ -54,6 +86,155 @@ if (cmd === 'log') {
 }
 if (cmd === 'serve') {
   console.log(JSON.stringify(await startServer(opt.dir)));
+  process.exit(0);
+}
+
+// The running server, or null: these commands never start one.
+async function running() {
+  try {
+    const c = await client(opt.dir);
+    return { c, ping: await c.call({ op: 'ping' }, 3000) };
+  } catch {
+    return null;
+  }
+}
+
+// A process that has exited but whose parent has not yet reaped it still
+// answers a signal 0; ps says Z for it, and it counts as gone.
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  return !ps.stdout?.trim().startsWith('Z');
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The window, started detached from this command, on this checkout.
+function launchWindow({ focus = false, stage = null } = {}) {
+  const electron = path.join(update.ROOT, 'node_modules', '.bin', 'electron');
+  // --window-args: more for the window, split on spaces (a test's off-screen run).
+  const more = typeof opt['window-args'] === 'string' ? opt['window-args'].split(' ').filter(Boolean) : [];
+  const args = [path.join(update.ROOT, 'app', 'main.mjs'), '--dir', opt.dir, ...(focus ? ['--focus'] : []), ...(stage ? ['--stage', stage] : []), ...more];
+  spawn(electron, args, { detached: true, stdio: 'ignore', cwd: update.ROOT }).unref();
+}
+
+if (cmd === 'where') {
+  // Asked by the session tools before they act on a Ghostty tab, so it is
+  // quick and starts nothing: the server when one runs, else the restore
+  // file, where every session is stopped until restored.
+  const r = await running();
+  const w = r ? (await r.c.call({ op: 'where', sessionId: opt.session })).where : restore.where(restore.load(opt.dir), opt.session);
+  if (w) console.log(`${w.id}\t${w.state}`);
+  process.exit(w ? 0 : 1);
+}
+
+if (cmd === 'window' || cmd === 'show') {
+  const r = await running();
+  let id = null;
+  if (cmd === 'show') {
+    // Exit 3: not the desk's to show, so a caller goes on to the session's
+    // tab (nvim/lua/desk/hotkey.lua).
+    const notHere = (why) => (console.error(why), process.exit(3));
+    if (!r) notHere('the desk is not running');
+    try {
+      id = (await r.c.call({ op: 'ask', kind: 'show', id: opt.id, sessionId: opt.session })).id;
+    } catch (e) {
+      if (/does not host/.test(e.message)) notHere(e.message);
+      throw e;
+    }
+  }
+  if (r?.ping.window) {
+    if (cmd === 'window') await r.c.call({ op: 'ask', kind: 'front' });
+    console.log(id ? `${id}: shown in the open window` : 'brought the open window forward');
+  } else {
+    launchWindow({ focus: cmd === 'show' || !!opt.focus, stage: id });
+    console.log(id ? `${id}: opening the window on it` : 'opening the window');
+  }
+  process.exit(0);
+}
+
+if (cmd === 'update') {
+  // Its output may go to a window that closes part way (a dependency
+  // change), and the update must go on: lines also go to the event log.
+  process.stdout.on('error', () => {});
+  const ulog = logger(logFile(opt.dir), 'update');
+  const say = (line) => {
+    try {
+      console.log(line);
+    } catch {}
+    ulog('update', { line });
+  };
+  const r = await running();
+  const ping = r?.ping;
+  if (ping?.root && ping.root !== update.ROOT && !opt.holder) {
+    say(`the desk runs from ${ping.root}, not ${update.ROOT}: update from there, or move it here with \`update --holder\` from this checkout`);
+    process.exit(1);
+  }
+  const windowCode = ping?.window?.code;
+  const p = update.plan(update.ROOT, {
+    server: ping ? (ping.code ?? {}) : null,
+    holder: ping ? ping.holder?.code : null,
+    window: windowCode?.window ?? null,
+    page: windowCode?.page ?? null,
+  });
+  const windowUp = !!ping?.window;
+  for (const l of update.describe(p, { serverUp: !!ping, windowUp })) say(l);
+  if (opt['dry-run']) process.exit(0);
+  const t0 = Date.now();
+  const npmCi = () => {
+    say('deps: running npm ci');
+    const x = spawnSync('npm', ['ci'], { cwd: update.ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+    if (x.status !== 0) {
+      say(`deps: npm ci failed (${(x.stderr || x.error?.message || '').trim().split('\n').pop()}); nothing restarted`);
+      process.exit(1);
+    }
+    say(`deps: installed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  };
+  const serverGone = async (pid) => {
+    for (let i = 0; i < 700 && alive(pid); i++) await sleep(100);
+    return !alive(pid);
+  };
+  if (opt.holder) {
+    say('holder: stopping every session, the holder and the server; restore brings them back with their unsent text');
+    if (windowUp && p.deps) await r.c.call({ op: 'ask', kind: 'quit' });
+    if (ping) {
+      await r.c.call({ op: 'holder-shutdown' }).catch(() => {});
+      await serverGone(ping.pid);
+    }
+    if (p.deps) npmCi();
+    await startServer(opt.dir);
+    const c = await client(opt.dir);
+    const back = await c.call({ op: 'restore' }, 180000);
+    say(`restore: ${back.account.line}`);
+    if (windowUp && p.deps) launchWindow();
+    else if (windowUp) await c.call({ op: 'ask', kind: 'update' });
+    say(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    process.exit(0);
+  }
+  if (p.deps) {
+    // The window runs from node_modules, which npm ci replaces: it closes
+    // first and opens again after.
+    if (windowUp) await r.c.call({ op: 'ask', kind: 'quit' });
+    npmCi();
+  }
+  let c = r?.c;
+  if (ping && (p.server || p.deps)) {
+    await c.call({ op: 'exit', why: 'update' }).catch(() => {});
+    if (!(await serverGone(ping.pid))) {
+      say(`server: pid ${ping.pid} did not end in 70 s; nothing more done`);
+      process.exit(1);
+    }
+    const ts = Date.now();
+    const up = await startServer(opt.dir);
+    say(`server: back in ${((Date.now() - ts) / 1000).toFixed(1)} s on the new code, ${up.attached} sessions attached`);
+    c = await client(opt.dir);
+  }
+  if (windowUp && p.deps) launchWindow();
+  else if (windowUp && (p.window || p.page)) await c.call({ op: 'ask', kind: 'update' });
+  say(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   process.exit(0);
 }
 // After a crash or a restart nothing may be running; restore and open
@@ -110,6 +291,12 @@ switch (cmd) {
   case 'kill':
     await c.call({ op: 'kill', id: opt.id });
     break;
+  case 'restart': {
+    r = await c.call({ op: 'restart', id: opt.id, sessionId: opt.session, force: !!opt.force }, 180000);
+    console.log(JSON.stringify(r.result));
+    c.close();
+    process.exit(r.result.outcome === 'restarted' ? 0 : 1);
+  }
   case 'stop':
     await c.call({ op: 'holder-shutdown' });
     break;

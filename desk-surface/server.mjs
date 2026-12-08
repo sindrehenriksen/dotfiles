@@ -30,10 +30,13 @@ import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as notes from './lib/notes.mjs';
 import * as launches from './lib/launch.mjs';
+import * as update from './lib/update.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
 const here = path.dirname(fileURLToPath(import.meta.url));
+// The code this server runs, for `cli.mjs update` (lib/update.mjs).
+const myCode = update.code(here, 'server');
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => {
@@ -48,6 +51,7 @@ if (!dir) {
 }
 fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const holderSock = path.join(dir, 'holder.sock');
+const holderFile = path.join(dir, 'holder.json');
 const serverSock = path.join(dir, 'server.sock');
 const eventsLog = logFile(dir);
 const t0 = Date.now();
@@ -82,6 +86,9 @@ async function holder() {
     { detached: true, stdio: 'ignore' },
   );
   child.unref();
+  // The holder's code, as it started: an update compares it with the
+  // checkout, and never restarts the holder itself.
+  fs.writeFileSync(holderFile, JSON.stringify({ pid: child.pid, root: here, code: update.code(here, 'holder'), at: Date.now() }) + '\n', { mode: 0o600 });
   for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 100));
     try {
@@ -93,10 +100,22 @@ async function holder() {
 
 const { h, started: holderStarted } = await holder();
 const holderMs = Date.now() - t0;
+// Set while the server ends on purpose (an update), which closes its holder
+// connection and leaves the holder running.
+let exiting = false;
 h.socket.on('close', () => {
+  if (exiting) return;
   log('holder-gone', { pid: process.pid });
   process.exit(1);
 });
+const holderPid = (await h.request({ op: 'ping' })).pid;
+// What the holder runs, when the server that started it said; a holder
+// started before that is unknown to an update.
+let holderInfo = { pid: holderPid };
+try {
+  const x = JSON.parse(fs.readFileSync(holderFile, 'utf8'));
+  if (x.pid === holderPid) holderInfo = x;
+} catch {}
 const sessions = new Map();
 // The session the window shows on its stage, as the window last said.
 let staged = null;
@@ -399,6 +418,8 @@ function track(s, c) {
     s.cardSince = now;
     log('state', { id: s.id, state: r.state, from: r.from, screen: c.state, hook: s.hook?.state ?? null });
     const rec = records[s.id];
+    // "Restarted for …" stays on the card until the next turn.
+    if (rec?.autoRestart && r.state === 'working') rec.autoRestart = null;
     if (rec && !s.exited) {
       rec.state = r.state;
       rec.stateTool = r.state === 'permission' ? (s.hook?.tool ?? null) : null;
@@ -461,7 +482,9 @@ async function cardOf(s) {
       saveRecords();
     }
     c.unrestored = rec.unrestored ?? null;
+    c.restarted = rec.autoRestart ?? null;
   }
+  c.stale = s.stale?.reasons.length ? s.stale.reasons : null;
   return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged };
 }
 
@@ -540,6 +563,7 @@ let ticks = 0;
 async function tick() {
   let changed = false;
   ticks++;
+  if (ticks % 5 === 0) changed = followSessionIds() || changed;
   for (const s of sessions.values()) {
     const rec = records[s.id];
     if (s.kind === 'shell') {
@@ -595,9 +619,8 @@ function startedRecord(id, launch, meta) {
   saveRecords();
 }
 
-// An exit that reads as the owner's /exit rather than a kill: code 0, no
-// signal (SIGTERM, as at a logout, exits 143). Not brought back unasked.
-const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
+// The owner's /exit: not brought back unasked (lib/restore.mjs).
+const { isEnd } = restore;
 
 function exitReason(rec, exited) {
   if (rec?.closed) return 'closed from the desk';
@@ -713,6 +736,227 @@ async function restoreOne(rec) {
   }
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Each session's claude process, and the session it is on now: /clear and
+// /resume move it off the one it was started with, and a restore or a
+// restart must resume the one it is on. Returns whether a record changed.
+function followSessionIds() {
+  let table;
+  try {
+    table = claude.processTable();
+  } catch (e) {
+    logError('ps-failed', e);
+    return false;
+  }
+  let changed = false;
+  for (const s of sessions.values()) {
+    const rec = records[s.id];
+    if (s.kind !== 'claude' || s.exited || !rec?.seat) continue;
+    s.claudePid = claude.claudeUnder(s.meta.pid, table);
+    const sid = s.claudePid && claude.sessionOfPid(rec.seat, s.claudePid);
+    if (sid && sid !== rec.sessionId) {
+      log('session-moved', { id: s.id, from: rec.sessionId, to: sid });
+      adoptSession(rec, sid);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function adoptSession(rec, sid) {
+  rec.sessionId = sid;
+  rec.args = claude.withSessionId(rec.args, sid);
+  try {
+    rec.transcript = claude.transcriptFile(rec.seat, fs.realpathSync(rec.cwd), sid);
+  } catch {}
+}
+
+// <state dir>/settings.json: { autoRestart (default true),
+// autoRestartIdleMinutes (60), staleCheckSeconds (60) }. Read on each use,
+// so a change applies without a restart.
+function settings() {
+  let s = {};
+  try {
+    s = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+  } catch {}
+  return { autoRestart: s.autoRestart !== false, idleMs: (s.autoRestartIdleMinutes ?? 60) * 60000, staleMs: (s.staleCheckSeconds ?? 60) * 1000 };
+}
+
+// Why a session is worth restarting, as claude/session-stale.sh says
+// (a newer Claude Code, a changed login-shell file, another account), and
+// whether its restart checks pass: { code, reasons, why }. The code is
+// session-stale.sh's exit: 0 restartable, 4 the same reasons as `known`
+// (checks not run), 5 only subagents in the way, 1 not now (why), 3 a tab
+// that would close, which a desk session has none of. Asked with the
+// session's seat and this state dir, so it knows the desk hosts it.
+const staleBin = process.env.DESK_SURFACE_STALE_BIN || path.join(here, '..', 'claude', 'session-stale.sh');
+// A force or inside-flag the server inherited would wave the checks through.
+const NOT_FOR_CHECKS = ['RESTARTABLE_FORCE', 'RESTART_SESSION_FORCE', 'RESTARTABLE_FROM_INSIDE'];
+function stale(rec, sid, { check = false, known = '' } = {}) {
+  return new Promise((resolve) => {
+    const args = [...(check ? ['--check'] : []), sid, ...(known ? [known] : [])];
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: rec.seat, DESK_SURFACE_DIR: dir };
+    for (const k of NOT_FOR_CHECKS) delete env[k];
+    execFile(staleBin, args, { env, timeout: 30000, encoding: 'utf8' }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : null) : 0;
+      resolve({ code, reasons: (stdout || '').split('\n').filter(Boolean), why: (stderr || '').replace(/^session-stale: /gm, '').trim() || err?.message || '' });
+    });
+  });
+}
+
+// Keeps each idle session's restart hint current, one session at a time.
+async function checkStale() {
+  const every = settings().staleMs;
+  for (const s of [...sessions.values()]) {
+    const rec = records[s.id];
+    if (s.kind !== 'claude' || s.exited || !rec?.seat || s.cardState !== 'idle') continue;
+    if (s.staleAt && Date.now() - s.staleAt < every) continue;
+    s.staleAt = Date.now();
+    const r = await stale(rec, rec.sessionId, { known: s.stale?.reasons.join('\n') });
+    if ([0, 3, 4, 5].includes(r.code)) {
+      if (r.reasons.join('\n') !== (s.stale?.reasons ?? []).join('\n')) log('stale', { id: s.id, reasons: r.reasons });
+      s.stale = { reasons: r.reasons, code: r.code };
+    } else if (r.code !== 1) logError('stale-failed', new Error(r.why), { id: s.id });
+  }
+}
+
+// Restarts one Claude Code session in place: refused unless it is idle at
+// its prompt and session-stale.sh's checks pass (nothing running in it, no
+// subagents unless forced, nothing scheduled in the process); then its box
+// text is saved, its claude process gets SIGTERM, as restart-session.sh
+// sends, and once it has gone it is resumed under the same desk id, seat
+// and launch flags, and the text put back (restoreOne). One at a time.
+const restarting = new Set();
+async function restartSession(s, { force = false, auto = null } = {}) {
+  const t = Date.now();
+  const rec = records[s.id];
+  const out = (r) => {
+    log('restart', { id: s.id, auto: auto ?? undefined, ms: Date.now() - t, ...r });
+    return r;
+  };
+  if (s.kind !== 'claude' || !rec) return out({ outcome: 'refused', why: 'not a Claude Code session' });
+  if (s.exited) return out({ outcome: 'refused', why: 'not running' });
+  if (restarting.size) return out({ outcome: 'refused', why: 'another restart is under way' });
+  restarting.add(s.id);
+  try {
+    const idle = async () => {
+      const c = claude.classify(await settle(s));
+      const { state } = track(s, c);
+      return c.state === 'idle' && state === 'idle' ? c : `not idle (${state === 'idle' ? c.state : state})`;
+    };
+    let c = await idle();
+    if (typeof c === 'string') return out({ outcome: 'refused', why: c });
+    followSessionIds();
+    const pid = s.claudePid;
+    if (!pid) return out({ outcome: 'refused', why: 'no claude process under its pty' });
+    const check = await stale(rec, rec.sessionId, { check: true });
+    if (check.code === 1 && !/no transcript/.test(check.why)) return out({ outcome: 'refused', why: check.why });
+    if (check.code === 5 && !force) return out({ outcome: 'refused', why: `${check.why}; force restarts over them` });
+    if (![0, 1, 3, 5].includes(check.code)) return out({ outcome: 'refused', why: `session-stale.sh: ${check.why || `exit ${check.code}`}` });
+    // Again, as close to the signal as it gets: the check took a moment.
+    c = await idle();
+    if (typeof c === 'string') return out({ outcome: 'refused', why: `${c} (since the first look)` });
+    rec.unsent = c.box.text;
+    rec.unsentAt = Date.now();
+    saveRecords();
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch (e) {
+      return out({ outcome: 'failed', why: `could not signal pid ${pid}: ${e.message}` });
+    }
+    for (let i = 0; i < 60 && !s.exited; i++) await sleep(250);
+    if (!s.exited) {
+      await h.request({ op: 'kill', id: s.id, signal: 'SIGHUP' });
+      for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
+    }
+    if (!s.exited) return out({ outcome: 'failed', why: `pid ${pid} did not end; nothing more done` });
+    const stopMs = Date.now() - t;
+    const r = await restoreOne(records[s.id]);
+    const ok = !r.refused && !r.error && !r.reason;
+    if (ok && auto) {
+      records[s.id].autoRestart = { at: Date.now(), reason: auto };
+      saveRecords();
+    }
+    return out({ outcome: ok ? 'restarted' : 'failed', why: r.refused || r.error || r.reason, reasons: check.reasons, stopMs, upMs: r.upMs, textBack: r.restored ?? null, how: r.how });
+  } finally {
+    restarting.delete(s.id);
+  }
+}
+
+// Restarts, on its own, one session that is worth it and that nobody is
+// using: session-stale.sh gives a reason; idle, with the turn done by its
+// hooks and the prompt on screen, for autoRestartIdleMinutes; not on the
+// stage and not typed into in that time; and at most once in six hours, so
+// a reason a restart does not clear cannot loop. Its checks (restartSession)
+// cover what runs in it. The desk's own code is never a reason: that is
+// `update`, which leaves sessions running.
+const AUTO_AGAIN_MS = 6 * 3600000;
+async function autoRestart() {
+  const set = settings();
+  if (!set.autoRestart || restarting.size) return;
+  const now = Date.now();
+  for (const s of sessions.values()) {
+    const rec = records[s.id];
+    if (s.kind !== 'claude' || s.exited || !rec || !s.stale?.reasons.length || s.stale.code === 5) continue;
+    if (s.id === staged || s.cardState !== 'idle' || s.screenState !== 'idle') continue;
+    const quietSince = Math.max(s.cardSince ?? now, s.typedAt ?? 0, rec.unsentAt ?? 0, s.meta.startedAt);
+    if (now - quietSince < set.idleMs) continue;
+    if (rec.autoRestart?.at && now - rec.autoRestart.at < AUTO_AGAIN_MS) continue;
+    if (rec.autoTriedAt && now - rec.autoTriedAt < set.idleMs) continue;
+    rec.autoTriedAt = now;
+    await restartSession(s, { auto: s.stale.reasons.join('; ') });
+    return;
+  }
+}
+
+// The window's asks, which it picks up with the cards: an update to take
+// in, a session to show. Kept for a while by time; the window acts on those
+// newer than the last it saw.
+const asks = [];
+function ask(kind, fields = {}) {
+  asks.push({ at: Date.now(), kind, ...fields });
+  while (asks.length && Date.now() - asks[0].at > 60000) asks.shift();
+}
+let lastWindow = null;
+const windowUp = () => !!lastWindow && Date.now() - lastWindow.polledAt < 3000;
+
+// The desk id a request names: by desk id, or by Claude Code's session id.
+function resolveId(msg) {
+  if (msg.id) return msg.id;
+  const w = msg.sessionId && restore.where(records, msg.sessionId, runningIds());
+  if (!w) throw new Error(`the desk does not host session ${msg.sessionId ?? '(none given)'}`);
+  return w.id;
+}
+const runningIds = () => new Set([...sessions.values()].filter((s) => !s.exited).map((s) => s.id));
+
+// Ends this server on purpose and leaves the holder, and every session,
+// running: what an update does before starting the new code. Waits for
+// what is typing (card answers, a restart) to finish, at most a minute.
+let control = null;
+async function exitGracefully(why) {
+  if (exiting) return;
+  exiting = true;
+  log('server-exit', { pid: process.pid, why });
+  // The window starts a new server as soon as this one stops answering, so
+  // the records are saved before that, and again after the wait only if
+  // the new server has not written them since.
+  saveRecords();
+  const file = path.join(dir, 'restore.json');
+  const savedAt = fs.statSync(file).mtimeMs;
+  control?.close();
+  const busy = [...sessions.values()].map((s) => s.queue);
+  const wait = async () => {
+    await Promise.all(busy);
+    while (restarting.size) await sleep(100);
+  };
+  await Promise.race([wait(), sleep(60000)]);
+  if (fs.statSync(file).mtimeMs === savedAt) saveRecords();
+  h.socket.end();
+  setTimeout(() => process.exit(0), 50);
+}
+process.on('SIGTERM', () => exitGracefully('SIGTERM'));
+
 // The notes pty, started when configured and not running. An editor that
 // quits is started again, unless it quit within seconds of starting (a bad
 // $EDITOR), which leaves a red card.
@@ -779,7 +1023,32 @@ async function handle(sock, msg) {
   try {
     switch (msg.op) {
       case 'ping':
-        return reply({ pid: process.pid, startedAt: t0, attached: sessions.size });
+        // What runs, for `update`: this server's code and root, the
+        // holder's as its starter noted it, and the window's as it said.
+        return reply({ pid: process.pid, startedAt: t0, attached: sessions.size, root: here, code: myCode, holder: holderInfo, window: windowUp() ? lastWindow : null });
+      case 'exit':
+        reply({});
+        await exitGracefully(msg.why || 'asked');
+        return;
+      case 'window-hello':
+        lastWindow = { pid: msg.pid, code: msg.code, polledAt: Date.now() };
+        log('window-hello', { pid: msg.pid });
+        return reply({ asks: asks.map((a) => a.at) });
+      case 'ask':
+        // update: the window checks its own code; show: it stages `id`
+        // and comes forward; front: it comes forward; quit: it closes.
+        if (msg.kind === 'show') msg.id = resolveId(msg);
+        ask(msg.kind, msg.id ? { id: msg.id } : {});
+        log('ask', { kind: msg.kind, id: msg.id, windowUp: windowUp() });
+        return reply({ id: msg.id ?? null, windowUp: windowUp() });
+      case 'where': {
+        const w = restore.where(records, msg.sessionId, runningIds());
+        return reply({ where: w });
+      }
+      case 'restart': {
+        const s = get(resolveId(msg));
+        return reply({ result: await restartSession(s, { force: !!msg.force }) });
+      }
       case 'spawn': {
         if (msg.id === notes.ID) throw new Error(`id reserved for the notes: ${msg.id}`);
         const launch = { id: msg.id, kind: msg.kind, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
@@ -814,11 +1083,13 @@ async function handle(sock, msg) {
       case 'list':
         return reply({ sessions: [...sessions.values()].map(sessionInfo) });
       case 'cards': {
-        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
+        if (msg.window && lastWindow) lastWindow.polledAt = Date.now();
+        const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         return reply({
           cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)],
           gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
           account,
+          asks,
         });
       }
       case 'watch':
@@ -863,6 +1134,8 @@ async function handle(sock, msg) {
         // Raw keystrokes, for probing and for the measurement scripts'
         // provocations. Card answers go through `act`.
         const s = get(msg.id);
+        // Typing, not a focus report, holds off an automatic restart.
+        if (!/^\x1b\[[IO]$/.test(msg.data)) s.typedAt = Date.now();
         await enqueue(s, () => write(s, msg.data));
         return reply({});
       }
@@ -920,7 +1193,7 @@ for (const rec of Object.values(records)) {
 }
 if (gone) saveRecords();
 try {
-  await listen(serverSock, (sock) => {
+  control = await listen(serverSock, (sock) => {
     sock.on('error', () => {});
     lines(sock, (msg) => handle(sock, msg));
   });
@@ -932,3 +1205,17 @@ log('server-start', { pid: process.pid, node, holderStarted, holderMs, attached:
 await startNotes().catch((e) => log('notes-error', { error: e.message }));
 setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);
 setInterval(() => checkReady().catch((e) => logError('ready-error', e)), 250);
+// The restart hint and the automatic restart: one pass at a time.
+let staleRunning = false;
+setInterval(async () => {
+  if (staleRunning || exiting) return;
+  staleRunning = true;
+  try {
+    await checkStale();
+    await autoRestart();
+  } catch (e) {
+    logError('stale-error', e);
+  } finally {
+    staleRunning = false;
+  }
+}, 5000);

@@ -5,12 +5,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from './wire.mjs';
-import { nodeBinary } from './node.mjs';
+import { nodeBinary, login } from './node.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-// The state dir when none is given: it must outlive a restart, so not /tmp.
+// The state dir when none is given: $DESK_SURFACE_DIR (how the session
+// tools are pointed at a scratch desk), else one that outlives a restart,
+// so not /tmp.
 export function defaultDir(env = process.env) {
+  if (env.DESK_SURFACE_DIR) return env.DESK_SURFACE_DIR;
   return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'desk-surface');
 }
 
@@ -37,6 +40,7 @@ export async function startServer(dir, { ringBytes } = {}) {
   const child = spawn(node, [path.join(root, 'server.mjs'), '--dir', dir, ...(ringBytes ? ['--ring-bytes', String(ringBytes)] : [])], {
     detached: true,
     stdio: ['ignore', out, out],
+    env: login.path ? { ...process.env, PATH: login.path } : process.env,
   });
   child.unref();
   for (let i = 0; i < 300; i++) {

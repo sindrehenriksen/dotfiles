@@ -432,6 +432,11 @@ export function resumeArgs(args, hasTranscript) {
   return [...rest, hasTranscript ? '--resume' : '--session-id', id];
 }
 
+// `args` on session `id` instead of the one they name.
+export function withSessionId(args, id) {
+  return args.map((a, i) => (['--session-id', '--resume'].includes(args[i - 1]) ? id : a));
+}
+
 // Which processes are on a session's transcript now. Claude Code keeps
 // <config dir>/sessions/<pid>.json for each running process, with the
 // session id it is on (a /resume or /clear inside it moves it) and its
@@ -462,6 +467,40 @@ export function runningOn(seat, sessionId, startOf = processStart) {
     pids.push(rec.pid);
   }
   return pids;
+}
+
+// The process table as [{ pid, ppid, comm }].
+export function processTable() {
+  return execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' })
+    .split('\n')
+    .map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l))
+    .filter(Boolean)
+    .map(([, pid, ppid, comm]) => ({ pid: Number(pid), ppid: Number(ppid), comm: comm.trim() }));
+}
+
+// The `claude` process at or under a pty's process (the login shell the
+// desk starts it with, and any wrapper function's subshell between),
+// nearest first; null when there is none.
+export function claudeUnder(rootPid, table) {
+  const kids = new Map();
+  for (const p of table) (kids.get(p.ppid) ?? kids.set(p.ppid, []).get(p.ppid)).push(p);
+  const queue = [...table.filter((p) => p.pid === rootPid), ...(kids.get(rootPid) ?? [])];
+  while (queue.length) {
+    const p = queue.shift();
+    if (/(^|\/)claude$/.test(p.comm)) return p.pid;
+    queue.push(...(kids.get(p.pid) ?? []));
+  }
+  return null;
+}
+
+// The session a claude process is on now, from its pid file: /clear and
+// /resume move it off the one it was started with.
+export function sessionOfPid(seat, pid) {
+  try {
+    return JSON.parse(fs.readFileSync(`${seat}/sessions/${pid}.json`, 'utf8')).sessionId ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // A live process's start time, in UTC and local time, spaces collapsed; null

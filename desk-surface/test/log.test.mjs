@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { logger, tail, format } from '../lib/log.mjs';
-import { stable, nodeBinary } from '../lib/node.mjs';
+import { stable, nodeBinary, login } from '../lib/node.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
 
@@ -40,4 +40,7 @@ test('node is named by its upgrade-proof link, and asked of the login shell unde
   const electron = { versions: { electron: '45' }, execPath: '/Apps/Electron', env: { SHELL: '/bin/zsh' } };
   assert.equal(nodeBinary({ proc: electron, ask: (shell) => (assert.equal(shell, '/bin/zsh'), '/y/node') }), '/y/node');
   assert.throws(() => nodeBinary({ proc: electron, ask: () => null }), /no node found/);
+  // The shell's PATH comes back with it, for the tools the server runs.
+  assert.equal(nodeBinary({ proc: electron, ask: () => ({ node: '/z/node', path: '/opt/bin:/usr/bin' }) }), '/z/node');
+  assert.equal(login.path, '/opt/bin:/usr/bin');
 });

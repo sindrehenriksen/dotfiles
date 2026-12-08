@@ -58,6 +58,27 @@ export function save(dir, sessions) {
 
 const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : rec?.id);
 
+// An exit that reads as the owner's /exit rather than a kill: code 0, no
+// signal (SIGTERM, as at a logout, exits 143).
+export const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
+
+// Whether `restore` brings a record back unasked: not closed from the desk
+// and not ended in the session.
+export const comesBack = (rec) => !rec.closed && !isEnd(rec.exited);
+
+// Where the desk has a Claude Code session, by Claude Code's session id:
+// { id, state } with the desk id and 'running' (its id is in `running`, the
+// live ptys) or 'stopped' (gone with the holder, or not yet restored after
+// a restart: `restore` brings it back); null when the desk does not have
+// it. What the session tools ask before acting on a Ghostty tab.
+export function where(records, sessionId, running = new Set()) {
+  const recs = Object.values(records).filter((r) => r.kind !== 'shell' && r.sessionId === sessionId);
+  const live = recs.find((r) => running.has(r.id));
+  if (live) return { id: live.id, state: 'running' };
+  const back = recs.find(comesBack);
+  return back ? { id: back.id, state: 'stopped' } : null;
+}
+
 // What a session loses with its process, from the state it was last in.
 export function lostOf(rec) {
   if (rec.kind === 'shell') return 'what ran in it';

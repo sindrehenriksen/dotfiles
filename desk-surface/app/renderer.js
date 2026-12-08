@@ -121,7 +121,7 @@ $('account').addEventListener('click', () => {
 let notesPlace = '0';
 // One line, each kind of key named once: N stands for every place's number
 // key. The hide key leads, so a window too narrow for the rest still shows it.
-window.desk.on('legend', ({ notes, strip, move }) => {
+window.desk.on('legend', ({ notes, strip, move, arm }) => {
   notesPlace = String(notes.slot);
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
@@ -131,6 +131,7 @@ window.desk.on('legend', ({ notes, strip, move }) => {
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
     `<span>Ctrl + Tab: next, with Shift: previous</span>`,
+    ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}</span>`),
     `<span>${N}: a place's number, ${kbd(notesPlace)} the notes</span>`,
   ].join('<span class="sep">·</span>');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
@@ -152,6 +153,11 @@ function moveLine() {
     const c = cards.get(d.stage);
     return `<span class="say asking">Move <b>${esc(c?.name || d.stage)}</b> to: press a place's number · Esc cancels</span>`;
   }
+  if (d.armed === 'restart') {
+    const c = cards.get(d.stage);
+    return `<span class="say asking">Restart <b>${esc(c?.name || d.stage)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
+  }
+  if (d.armed === 'update') return `<span class="say asking">Update (${esc(d.armedText || '')}): u updates · Esc cancels</span>`;
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);
@@ -185,7 +191,8 @@ function put(id, html) {
 function draw() {
   const staged = cards.get(d.stage);
   const n = d.stage === d.notes ? notesPlace : d.slots.indexOf(d.stage) + 1;
-  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>` : '<span>nothing on the stage</span>';
+  const hint = staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
+  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
@@ -213,6 +220,12 @@ function draw() {
     seenNow.set(id, c.now);
     const unsent = c.unsent ? ' <span class="dim">· unsent</span>' : '';
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
+    // Quiet: why a restart would be worth it, or that one just happened.
+    const note = c.restarted
+      ? `<div class="t dim">restarted for ${esc(c.restarted.reason)} at ${esc(hhmm(c.restarted.at))}</div>`
+      : c.stale
+        ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart: ${esc(c.stale[0])}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
+        : '';
     const tail = open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     if (c.kind === 'shell') {
       return `<div class="${cls.join(' ')}" data-slot="${slot}">
@@ -223,7 +236,7 @@ function draw() {
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
-      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${tail}
+      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${note}${tail}
     </div>`;
   });
   put('slots', html.join('') + notesCard());

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -176,4 +176,22 @@ test('when the notes editor exits, the stage goes back to the session staged bef
   // Notes not on the stage: nothing moves.
   const other = focus(d, 3);
   assert.equal(notesExited(other), other);
+});
+
+test('a restart or update waits armed until its letter, any other action, or Esc', () => {
+  const d = desk(['a', 'b'], 'a');
+  const armed = apply(d, { type: 'arm', what: 'restart' });
+  assert.equal(armed.armed, 'restart');
+  assert.equal(apply(armed, { type: 'restart' }).armed, null);
+  assert.equal(apply(armed, { type: 'focus', slot: 2 }).armed, null);
+  const cancelled = apply(armed, { type: 'cancel' });
+  assert.equal(cancelled.armed, null);
+  assert.equal(cancelled.said, 'restart cancelled');
+  assert.equal(apply(apply(d, { type: 'move' }), { type: 'arm', what: 'update' }).moving, false);
+});
+
+test('a session is staged by id only when it holds a place', () => {
+  const d = desk(['a', 'b'], 'a');
+  assert.equal(stageId(d, 'b').stage, 'b');
+  assert.equal(stageId(d, 'zz'), d);
 });

@@ -129,3 +129,17 @@ test('a lone modifier press has no chord, so the key log skips it', () => {
   assert.equal(chord(down('ControlLeft', { control: true, key: 'Control' })), null);
   assert.equal(chord(down('MetaLeft', { meta: true, shift: true, key: 'Meta' })), null);
 });
+
+test('Cmd + r and Cmd + u arm a restart and an update by the letter typed; the letter alone then acts', () => {
+  // On Dvorak, physical KeyO types r and KeyF types u: the letter decides.
+  assert.deepEqual(action(down('KeyO', { meta: true, key: 'r' })), { type: 'arm', what: 'restart' });
+  assert.deepEqual(action(down('KeyF', { meta: true, key: 'u' })), { type: 'arm', what: 'update' });
+  assert.equal(action(down('KeyO', { meta: true, shift: true, key: 'R' })), null);
+  assert.equal(action(down('KeyO', { key: 'r' })), null);
+  assert.deepEqual(action(down('KeyO', { key: 'r' }), { armed: 'restart' }), { type: 'restart' });
+  assert.deepEqual(action(down('KeyF', { key: 'u' }), { armed: 'update' }), { type: 'update' });
+  // The other letter, or any other key, cancels and goes on to the stage.
+  assert.deepEqual(action(down('KeyF', { key: 'u' }), { armed: 'restart' }), { type: 'cancel', pass: true });
+  assert.deepEqual(action(down('Escape', { key: 'Escape' }), { armed: 'update' }), { type: 'cancel' });
+  assert.equal(action(down('ShiftLeft', { shift: true, key: 'Shift' }), { armed: 'restart' }), null);
+});

@@ -21,6 +21,10 @@
 //   Opt + slot key           open or close that card's last lines
 //   Ctrl + 0 (Digit7, *)     the notes on the stage; Opt opens their card
 //   Ctrl + & (Digit1)        show or hide the key strip
+//   Cmd + r, then r          restart the staged session in place; the first
+//                            press shows why it is worth it, Esc cancels
+//   Cmd + u, then u          take in new desk code (cli.mjs update); the
+//                            first press shows what it would restart
 
 export const SLOTS = [
   { slot: 1, symbol: '(', code: 'Digit5' },
@@ -40,6 +44,12 @@ export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 // (KeyM on Dvorak and QWERTY alike) is taken by no menu of the window and
 // by no Hammerspoon hotkey. Rebinding the move is this line.
 export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
+// Restart and update arm the way a move does, Cmd + a letter, and act on
+// that letter pressed again alone: the first press shows what would happen
+// in the stage's head. Letters by what the layout types (`key`), which
+// with Cmd held is the layout's own letter (Cmd + KeyX logs "q" on
+// Dvorak), so the label holds on any layout.
+export const ARM_KEYS = { r: 'restart', u: 'update' };
 
 const BY_CODE = new Map(SLOTS.map((s) => [s.code, s.slot]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -53,7 +63,9 @@ const placeOf = (code) => (code === NOTES_KEY.code ? NOTES_KEY.slot : slotOf(cod
 
 const isMoveKey = ({ code, control, alt, shift, meta }) => code === MOVE_KEY.code && meta === MOVE_KEY.meta && !control && !alt && !shift;
 
-function bound(input, moving) {
+const letter = (input) => (typeof input.key === 'string' && input.key.length === 1 ? input.key.toLowerCase() : null);
+
+function bound(input, moving, armed) {
   const { code, control: ctrl, alt: opt, shift, meta } = input;
   const slot = placeOf(code);
   const plain = !ctrl && !opt && !shift && !meta;
@@ -61,6 +73,11 @@ function bound(input, moving) {
     if (slot != null && plain) return { type: 'move', slot };
     if (code === 'Escape' && plain) return { type: 'cancel' };
   }
+  if (armed) {
+    if (plain && ARM_KEYS[letter(input)] === armed) return { type: armed };
+    if (code === 'Escape' && plain) return { type: 'cancel' };
+  }
+  if (meta && !ctrl && !opt && !shift && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
@@ -74,11 +91,12 @@ function bound(input, moving) {
 // null: not the window's, pass it on. { type: 'none' }: the window's chord,
 // but its key-up or a held repeat, swallowed so it never reaches the session.
 // `pass`: the window acts on it and the key still goes on to the stage.
-// `moving`: a move waits for its slot key.
-export function action(input, { moving = false } = {}) {
-  const a = bound(input, moving);
+// `moving`: a move waits for its slot key. `armed`: a restart or an update
+// waits for its letter.
+export function action(input, { moving = false, armed = null } = {}) {
+  const a = bound(input, moving, armed);
   if (!a) {
-    if (moving && input.type === 'keyDown' && !MODIFIERS.has(input.code)) return { type: 'cancel', pass: true };
+    if ((moving || armed) && input.type === 'keyDown' && !MODIFIERS.has(input.code)) return { type: 'cancel', pass: true };
     return null;
   }
   if (input.type !== 'keyDown' || input.isAutoRepeat) return { type: 'none' };

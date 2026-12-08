@@ -142,5 +142,6 @@ export function describe(p, { serverUp = true, windowUp = true } = {}) {
   else if (!p.deps) lines.push('window: unchanged');
   if (p.holder === 'unknown') lines.push('holder: started by an older server, so its code is not known; `update --holder` restarts it onto this code at a quiet moment');
   else if (p.holder) lines.push(`holder: changed (${files(p.holder)}) and left running, since every session goes with it; at a quiet moment, \`update --holder\` stops everything and restores it, unsent text included`);
+  else if (serverUp) lines.push('holder: unchanged');
   return lines;
 }

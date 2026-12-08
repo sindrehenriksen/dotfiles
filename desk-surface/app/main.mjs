@@ -27,11 +27,14 @@
 import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer, defaultDir } from '../lib/client.mjs';
+import { nodeBinary } from '../lib/node.mjs';
+import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
+import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 import { logger, logFile } from '../lib/log.mjs';
@@ -61,6 +64,34 @@ function logError(event, e, fields = {}) {
 }
 const ms = () => Math.round(process.uptime() * 1000);
 
+// One window per state dir: started again (the launcher, `cli.mjs window`),
+// it brings the open one forward instead, and hands it a session to stage.
+// A screenshot run is its own.
+app.setPath('userData', path.join(dir, 'electron'));
+const single = shot || app.requestSingleInstanceLock({ argv: process.argv.slice(2) });
+if (!single) app.exit(0);
+app.on('second-instance', (_e, _argv, _cwd, extra) => {
+  const a = extra?.argv ?? [];
+  const i = a.indexOf('--stage');
+  if (i >= 0 && a[i + 1]) update(desk.stageId(d, a[i + 1]));
+  front('second start');
+});
+
+// The code this window and its page run, for `cli.mjs update`, which asks
+// the window to take in what changed (an ask newer than its start).
+const startedAt = Date.now();
+let lastAskAt = startedAt;
+let ownCode = { window: updates.code(updates.ROOT, 'window'), page: updates.code(updates.ROOT, 'page') };
+
+// Comes forward and takes focus: the owner asked for it (the launcher, a
+// jump from the notes). A screenshot run only logs it.
+function front(why) {
+  log('window-front', { why, shot: !!shot });
+  if (shot || !win || win.isDestroyed()) return;
+  win.show();
+  app.focus({ steal: true });
+}
+
 let d = desk.empty();
 try {
   d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), moving: false, said: null };
@@ -68,6 +99,7 @@ try {
 let win = null;
 let server = null;
 let grid = null;
+let lastCards = [];
 // The pty watched for each session id, by pid: a session started again
 // under the same id (the notes after the editor quits, a restore) is a new
 // pty to watch.
@@ -103,7 +135,7 @@ const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.se
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
-  d = next;
+  d = next.armed ? next : { ...next, armedText: null };
   save();
   toPage('desk', d);
   if (d.stage !== was.stage || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
@@ -136,13 +168,19 @@ async function attach() {
   server.onEvent(onServerEvent);
   server.socket.on('close', () => {
     server = null;
-    log('server-gone');
-    toPage('status', 'server gone; reconnecting');
-    setTimeout(reattach, 1000);
+    // A page reload drops the connection on purpose, to watch afresh.
+    if (!reconnecting) {
+      log('server-gone');
+      toPage('status', 'server gone; reconnecting');
+    }
+    setTimeout(reattach, reconnecting ? 0 : 1000);
+    reconnecting = false;
   });
   toPage('status', '');
+  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode }).catch(() => {});
   await tellServer();
 }
+let reconnecting = false;
 
 async function reattach() {
   try {
@@ -156,8 +194,13 @@ async function reattach() {
 
 async function poll() {
   if (!server) return;
-  const r = await server.request({ op: 'cards' });
+  const r = await server.request({ op: 'cards', window: true });
   if (!r.ok) return;
+  for (const a of r.asks ?? []) {
+    if (a.at <= lastAskAt) continue;
+    lastAskAt = a.at;
+    onAsk(a);
+  }
   const ids = r.cards.filter((c) => c.kind !== 'notes').map((c) => c.id);
   const notesId = r.cards.find((c) => c.kind === 'notes')?.id ?? null;
   // A session gone with the holder has no pty to watch until it is restored.
@@ -173,10 +216,16 @@ async function poll() {
   toPage('account', r.gone ? { gone: r.gone } : unseen);
   const next = desk.place(d, ids, notesId);
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
+  lastCards = r.cards;
   toPage('cards', r.cards);
   if (!poll.first) {
     poll.first = true;
     log('window-cards', { ms: ms(), cards: r.cards.length });
+    if (opt.stage) update(desk.stageId(d, opt.stage));
+  }
+  if (reloadedAt) {
+    log('window-reloaded', { ms: Date.now() - reloadedAt });
+    reloadedAt = null;
   }
 }
 
@@ -191,16 +240,109 @@ function logKey(input, a) {
 }
 
 function onInput(event, input) {
-  const a = action(input, { moving: d.moving });
+  const a = action(input, { moving: d.moving, armed: d.armed });
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') {
     const next = desk.apply(d, a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
-    log('key', { action: a.type, slot: a.slot, dir: a.dir, stage: d.stage });
+    log('key', { action: a.type, what: a.what, slot: a.slot, dir: a.dir, stage: d.stage });
+    if (a.type === 'arm') armed(a.what);
+    if (a.type === 'restart') restartStaged();
+    if (a.type === 'update') runUpdate(false);
   }
   logKey(input, a);
 }
+
+// Something the stage's head says until the next action (`armedText`), or
+// for a moment (`said`).
+const say = (text) => update({ ...d, said: text, saidAt: Date.now() });
+const hold = (text) => update({ ...d, armedText: text });
+
+// The first press of a restart or update: what the second would do.
+function armed(what) {
+  if (what === 'restart') {
+    const c = lastCards.find((x) => x.id === d.stage);
+    if (!c || c.kind !== 'claude') return hold('only a Claude Code session restarts');
+    return hold(c.stale ? `why: ${c.stale.join('; ')}` : 'nothing stale; it would restart anyway');
+  }
+  hold('checking what changed…');
+  runUpdate(true);
+}
+
+async function restartStaged() {
+  const id = d.stage;
+  const name = lastCards.find((x) => x.id === id)?.name || id;
+  say(`restarting ${name}…`);
+  try {
+    const r = await server.request({ op: 'restart', id }, 180000);
+    const x = r.ok ? r.result : { outcome: 'failed', why: r.error };
+    const secs = x.ms ? ` in ${(x.ms / 1000).toFixed(1)} s` : '';
+    say(x.outcome === 'restarted' ? `${name} restarted${secs}${x.textBack ? ', unsent text put back' : ''}` : `restart ${x.outcome}: ${x.why}`);
+  } catch (e) {
+    say(`restart failed: ${e.message}`);
+  }
+}
+
+// `cli.mjs update` under node, as a terminal would run it; its lines go to
+// the status line. A dry run fills the armed head instead.
+let nodePath = null;
+function runUpdate(dry) {
+  try {
+    nodePath ??= nodeBinary();
+  } catch (e) {
+    return dry ? hold(e.message) : say(e.message);
+  }
+  const p = spawn(nodePath, [path.join(updates.ROOT, 'cli.mjs'), 'update', '--dir', dir, ...(dry ? ['--dry-run'] : [])], { detached: !dry, stdio: ['ignore', 'pipe', 'pipe'] });
+  const lines = [];
+  p.stdout.setEncoding('utf8');
+  p.stdout.on('data', (chunk) => {
+    for (const l of chunk.split('\n').filter(Boolean)) {
+      lines.push(l);
+      if (!dry) toPage('status', `update: ${l}`);
+    }
+  });
+  p.stderr.on('data', (chunk) => lines.push(String(chunk).trim()));
+  p.on('close', () => {
+    if (!dry) return say(lines.at(-1) ?? 'update ended');
+    // Only what would change; "unchanged" parts are left out.
+    const what = lines.filter((l) => !/: unchanged$|: not open$/.test(l));
+    if (d.armed === 'update') hold(what.length ? what.join(' · ') : 'nothing changed');
+  });
+  if (!dry) say('updating…');
+}
+
+// An ask from the server (lib/update.mjs, cli.mjs): take in new code, show
+// a session, come forward, or close.
+function onAsk(a) {
+  log('window-ask', { kind: a.kind, id: a.id });
+  if (a.kind === 'show') {
+    update(desk.stageId(d, a.id));
+    front('show');
+  } else if (a.kind === 'front') front('asked');
+  else if (a.kind === 'quit') app.quit();
+  else if (a.kind === 'update') takeUpdate();
+}
+
+// The window's own part of an update: started again when its main code
+// changed, keeping focus if it had it; its page reloaded when only that did.
+function takeUpdate() {
+  const now = { window: updates.code(updates.ROOT, 'window'), page: updates.code(updates.ROOT, 'page') };
+  const w = updates.changed(ownCode.window, now.window);
+  const p = updates.changed(ownCode.page, now.page);
+  if (w?.length) {
+    log('window-relaunch', { files: w });
+    const args = process.argv.slice(1).filter((x, i, all) => x !== '--focus' && x !== '--stage' && all[i - 1] !== '--stage');
+    app.relaunch({ args: [...args, ...(win?.isFocused() ? ['--focus'] : [])] });
+    app.exit(0);
+  } else if (p?.length) {
+    log('window-reload', { files: p });
+    ownCode = now;
+    reloadedAt = Date.now();
+    win.webContents.reloadIgnoringCache();
+  }
+}
+let reloadedAt = null;
 
 // The stage's focus reports, for the session that just left it too: an
 // editor saves on losing focus and checks the file on gaining it.
@@ -267,16 +409,27 @@ function createWindow() {
   win.webContents.on('before-input-event', onInput);
   win.on('move', windowMoved);
   win.on('resize', windowMoved);
+  let loads = 0;
   win.webContents.on('did-finish-load', () => {
-    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY });
+    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS });
     toPage('desk', d);
+    // A reloaded page has no terminals: every pty is watched again, on a
+    // fresh connection, so none is streamed twice.
+    if (loads++ && server) {
+      reconnecting = true;
+      watched.clear();
+      server.socket.destroy();
+    }
   });
   win.loadFile(path.join(here, 'index.html'));
-  // Never takes focus: the window is clicked into when wanted, so nobody's
+  // Takes focus only when started to (--focus: the launcher, a jump from
+  // the notes); otherwise it is clicked into when wanted, so nobody's
   // typing lands in it by surprise.
   win.once('ready-to-show', () => {
-    log('window-shown', { ms: ms(), shot: !!shot });
-    if (!shot) win.showInactive();
+    log('window-shown', { ms: ms(), shot: !!shot, focus: !!opt.focus });
+    if (shot) return;
+    if (opt.focus) front('started to');
+    else win.showInactive();
   });
 }
 
@@ -367,6 +520,7 @@ if (shot) app.dock?.hide();
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => log('window-quit', { shot: !!shot }));
 app.whenReady().then(async () => {
+  if (!single) return;
   log('window-start', { ms: ms(), shot: !!shot });
   // A server that cannot start (no node on the login shell's PATH, say)
   // still gets a window that says so, and keeps trying.

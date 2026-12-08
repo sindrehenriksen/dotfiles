@@ -14,13 +14,15 @@
 //                               in no slot
 //     back:  id | null          what was staged before the notes
 //     strip: bool               the key strip shown
-//     said:  text | null }      what the last move step did, for a moment
+//     armed: 'restart' | 'update' | null
+//                               a restart or update waits for its letter
+//     said:  text | null }      what the last step did, for a moment
 //
 // A session gone with the holder keeps its place until it is restored,
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, open: [], notes: null, back: null, strip: true, said: null };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], notes: null, back: null, strip: true, said: null };
 }
 
 function trim(slots) {
@@ -85,6 +87,7 @@ export function move(d, slot) {
 }
 
 export function cancel(d) {
+  if (d.armed) return { ...d, armed: null, said: `${d.armed} cancelled` };
   return d.moving ? { ...d, moving: false, said: 'move cancelled' } : d;
 }
 
@@ -107,12 +110,25 @@ export function toggleOpen(d, slot) {
   return { ...d, open, moving: false };
 }
 
-// What a move step said lasts until the next action, and any action but a
-// move ends a waiting one.
+// A session staged by its id, as a jump from the notes asks: only one that
+// holds a place.
+export function stageId(d, id) {
+  if (!d.slots.includes(id)) return d;
+  return { ...d, stage: id, moving: false, armed: null };
+}
+
+// What a step said lasts until the next action, and any action but a move
+// ends a waiting move; any but its own letter ends an armed restart or
+// update. The restart and the update themselves are the window's to run.
 export function apply(d, a) {
   const was = { ...d, said: null };
   const next = (() => {
     switch (a.type) {
+      case 'arm':
+        return { ...was, armed: a.what };
+      case 'restart':
+      case 'update':
+        return was;
       case 'focus':
         return focus(was, a.slot);
       case 'cycle':
@@ -132,5 +148,5 @@ export function apply(d, a) {
     }
   })();
   if (!next) return d;
-  return a.type === 'move' ? next : { ...next, moving: false };
+  return { ...next, moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
 }

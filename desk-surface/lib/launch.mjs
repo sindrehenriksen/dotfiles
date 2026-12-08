@@ -14,8 +14,8 @@ import path from 'node:path';
 
 // Variables a hosted process must not inherit from whatever started the
 // server: another session's identity, a terminal it is not in, another
-// seat's config.
-export const SCRUB = [/^CLAUDE/, /^__CLAUDE/, /^ANTHROPIC_/, /^DESK_/, /^__DESK/, /^GHOSTTY_/, /^TERM_PROGRAM/, /^TERMINFO$/, /^TMUX/, /^ITERM/];
+// seat's config, a restart tool's force flag.
+export const SCRUB = [/^CLAUDE/, /^__CLAUDE/, /^ANTHROPIC_/, /^DESK_/, /^__DESK/, /^GHOSTTY_/, /^TERM_PROGRAM/, /^TERMINFO$/, /^TMUX/, /^ITERM/, /^RESTARTABLE_/, /^RESTART_SESSION_FORCE$/];
 
 export function scrubbed(env = process.env) {
   const out = {};
