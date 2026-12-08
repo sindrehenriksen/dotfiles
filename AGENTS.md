@@ -18,6 +18,7 @@ Load-bearing prose waits for the owner; the rest is pushed to `main` when it is 
 ## Key entry points
 
 - `setup.sh` — general machine setup; nothing work-specific
+- `desk-surface/` — the window that hosts Claude Code sessions; starting a session in it, moving one in or out, and restarting one are in its README, "For agents"
 - `~/.secrets.env` — untracked personal secrets (chmod 600, `export KEY=VALUE` format); sourced by shell configs. Work secrets are kept outside this repo and outside `~`.
 - `~/.shellrc.early` and `~/.gitconfig.local` — untracked hooks the shell and git configs pull in if present. Machine-local setup goes there rather than in a tracked file.
 

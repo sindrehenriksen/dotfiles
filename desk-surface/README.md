@@ -14,10 +14,10 @@ node_modules/.bin/electron app/main.mjs --dir /tmp/desk
 node measure/desk-scratch.mjs stop --dir /tmp/desk
 ```
 
-For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surface` (under `$XDG_STATE_HOME` when set), which survives a restart.
+For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surface` (`$DESK_SURFACE_DIR`, else under `$XDG_STATE_HOME`, when set), which survives a restart. Real use runs from the main dotfiles checkout, never a worktree, after `npm ci` there. On macOS, `launcher/make-app.sh` builds "Desk Surface.app" into `~/Applications`, so Cmd + Space and its name opens the window, or brings the open one forward; `node cli.mjs window --focus` does the same from a shell.
 
 ```
-node_modules/.bin/electron app/main.mjs
+node cli.mjs window --focus
 node cli.mjs open --cwd <dir> --seat <config dir> [--resume <session id>]   # a Claude Code session
 node cli.mjs shell --cwd <dir>                                              # a plain shell
 node cli.mjs list                                                           # what runs, by desk id
@@ -31,6 +31,19 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The 
 **Moving a session in.** End it where it runs (`/exit`; `/status` shows its session id), then `node cli.mjs open --cwd <its dir> --seat <its config dir> --resume <session id>`. `open` refuses while any process is still on that session.
 
 **Taking one back out.** End it in the desk (`/exit` on the stage, or `node cli.mjs kill --id <desk id>`), then in a terminal, in its `cwd` with `CLAUDE_CONFIG_DIR` at its `seat`: `claude --resume <sessionId>`, all three from `<dir>/restore.json`. A session closed this way stays closed on a restore.
+
+**Taking in new code.** After a pull, `node cli.mjs update` (or Cmd + u, u in the window) does the least that takes it in: the page reloads, the server restarts in place while every session keeps running, and `npm ci` runs first when the lockfile moved. A change to the holder is said, never acted on: `update --holder`, at a quiet moment, stops everything and restores it with unsent text, losing any turn in progress. `--dry-run` says what it would do.
+
+**Restarting a session** onto a new Claude Code: Cmd + r, r on the staged one, or `node cli.mjs restart --id <desk id>`. It keeps its place, seat, flags and unsent text, and is refused while the session works or asks. A card names what a restart would bring in (`restart: <reason>`, from `claude/session-stale.sh`). A session with a reason that has sat at its prompt for an hour, off the stage, untyped in, with nothing asked or running in the background, is restarted on its own, one at a time, logged with its reason; its card says so until its next turn. In `<dir>/settings.json`, `{"autoRestart": false}` turns that off and `autoRestartIdleMinutes` sets the hour.
+
+## For agents
+
+All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
+
+- **Start a session in the desk:** `open --cwd <dir> --seat <config dir>`; `list` gives its desk id.
+- **Move one in:** `/exit` it where it runs, then `open --cwd <its dir> --seat <its config dir> --resume <session id>`. Out: "Taking one back out" above.
+- **Is it here:** `where --session <session id>`; `show --session <session id>` stages it and brings the window forward.
+- **Restart one in place:** `restart --session <session id>`. `claude/restart-session.sh` and `claude/session-stale.sh` take this path on their own for a session the desk hosts.
 
 ## After a crash or a restart
 
@@ -69,6 +82,11 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A restore scrubs the caller's Claude Code and API variables from what it starts (it may run inside a session); what the saved environment set comes back.
 - A screen rebuilt from a trimmed ring is redrawn with a resize there and back, when the server attaches and when a window starts watching.
 - The log records what happened, never what was typed: a reply by its length, a dropped key by its count.
+- New code comes in part by part, each part known by the files it loads and the package versions pinned (`lib/update.mjs`). The holder is never restarted by an update, since every session goes with it.
+- A hook's line only gains fields, so a server one version older or newer reads it.
+- Restart and update are armed keys: Cmd + r, then r; Cmd + u, then u. Anything else cancels, as a move does.
+- A session restarts on its own only with a reason from `session-stale.sh`, after an hour idle at its prompt, off the stage, untyped in and with nothing asked or running behind it; one at a time, at most once in six hours, never for the desk's own code.
+- One window per state dir; opening it again brings the open one forward.
 
 ## Restore
 

@@ -38,6 +38,7 @@ Review the pulled diff and apply what's needed:
 - **Setup scripts** (`setup.sh`): name the affected sections and what they would install, for the user to run.
 - **Shell configs**: nudge user to reload shell or source the changed file.
 - **Tool configs** (nvim plugins, ghostty, etc.): note if restart/reload/install is needed.
+- **Desk surface** (`desk-surface/`): when it is running, `node desk-surface/cli.mjs update --dry-run` says what the pull needs taken in, and `update` does it without losing a session (npm ci included); a holder change waits for `update --holder` at a quiet moment, the user's call.
 - **Quick wins**: if something is easy to verify (alias, keybinding, setting), test it or prompt the user to.
 
 ## Finish

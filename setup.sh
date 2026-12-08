@@ -129,6 +129,13 @@ agent-browser install
 # official installer auto-updates and tracks latest.
 command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 
+#### Desk surface (desk-surface/README.md)
+# Its packages install into this checkout, which it runs from; after a pull,
+# `node cli.mjs update` takes in new code, npm ci included.
+(cd ~/dotfiles/desk-surface && npm ci)
+# if mac: "Desk Surface.app" in ~/Applications, for Cmd + Space
+~/dotfiles/desk-surface/launcher/make-app.sh
+
 #### MCP servers (shared / non-org-specific)
 # Playwright (browser automation) — kept alongside agent-browser for now.
 # Pinned: an unpinned npx fetches whatever the registry serves at each
