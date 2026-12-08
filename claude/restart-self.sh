@@ -154,9 +154,8 @@ fi
 
 # --- first press ---
 
-export RESTARTABLE_FROM_INSIDE=1
 errf="$(mktemp)"
-reasons="$(CLAUDE_CONFIG_DIR="$CONFIG_DIR" "$STALE_BIN" --check "$id" 2> "$errf" < /dev/null)"
+reasons="$(RESTARTABLE_FROM_INSIDE=1 CLAUDE_CONFIG_DIR="$CONFIG_DIR" "$STALE_BIN" --check "$id" 2> "$errf" < /dev/null)"
 rc=$?
 why="$(tr '\n' ' ' < "$errf" | sed 's/^session-stale: //; s/[[:space:]]*$//')"
 rm -f "$errf"

@@ -76,7 +76,7 @@ export GHOSTTY_UPDATE_CALLER_SECS=3 GHOSTTY_UPDATE_CONFIRM_WAIT_SECS=8
 export GHOSTTY_UPDATE_LAUNCH_SECS=2 GHOSTTY_UPDATE_RESTORE_SECS=2 GHOSTTY_UPDATE_PROMPT_SECS=3
 export GHOSTTY_UPDATE_CONFIRM_SECS=3 GHOSTTY_UPDATE_TAB_TIMEOUT_SECS=5
 export REOPEN_CONFIRM_SECS=5
-unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS DESK_CONFIG
+unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS DESK_CONFIG RESTARTABLE_FORCE
 ln -sf "$(command -v bash)" "$TMP/bin/claude"
 export TMP PROJ_DIR TRANSCRIPTS RECORDER PLATFORM="$HERE/lib/platform.sh"
 
@@ -181,6 +181,7 @@ EOF
 cat > "$DESK_OPEN_TAB_BIN" << 'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >> "$TMP/opened"
+printf '%s\n' "${RESTARTABLE_FORCE-}${restartable_force-}" >> "$TMP/opener-force"
 [ -e "$TMP/opener-fails" ] && { echo "DeskOpenTab: no frontmost Ghostty window" >&2; echo false; exit 1; }
 [ -e "$TMP/no-resume" ] && { echo true; exit 0; }
 source "$TMP/spawn.sh"
@@ -259,6 +260,7 @@ case "$1" in
 		fi ;;
 	launch)
 		echo launch >> "$TMP/app.log"
+		printf '%s\n' "${RESTARTABLE_FORCE-}${restartable_force-}" >> "$TMP/launch-force"
 		[ -e "$TMP/no-launch" ] && exit 1
 		[ -s "$TMP/installed" ] || { echo "Unable to find application named 'Ghostty'"; exit 1; }
 		touch "$TMP/running"
@@ -309,7 +311,8 @@ fresh() {
 		"$TMP/tab.log" "$TMP/opened" "$TMP/brew.log" "$TMP/app.log" "$TMP/notified" "$TMP/detached" \
 		"$TMP/before-job" "$TMP/quit-refused" "$TMP/no-resume" "$TMP/outdated" "$TMP/procs-extra" "$TMP/restore" \
 		"$TMP/on-fetch" "$TMP/quit-fails" "$TMP/dialog-checks" "$TMP/confirm-quit" "$TMP/no-launch" "$TMP/opener-fails" \
-		"$TMP/quit-delivered" "$TMP/dialog-unknown" "$TMP/hs-down" "$TMP/no-ax" "$TMP/quit-kills-hs"
+		"$TMP/quit-delivered" "$TMP/dialog-unknown" "$TMP/hs-down" "$TMP/no-ax" "$TMP/quit-kills-hs" \
+		"$TMP/launch-force" "$TMP/opener-force"
 	rm -rf "$TMP/state"/*
 	echo ghostty@tip > "$TMP/installed"
 	touch "$TMP/running"
@@ -391,6 +394,25 @@ printf '{"type":"user","timestamp":"%s","toolUseResult":{"scheduledFor":%s}}\n' 
 	"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$(((now_s + 600) * 1000))" >> "$TRANSCRIPTS/$b.jsonl"
 CLAUDE_CODE_SESSION_ID="$b" run_update --dry-run --to ghostty
 assert_has "...but not the check for what is scheduled in it" "($b): it has a wakeup due at" "$out"
+
+echo "=== --force reaches this run's checks only, never what Ghostty or a session starts with ==="
+fresh
+a=$(uuid)
+pa=$(spawn "$a" busy)
+tabs "$pa"
+run_update --force --to ghostty
+assert_eq "a busy session is stopped under --force" "gone" "$(alive "$pa")"
+assert_eq "...Ghostty, relaunched, does not carry the flag" "launch:" "launch:$(cat "$TMP/launch-force" 2> /dev/null)"
+assert_eq "...nor the tab its session is reopened in" "opened:" "opened:$(cat "$TMP/opener-force" 2> /dev/null)"
+assert_has "...which did reopen it" "claude --resume '$a'" "$(cat "$TMP/opened" 2> /dev/null)"
+fresh
+a=$(uuid)
+pa=$(spawn "$a" busy)
+tabs "$pa"
+RESTARTABLE_FORCE=1 restartable_force=1 run_update --to ghostty
+assert_eq "a flag inherited from the environment forces nothing: exit 1" "1" "$rc"
+assert_has "...the busy session refused" "($a): not idle: its status is busy" "$out"
+assert_eq "...and still running" "alive" "$(alive "$pa")"
 
 echo "=== Claude Code under Ghostty that no reader reports refuses the update ==="
 fresh

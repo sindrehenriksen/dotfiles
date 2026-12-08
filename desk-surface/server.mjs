@@ -792,7 +792,7 @@ function settings() {
 // session's seat and this state dir, so it knows the desk hosts it.
 const staleBin = process.env.DESK_SURFACE_STALE_BIN || path.join(here, '..', 'claude', 'session-stale.sh');
 // A force or inside-flag the server inherited would wave the checks through.
-const NOT_FOR_CHECKS = ['RESTARTABLE_FORCE', 'RESTART_SESSION_FORCE', 'RESTARTABLE_FROM_INSIDE'];
+const NOT_FOR_CHECKS = ['RESTART_SESSION_FORCE', 'RESTARTABLE_FROM_INSIDE'];
 function stale(rec, sid, { check = false, known = '' } = {}) {
   return new Promise((resolve) => {
     const args = [...(check ? ['--check'] : []), sid, ...(known ? [known] : [])];

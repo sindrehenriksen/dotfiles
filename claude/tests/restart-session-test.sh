@@ -51,7 +51,7 @@ export RESTART_SESSION_PROMPT_SECS=2
 export RESTART_SESSION_CONFIRM_SECS=0
 # The tab-typing path is macOS's; the marker path has its own section below.
 export RESTART_SESSION_MODE=tab
-unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS RESTARTABLE_FORCE RESTART_SESSION_FORCE
+unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS RESTART_SESSION_FORCE
 # The desk surface: hosts what $TMP/desk-hosts lists (`<id>\t<desk id>\t<state>`),
 # nothing by default; a restart there logs its arguments and answers with
 # $TMP/desk-restart (its exit code, then its JSON line).

@@ -30,7 +30,6 @@ const root = fs.realpathSync(scratchRoot('update'));
 const copy = path.join(root, 'checkout', 'desk-surface');
 const state = path.join(root, 'state');
 const result = { root };
-delete process.env.RESTARTABLE_FORCE;
 delete process.env.RESTART_SESSION_FORCE;
 
 // The copy: this checkout's code, node_modules linked, the session tools

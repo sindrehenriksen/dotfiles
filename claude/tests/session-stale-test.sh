@@ -29,7 +29,7 @@ cleanup() {
 trap cleanup EXIT
 
 # A force left in the caller's environment would wave every busy check through.
-unset RESTARTABLE_FORCE RESTART_SESSION_FORCE
+unset RESTART_SESSION_FORCE
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/config"
 export CLAUDE_SESSION_STORE="$TMP/store"
