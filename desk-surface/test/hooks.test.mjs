@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { hookState, cardState, hooksPlugin, HOOK_EVENTS, lastHook } from '../lib/claude.mjs';
+import { hookState, cardState, hooksPlugin, HOOK_EVENTS, HOOK_VERSION, lastHook } from '../lib/claude.mjs';
 
 test('each hook event says what the session is doing, or nothing', () => {
   assert.equal(hookState({ ev: 'UserPromptSubmit' }), 'working');
@@ -63,6 +63,13 @@ test('the last hook that says something, from the tail of a hook file', () => {
   assert.equal(lastHook(''), null);
 });
 
+test('a hook line from a hook one version older or newer reads the same', () => {
+  // Older: no version. Newer: fields and events this server does not know.
+  assert.deepEqual(lastHook('{"t":1,"ev":"Stop"}'), { state: 'idle', t: 1, ev: 'Stop' });
+  const newer = ['{"v":1,"t":2,"ev":"PreToolUse","tool":"Bash"}', '{"v":2,"t":3,"ev":"PermissionRequest","tool":"Bash","mode":"x","extra":{"a":1}}', '{"v":2,"t":4,"ev":"SomeNewEvent"}'].join('\n');
+  assert.deepEqual(lastHook(newer), { state: 'permission', t: 3, ev: 'PermissionRequest', tool: 'Bash' });
+});
+
 test('the plugin names every event with one command, and the hook script records a line and prints nothing', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
   const script = new URL('../hook.mjs', import.meta.url).pathname;
@@ -82,6 +89,7 @@ test('the plugin names every event with one command, and the hook script records
   });
   assert.equal(out, '');
   const line = JSON.parse(fs.readFileSync(path.join(hookDir, 's1.ndjson'), 'utf8'));
+  assert.equal(line.v, HOOK_VERSION);
   assert.equal(line.ev, 'PreToolUse');
   assert.equal(line.tool, 'Bash');
   assert.equal(line.sid, 'sid-1');

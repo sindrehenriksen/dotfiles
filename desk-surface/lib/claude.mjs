@@ -546,6 +546,13 @@ export function hookState({ ev, type, tool, agent }) {
   }
 }
 
+// The hook line's version (hook.mjs writes it as `v`). The line only ever
+// gains fields, and readers ignore fields and events they do not know, so
+// a hook, which runs fresh from disk, and a server one version older or
+// newer read each other. A change that alters what an existing field means
+// is a new field instead.
+export const HOOK_VERSION = 1;
+
 // The last line of a hook file that says something, as { state, t, ev, tool }.
 export function lastHook(text) {
   const rows = text.split('\n');

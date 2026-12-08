@@ -26,7 +26,9 @@ process.stdin.on('end', () => {
   try {
     if (!dir || !id || !/^[\w.-]+$/.test(id)) return fail('no desk id or hooks dir');
     const p = JSON.parse(input);
-    const rec = { t, ev: p.hook_event_name, type: p.notification_type, tool: p.tool_name, sid: p.session_id, agent: p.agent_id };
+    // v is HOOK_VERSION in lib/claude.mjs (the protocol is described
+    // there), written out so a hook loads nothing.
+    const rec = { v: 1, t, ev: p.hook_event_name, type: p.notification_type, tool: p.tool_name, sid: p.session_id, agent: p.agent_id };
     fs.appendFileSync(path.join(dir, `${id}.ndjson`), JSON.stringify(rec) + '\n', { mode: 0o600 });
   } catch (e) {
     fail(e.message);
