@@ -13,7 +13,7 @@ Always call it by that bare name, as in the commands below, never by a path: the
 ## Steps
 
 1. **Always run `reopen-sessions.sh --dry-run` first.** It opens nothing and writes nothing.
-2. **Show the user the list**, grouped: what would be reopened (saying which go back into their restored tab and which into a new one, from `placement` or the detail), what is already running, what is idle (with each one's last-message date), and any failures with their reason. Use names, not ids, with the date in plain words ("last message Friday"); keep ids for the follow-up command.
+2. **Show the user the list**, grouped: what would be reopened (saying which go back into their restored tab and which into a new one, from `placement` or the detail), what is already running, what the desk surface hosts, what is idle (with each one's last-message date), and any failures with their reason. Use names, not ids, with the date in plain words ("last message Friday"); keep ids for the follow-up command.
 3. **Then act on what they asked.**
    - Asked to reopen: run `reopen-sessions.sh` straight after showing the list, without asking again, unless the dry run holds a surprise worth a word first: more than a handful to open, or failures.
    - Asked only what was open: stop after the list.
@@ -26,7 +26,7 @@ One tab-separated line per session, then a summary line:
 
 ```
 <status>  <id>  <last message YYYY-MM-DD HH:MM>  <idle working days>  <name>  <cwd>  <detail>
-summary   dry_run=… opened=… restored_tab=… rang=… would_open=… running=… idle=… failed=… older_orphans=… ended_deliberately=… idle_after_working_days=N(source) went_down_after=… booted=…
+summary   dry_run=… opened=… restored_tab=… rang=… would_open=… running=… idle=… failed=… desk=… older_orphans=… ended_deliberately=… idle_after_working_days=N(source) went_down_after=… booted=…
 ```
 
 `--json` gives the same as `{summary, sessions: [...]}`; prefer it when you need to pick fields out.
@@ -36,6 +36,7 @@ summary   dry_run=… opened=… restored_tab=… rang=… would_open=… runnin
 | `would-open` | dry run: this one would be resumed |
 | `opened` | resumed in its restored tab or a background tab (`placement` in JSON: `restored-tab` or `new-tab`; the detail says why a new tab was used); `confirmed_live` (JSON) or the detail says whether it has come up yet, and `bell_rung` or the detail whether its tab got the bell |
 | `running` | was open at the shutdown and is already live again; left alone |
+| `desk` | hosted in the desk surface: running there, or stopped there and left to the desk's own restore (`node ~/dotfiles/desk-surface/cli.mjs restore`); never opened in a tab. Asked for by id (`--session`), a stopped one opens in a tab like any other |
 | `idle` | its last human message is at least the threshold in working days old; listed, not opened |
 | `failed` | not opened; the detail says why (a malformed id, a missing cwd or transcript, a timeout, a locked screen, the tab helper declining) |
 

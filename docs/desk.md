@@ -182,7 +182,7 @@ The session is resolved as `desk-follow` resolves one, and the sender recorded i
 
 ## The desk surface
 
-`desk-surface/` is one window over Claude Code sessions it hosts itself, the notes pinned among them; its README has how to run it, take in new code and restart a session, and a "For agents" block for starting a session there or moving one in or out. Desk's session tools see it: `restart-session.sh` restarts a session it hosts in place, `session-stale.sh` names the reason and leaves the restart to it, `reopen-sessions.sh` leaves its sessions to its own restore, and `gx` on a session name stages it in the window when it hosts that session, else jumps to the tab as before.
+`desk-surface/` is one window over Claude Code sessions it hosts itself, the notes pinned among them; its README has how to run it, take in new code and restart a session, and a "For agents" block for starting a session there or moving one in or out. Desk's session tools see it: `restart-session.sh` restarts a session it hosts in place, `session-stale.sh` names the reason and leaves the restart to it, `reopen-sessions.sh` leaves the sessions running there alone and those stopped there to its own restore (unless asked for one by id, which opens it in a tab), and `gx` on a session name stages it in the window when it hosts that session, else jumps to the tab as before.
 
 ## Login expiry
 
