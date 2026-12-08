@@ -14,9 +14,8 @@
 //                       until one does
 //       file, args      what was started
 //       env             { set, unset }: how its environment differed from
-//                       the server's with Claude Code's own variables
-//                       scrubbed (sessionEnv), names only for what it
-//                       dropped
+//                       a fresh login shell's base (sessionEnv), names
+//                       only for what it dropped
 //       kind            'claude', or 'shell' for a plain shell (no
 //                       session id; comes back in `cwd`, kept current)
 //       state, stateTool, stateAt
@@ -37,7 +36,7 @@
 // paste `unsent` into the box.
 import fs from 'node:fs';
 import path from 'node:path';
-import { scrubbed } from './launch.mjs';
+import { loginBase } from './launch.mjs';
 
 export function load(dir) {
   try {
@@ -154,13 +153,13 @@ export function envFrom(delta, base = process.env) {
 }
 
 // The environment a session is started again with: the saved difference on
-// top of the caller's with the caller's Claude Code identity and API
-// settings scrubbed (lib/launch.mjs), since a restore may run from inside a
-// Claude Code session. What the saved difference sets comes back, and a
-// Claude Code session always gets its own seat. The difference is saved
-// against the scrubbed environment too (server.mjs, startedRecord).
+// top of what a fresh login shell gets (lib/launch.mjs, loginBase), never
+// the caller's, since a restore may run from inside a Claude Code session.
+// What the saved difference sets comes back, and a Claude Code session
+// always gets its own seat. The difference is saved against the same base
+// (server.mjs, startedRecord).
 export function sessionEnv(rec, env = process.env) {
-  const out = envFrom(rec.env ?? { set: {}, unset: [] }, scrubbed(env));
+  const out = envFrom(rec.env ?? { set: {}, unset: [] }, loginBase(env));
   if (rec.kind !== 'shell' && rec.seat) out.CLAUDE_CONFIG_DIR = rec.seat;
   return out;
 }

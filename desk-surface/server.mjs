@@ -694,7 +694,7 @@ function startedRecord(id, launch, meta) {
     file: launch.file,
     args: records[id]?.args ?? launch.args,
     terminal: launches.isTerminal(launch),
-    env: records[id]?.env ?? restore.envDelta(env, launches.scrubbed(process.env)),
+    env: records[id]?.env ?? restore.envDelta(env, launches.loginBase(process.env)),
     cols: launch.cols,
     rows: launch.rows,
     pid: meta.pid,

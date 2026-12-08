@@ -25,7 +25,7 @@ node cli.mjs list                                                           # wh
 node cli.mjs log [--n 40]                                                   # the last events
 ```
 
-The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The shell sessions start in is `shell` in `<dir>/launch.json`, else `$SHELL`; `env` and `args` there go to every hosted process.
+The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The shell sessions start in is `shell` in `<dir>/launch.json`, else `$SHELL`; `env` there goes to every hosted process, on top of a fresh login shell's environment, and `args` to every `claude` the desk starts.
 
 **Stopping.** Closing the window (Cmd+Q) stops only the window: every session keeps running under the holder, and the window picks them up when started again. `node cli.mjs stop` ends every session, the holder and the server; `restore` brings them back.
 
@@ -100,7 +100,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - The server, holder and hooks run under node, never Electron: under Electron each hook outlived its event and every one waited out its timeout. The window asks the login shell for node, as a terminal would find it.
 - A session runs elsewhere when a live process has it in `<seat>/sessions/<pid>.json`, Claude Code's own record, which also covers plain `claude`, `-c` and the picker. `open --resume` and `restore` refuse while one does; nothing reads command lines.
 - One server per state dir: a second one refuses to start and says so.
-- A restore scrubs the caller's Claude Code and API variables from what it starts (it may run inside a session); what the saved environment set comes back.
+- What the desk starts gets the environment a fresh login shell would, never its starter's (`restore` may run inside a Claude Code session, on another seat): who and where the user is, the locale, the agent socket and the system PATH are kept, the login shell sets the rest, and `env` in `launch.json` and what a saved session set come back on top (`lib/launch.mjs`, `loginBase`). A clean base rather than a list of variables to strip, which would grow with every account variable.
 - A screen rebuilt from a trimmed ring is redrawn with a resize there and back, when the server attaches and when a window starts watching.
 - The log records what happened, never what was typed: a reply by its length, a dropped key by its count.
 - New code comes in part by part, each part known by the files it loads and the package versions pinned (`lib/update.mjs`). The holder is never restarted with the rest, since every session goes with it: only on its own confirmation, which repeats the cost and asks once more while a session is mid-turn or asking.

@@ -14,23 +14,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resumeArgs } from './claude.mjs';
 
-// Variables a hosted process must not inherit from whatever started the
-// server: another session's identity, a terminal it is not in, another
-// seat's config, a restart tool's force flag.
-export const SCRUB = [/^CLAUDE/, /^__CLAUDE/, /^ANTHROPIC_/, /^DESK_/, /^__DESK/, /^GHOSTTY_/, /^TERM_PROGRAM/, /^TERMINFO$/, /^TMUX/, /^ITERM/, /^RESTARTABLE_/, /^RESTART_SESSION_FORCE$/];
+// What a hosted process starts from: what the system hands a terminal app
+// for its login shell, never the environment of whoever started the server
+// (`restore` run inside a Claude Code session, on another seat, after an
+// account switch). Who and where the user is, the locale, the agent socket
+// and the desktop session are kept from the server's environment; PATH is
+// the system's; everything else, the account and its seat included, is the
+// login shell's to set, as in a fresh terminal tab.
+const KEEP = [/^(HOME|USER|LOGNAME|SHELL|TMPDIR|SSH_AUTH_SOCK|LANG|__CF_USER_TEXT_ENCODING)$/, /^LC_/, /^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$/];
+const SYSTEM_PATH = { darwin: '/usr/bin:/bin:/usr/sbin:/sbin' };
 
-export function scrubbed(env = process.env) {
+export function loginBase(env = process.env, platform = process.platform) {
   const out = {};
-  for (const [k, v] of Object.entries(env)) if (!SCRUB.some((re) => re.test(k))) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (KEEP.some((re) => re.test(k))) out[k] = v;
+  out.PATH = SYSTEM_PATH[platform] ?? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
   return out;
 }
 
-export function baseEnv(env = process.env) {
-  return Object.assign(scrubbed(env), { TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+export function baseEnv(env = process.env, platform = process.platform) {
+  return Object.assign(loginBase(env, platform), { TERM: 'xterm-256color', COLORTERM: 'truecolor' });
 }
 
 // <state dir>/launch.json: `shell`, and optionally `env` (variables every
-// hosted process gets, after the scrub) and `args` (added to every
+// hosted process gets, on top of loginBase) and `args` (added to every
 // `claude`), which is how a scratch state dir keeps the sessions it opens
 // out of the owner's real state.
 export function config(dir, env = process.env) {

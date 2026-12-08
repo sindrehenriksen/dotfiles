@@ -8,9 +8,19 @@ import * as launch from '../lib/launch.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
 
-test('a hosted process inherits no session identity, terminal or seat from the server', () => {
-  const env = launch.baseEnv({ PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/x', CLAUDECODE: '1', GHOSTTY_RESOURCES_DIR: '/g', TERM_PROGRAM: 'ghostty', DESK_SURFACE_ID: 's1', __CLAUDE_FN_SHELL: '1', TERM: 'xterm-ghostty' });
-  assert.deepEqual(env, { PATH: '/bin', HOME: '/h', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+test('a hosted process starts from what a fresh login shell gets, never from whoever started the server', () => {
+  // As `restore` run from inside a Claude Code session on a work seat sees it.
+  const starter = {
+    HOME: '/h', USER: 'u', LOGNAME: 'u', SHELL: '/bin/zsh', TMPDIR: '/t/', LANG: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', SSH_AUTH_SOCK: '/s/agent', __CF_USER_TEXT_ENCODING: '0x1F5:0x0:0x0',
+    PATH: '/h/.local/bin:/opt/homebrew/bin:/usr/bin:/bin', CLAUDE_CONFIG_DIR: '/h/.claude-work', CLAUDECODE: '1', GH_CONFIG_DIR: '/h/.config/gh-work', DESK_CONFIG: '/c', __DESK_SWITCHED_CONFIG: '/c',
+    GHOSTTY_RESOURCES_DIR: '/g', TERM_PROGRAM: 'ghostty', TERM: 'xterm-ghostty', __CLAUDE_FN_SHELL: '1', RESTART_SESSION_FORCE: '1', SOME_EXPORT: 'x',
+  };
+  const who = { HOME: '/h', USER: 'u', LOGNAME: 'u', SHELL: '/bin/zsh', TMPDIR: '/t/', LANG: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', SSH_AUTH_SOCK: '/s/agent', __CF_USER_TEXT_ENCODING: '0x1F5:0x0:0x0' };
+  assert.deepEqual(launch.baseEnv(starter, 'darwin'), { ...who, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+  // On Linux the desktop session's own variables stay too.
+  const linux = launch.loginBase({ ...starter, DISPLAY: ':0', XDG_RUNTIME_DIR: '/run/user/1000', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' }, 'linux');
+  assert.deepEqual([linux.DISPLAY, linux.XDG_RUNTIME_DIR, linux.DBUS_SESSION_BUS_ADDRESS, linux.GH_CONFIG_DIR], [':0', '/run/user/1000', 'unix:path=/run/user/1000/bus', undefined]);
+  assert.equal(linux.PATH, '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin');
 });
 
 test('a Claude Code session runs `claude` in the interactive login shell, on its seat', () => {
@@ -59,14 +69,14 @@ test('the shell comes from launch.json, else $SHELL', () => {
   fs.rmSync(dir, { recursive: true });
 });
 
-test('launch.json variables and arguments reach every hosted process, past the scrub', () => {
+test('launch.json variables and arguments reach every hosted process, on top of the login base', () => {
   const dir = tmp();
   assert.deepEqual(launch.config(dir, {}), { shell: '/bin/zsh', env: {}, args: [] });
   fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ env: { CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x' }, args: ['--settings', '/f'] }));
   const c = launch.config(dir, {});
   const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', args: c.args, env: { PATH: '/bin', CLAUDECODE: '1' }, setEnv: c.env });
   assert.deepEqual(launch.claudeArgsOf(l.args), ['--settings', '/f', '--session-id', 'u1']);
-  assert.deepEqual(l.env, { PATH: '/bin', TERM: 'xterm-256color', COLORTERM: 'truecolor', CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x', CLAUDE_CONFIG_DIR: '/seat' });
+  assert.deepEqual(l.env, { ...launch.baseEnv({}), CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x', CLAUDE_CONFIG_DIR: '/seat' });
   assert.equal(launch.shellLaunch({ id: 'sh', cwd: '/w', shell: '/bin/zsh', env: { PATH: '/bin' }, setEnv: c.env }).env.XDG_STATE_HOME, '/x');
   fs.rmSync(dir, { recursive: true });
 });

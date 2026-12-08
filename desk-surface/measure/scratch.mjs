@@ -48,7 +48,8 @@ export function launch({ root, id, configDir = process.env.CLAUDE_CONFIG_DIR, ex
   const settingsFile = path.join(root, `${id}.settings.json`);
   fs.writeFileSync(settingsFile, JSON.stringify(settings), { mode: 0o600 });
 
-  const env = baseEnv();
+  // The binary started directly has no login shell to set PATH.
+  const env = { ...baseEnv(), PATH: process.env.PATH };
   Object.assign(env, {
     CLAUDE_CONFIG_DIR: configDir,
     CLAUDE_CODE_NO_FLICKER: '1',

@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as restore from '../lib/restore.mjs';
 import * as notes from '../lib/notes.mjs';
 import { runningOn, processStart } from '../lib/claude.mjs';
-import { scrubbed } from '../lib/launch.mjs';
+import { loginBase } from '../lib/launch.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
 
@@ -28,24 +28,24 @@ test('the restore file round-trips, is private, and leaves no temp file', () => 
   fs.rmSync(dir, { recursive: true });
 });
 
-test('a restored session gets neither the caller\'s Claude Code identity nor its API settings', () => {
-  const server = { PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/seat' };
-  const launched = { PATH: '/bin', HOME: '/h', TERM: 'xterm-256color', CLAUDE_CONFIG_DIR: '/seat' };
-  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta(launched, scrubbed(server)) };
-  const caller = { PATH: '/bin', HOME: '/h', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', ANTHROPIC_BASE_URL: 'http://x', ANTHROPIC_MODEL: 'm' };
+test('a restored session gets none of the caller\'s environment: its Claude Code identity, API settings or account', () => {
+  const server = { PATH: '/usr/bin:/bin', HOME: '/h', USER: 'u' };
+  const launched = { ...loginBase(server), TERM: 'xterm-256color', CLAUDE_CONFIG_DIR: '/seat' };
+  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta(launched, loginBase(server)) };
+  const caller = { PATH: '/x/bin:/usr/bin', HOME: '/h', USER: 'u', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', ANTHROPIC_BASE_URL: 'http://x', ANTHROPIC_MODEL: 'm', GH_CONFIG_DIR: '/h/.config/gh-work', CLAUDE_WORK_SEAT: '2' };
   assert.deepEqual(restore.sessionEnv(rec, caller), launched);
 });
 
 test('what the saved environment set on purpose comes back, Claude Code variables included', () => {
-  const launched = { PATH: '/bin', CLAUDE_CONFIG_DIR: '/seat', ANTHROPIC_MODEL: 'haiku', CLAUDE_CODE_NO_FLICKER: '1' };
-  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta(launched, scrubbed({ PATH: '/bin', CLAUDE_CODE_NO_FLICKER: '1' })) };
-  assert.deepEqual(restore.sessionEnv(rec, { PATH: '/bin', ANTHROPIC_MODEL: 'opus', CLAUDECODE: '1' }), launched);
+  const launched = { ...loginBase({ HOME: '/h' }), CLAUDE_CONFIG_DIR: '/seat', ANTHROPIC_MODEL: 'haiku', CLAUDE_CODE_NO_FLICKER: '1' };
+  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta(launched, loginBase({ HOME: '/h', CLAUDE_CODE_NO_FLICKER: '1' })) };
+  assert.deepEqual(restore.sessionEnv(rec, { HOME: '/h', ANTHROPIC_MODEL: 'opus', CLAUDECODE: '1' }), launched);
 });
 
-test('a record saved against an unscrubbed server environment still gets its seat', () => {
-  const server = { PATH: '/bin', CLAUDE_CONFIG_DIR: '/seat', CLAUDECODE: '1' };
-  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/seat' }, server) };
-  assert.deepEqual(restore.sessionEnv(rec, server), { PATH: '/bin', CLAUDE_CONFIG_DIR: '/seat' });
+test('a record saved against the server\'s whole environment still gets its seat, and nothing of the caller\'s', () => {
+  const server = { PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/seat', CLAUDECODE: '1' };
+  const rec = { kind: 'claude', seat: '/seat', env: restore.envDelta({ PATH: '/bin', HOME: '/h', CLAUDE_CONFIG_DIR: '/seat' }, server) };
+  assert.deepEqual(restore.sessionEnv(rec, server), { ...loginBase(server), CLAUDE_CONFIG_DIR: '/seat' });
 });
 
 test('a session runs where a live process has it in its sessions file', () => {
