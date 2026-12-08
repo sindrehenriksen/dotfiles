@@ -53,8 +53,9 @@
 # Line format (tab-separated):
 #   <status> <id> <last message, local YYYY-MM-DD HH:MM> <idle working days>
 #   <name> <cwd> <detail>
-# status is one of: opened, would-open, running, idle, failed. A final line
-# starts with "summary" and carries key=value counts.
+# status is one of: opened, would-open, running, idle, failed, desk (hosted
+# in the desk surface, whose own restore brings it back: never opened in a
+# tab). A final line starts with "summary" and carries key=value counts.
 #
 # Exit codes: 0 nothing failed (including nothing to do); 1 at least one
 # session failed to open or was refused; 2 usage error; 3 the inputs could
@@ -122,6 +123,8 @@ source "$HERE/desk-lib/restartable.sh"
 source "$HERE/desk-lib/liveness.sh"
 # shellcheck source=desk-lib/tab-resume.sh
 source "$HERE/desk-lib/tab-resume.sh"
+# shellcheck source=desk-lib/desk-surface.sh
+source "$HERE/desk-lib/desk-surface.sh"
 
 dry_run=false
 json=false
@@ -385,6 +388,12 @@ for line in "${cand_lines[@]+"${cand_lines[@]}"}"; do
 	how="no end recorded"
 	[ "$(jq -r '.ended' <<< "$entry")" = "true" ] \
 		&& how="ended without the user (reason $(jq -r '.end_reason // "none"' <<< "$entry"))"
+	# One the desk surface hosts comes back there, in its place and with its
+	# unsent text, by the desk's restore; a tab would be a second home.
+	if desk_surface_where "$id"; then
+		add_result desk "$id" "$name" "$cwd" "$lh" "$wd" "in the desk surface (${desk_surface_id}, ${desk_surface_state}): its restore brings it back there; $how"
+		continue
+	fi
 	if ! is_uuid "$id"; then
 		add_result failed "$id" "$name" "$cwd" "$lh" "$wd" "not a session id (refusing: an empty or malformed id opens the resume picker)"
 		continue
@@ -604,7 +613,7 @@ done
 # What to act on first: opens, then failures, then the rest; most recent
 # message first within each.
 results_json="$(printf '%s\n' "${results[@]+"${results[@]}"}" | jq -cs '
-	({"opened": 0, "would-open": 0, "failed": 1, "running": 2, "idle": 3}) as $rank
+	({"opened": 0, "would-open": 0, "failed": 1, "running": 2, "desk": 2, "idle": 3}) as $rank
 	| sort_by([($rank[.status] // 9), -(.last_human_message // 0)])
 ')"
 summary_json="$(jq -c \
@@ -620,7 +629,7 @@ summary_json="$(jq -c \
 	 opened: n("opened"), would_open: n("would-open"), running: n("running"),
 	 rang: (map(select(.bell_rung == true)) | length),
 	 restored_tab: (map(select(.placement == "restored-tab")) | length),
-	 idle: n("idle"), failed: n("failed"),
+	 idle: n("idle"), failed: n("failed"), desk: n("desk"),
 	 older_orphans: $older, older_included: $all,
 	 ended_deliberately: $deliberate}
 ' <<< "$results_json")"
@@ -638,7 +647,7 @@ else
 	down_fmt="$(fmt_time "$last_before_boot" | tr ' ' T)"
 	boot_fmt="$(fmt_time "$boot_now" | tr ' ' T)"
 	jq -r --arg down "$down_fmt" --arg boot "$boot_fmt" '
-		"summary\tdry_run=\(.dry_run) opened=\(.opened) restored_tab=\(.restored_tab) rang=\(.rang) would_open=\(.would_open) running=\(.running) idle=\(.idle) failed=\(.failed) older_orphans=\(.older_orphans) ended_deliberately=\(.ended_deliberately) idle_after_working_days=\(.idle_after_working_days)(\(.idle_threshold_from)) went_down_after=\($down) booted=\($boot)"
+		"summary\tdry_run=\(.dry_run) opened=\(.opened) restored_tab=\(.restored_tab) rang=\(.rang) would_open=\(.would_open) running=\(.running) idle=\(.idle) failed=\(.failed) desk=\(.desk) older_orphans=\(.older_orphans) ended_deliberately=\(.ended_deliberately) idle_after_working_days=\(.idle_after_working_days)(\(.idle_threshold_from)) went_down_after=\($down) booted=\($boot)"
 	' <<< "$summary_json"
 fi
 

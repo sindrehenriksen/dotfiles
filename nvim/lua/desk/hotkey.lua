@@ -8,7 +8,8 @@
 --     defined elsewhere in this same buffer is followed internally,
 --     jumplist-safe, rather than treated as something to focus/resume;
 --   - otherwise a session-handler token is resolved through the reader
---     (never a raw token passed to `claude`) and, live, focuses its
+--     (never a raw token passed to `claude`) and, live, is staged in the
+--     desk surface when that hosts it, else focuses its
 --     Ghostty tab by tty, or, not live, resumes it by id in its recorded
 --     cwd; ambiguity or a failed focus is reported, never guessed past;
 --   - no match at all: a message, nothing opened.
@@ -170,6 +171,7 @@ function M.default_deps()
 			reader.resolve(token, cb)
 		end,
 		focus_tty = shell_dep("DESK_FOCUS_TAB_BIN", "desk-focus-tab.sh"),
+		desk_show = M.desk_show,
 		open_tab = shell_dep("DESK_OPEN_TAB_BIN", "desk-open-tab.sh"),
 		open_url = shell_dep("DESK_OPEN_URL", M.URL_OPENER),
 		follow_link = function(bufnr, win)
@@ -177,6 +179,38 @@ function M.default_deps()
 		end,
 		fallback_urls = M.fallback_urls,
 	}
+end
+
+--- The desk surface's `cli.mjs show --session <id>` (desk-surface/ in
+--- this repo, found beside this file through its link, or
+--- $DESK_SURFACE_CLI): `cb(true)` when the desk staged the session,
+--- `cb(false)` when the desk does not host it or is not there (exit 3, or
+--- no checkout or node), `cb(false, err)` when it hosts it and failed.
+function M.desk_show(session_id, cb)
+	local argv
+	local cli = vim.env.DESK_SURFACE_CLI
+	if cli and cli ~= "" then
+		argv = { cli }
+	else
+		local here = vim.fn.resolve(debug.getinfo(1, "S").source:sub(2))
+		local root = vim.fn.fnamemodify(here, ":h:h:h:h") .. "/desk-surface/cli.mjs"
+		if vim.fn.filereadable(root) == 0 or vim.fn.executable("node") == 0 then
+			return cb(false)
+		end
+		argv = { "node", root }
+	end
+	vim.list_extend(argv, { "show", "--session", session_id })
+	vim.system(argv, { text = true, timeout = M.SHELL_DEP_TIMEOUT_MS }, function(res)
+		vim.schedule(function()
+			if res.code == 0 then
+				cb(true)
+			elseif res.code == 3 then
+				cb(false)
+			else
+				cb(false, vim.trim((res.stdout or "") .. (res.stderr or "")))
+			end
+		end)
+	end)
 end
 
 --- What plain gx would open at the cursor of `win` when it is no markdown
@@ -312,15 +346,28 @@ function M.run(bufnr, win, config, deps)
 		end
 
 		if entry.live then
-			if not entry.tty or entry.tty == "" then
-				-- Live but no tty on record: never resume (that would risk a
-				-- second process against the same live transcript).
-				notify("session '" .. token .. "' is live but has no recorded tty; not resuming")
-				return
+			local function focus_tab()
+				if not entry.tty or entry.tty == "" then
+					-- Live but no tty on record: never resume (that would risk a
+					-- second process against the same live transcript).
+					notify("session '" .. token .. "' is live but has no recorded tty; not resuming")
+					return
+				end
+				(deps.focus_tty or function(_, cb) cb(false, "no focus_tty dep") end)(entry.tty, function(ok, err)
+					if not ok then
+						notify("could not focus the live session's tab" .. (err and (": " .. err) or ""))
+					end
+				end)
 			end
-			(deps.focus_tty or function(_, cb) cb(false, "no focus_tty dep") end)(entry.tty, function(ok, err)
-				if not ok then
-					notify("could not focus the live session's tab" .. (err and (": " .. err) or ""))
+			-- A session the desk surface hosts has no tab: the desk stages it
+			-- and comes forward. Not the desk's (or no desk): its tab, as before.
+			(deps.desk_show or function(_, cb) cb(false) end)(entry.id, function(shown, err)
+				if shown then
+					return
+				elseif err then
+					notify("could not show the session in the desk surface: " .. err)
+				else
+					focus_tab()
 				end
 			end)
 		elseif not M.is_session_id(entry.id) then

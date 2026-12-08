@@ -29,6 +29,11 @@ export REOPEN_CONFIRM_SECS=0
 export REOPEN_TAB_TIMEOUT_SECS=2
 unset DESK_CONFIG
 export DESK_CONFIG_DEFAULT="$TMP/no-desk-config.json"
+# The desk surface hosts what $TMP/desk-hosts lists (`<id>\t<desk id>\t<state>`).
+export DESK_SURFACE_CLI="$TMP/desk-cli"
+: > "$TMP/desk-hosts"
+printf '#!/usr/bin/env bash\n[ "$1" = where ] || exit 2\nline="$(grep "^$3\t" "%s/desk-hosts")" || exit 1\nprintf "%%s\\n" "${line#*\t}"\n' "$TMP" > "$DESK_SURFACE_CLI"
+chmod +x "$DESK_SURFACE_CLI"
 PREV_BOOT=1790000000
 OLDER_BOOT=1780000000
 WORK="$TMP/work"
@@ -287,6 +292,18 @@ assert_eq "passes the id for the opener's own check" "$ACTIVE" "$(cut -f2 <<< "$
 assert_eq "in the recorded cwd" "$WORK" "$(cut -f3 <<< "$call")"
 assert_eq "live session never handed to the opener" "" "$(grep -F "$LIVE" "$TMP/opener-calls")"
 assert_eq "idle session never handed to the opener" "" "$(grep -F "$IDLE" "$TMP/opener-calls")"
+
+echo
+echo "=== a session the desk surface hosts is left to its restore, never opened in a tab ==="
+standard_fixtures
+printf '%s\tc2\tstopped\n' "$ACTIVE" > "$TMP/desk-hosts"
+out=$("$CLI")
+assert_eq "listed as the desk's" desk "$(status_of "$out" "$ACTIVE")"
+assert_eq "...saying where it comes back" "in the desk surface (c2, stopped): its restore brings it back there; no end recorded" "$(detail_of "$out" "$ACTIVE")"
+assert_eq "...never handed to the opener" "" "$(grep -F "$ACTIVE" "$TMP/opener-calls")"
+assert_eq "...counted in the summary" 1 "$(summary_field "$out" desk)"
+assert_eq "the others open as before" 3 "$(opener_calls)"
+: > "$TMP/desk-hosts"
 
 echo
 echo "=== a malformed id is refused, never opened ==="

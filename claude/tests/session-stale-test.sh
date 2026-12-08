@@ -28,6 +28,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A force left in the caller's environment would wave every busy check through.
+unset RESTARTABLE_FORCE RESTART_SESSION_FORCE
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/config"
 export CLAUDE_SESSION_STORE="$TMP/store"
@@ -41,6 +43,12 @@ printf '#!/usr/bin/env bash\ncat "%s/procs"\n' "$TMP" > "$TMP/ps"
 printf '#!/usr/bin/env bash\ncat "%s/argv"\n' "$TMP" > "$TMP/argv-of"
 chmod +x "$TMP/ps" "$TMP/argv-of"
 printf '%s\0' claude --settings /x.json --resume x > "$TMP/argv"
+# The desk surface, asked `where --session <id>`: hosts what $TMP/desk-hosts
+# lists (`<id>\t<desk id>\t<state>`), nothing by default.
+export DESK_SURFACE_CLI="$TMP/desk-cli"
+: > "$TMP/desk-hosts"
+printf '#!/usr/bin/env bash\n[ "$1" = where ] || exit 2\nline="$(grep "^$3\t" "%s/desk-hosts")" || exit 1\nprintf "%%s\\n" "${line#*\t}"\n' "$TMP" > "$DESK_SURFACE_CLI"
+chmod +x "$DESK_SURFACE_CLI"
 
 # Installed Claude Code: a link named for its version, as the installer
 # leaves ~/.local/bin/claude.
@@ -220,6 +228,15 @@ tab "$pid" "/bin/zsh -lic CLAUDE_CONFIG_DIR='/c' claude --resume x"
 sed -i.bak 's|^9000 1 -/bin/zsh$|9000 1 /usr/bin/login -flp me /bin/bash --noprofile --norc -c exec -l /bin/zsh|' "$TMP/procs"
 run "$s6"
 assert_eq "a tab that would close with it: exit 3, with the reasons" "3|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
+printf '%s\tc1\trunning\n' "$s6" > "$TMP/desk-hosts"
+printf '%s\0' claude --settings /x.json --resume x --plugin-dir /desk/plugin > "$TMP/argv"
+run "$s6"
+assert_eq "hosted in the desk: no tab to close, the desk's own flags; offered" "0|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
+printf '%s\tc1\tstopped\n' "$s6" > "$TMP/desk-hosts"
+run "$s6"
+assert_eq "...a desk record that is not running: the tab checks as before" "3|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
+: > "$TMP/desk-hosts"
+printf '%s\0' claude --settings /x.json --resume x > "$TMP/argv"
 tab "$pid"
 run "$s6"
 assert_eq "all clear again: offered" "0|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"

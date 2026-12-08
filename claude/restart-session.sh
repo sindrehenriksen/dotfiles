@@ -12,6 +12,11 @@
 # Unsent text in the session's input box is lost: the restart ends the
 # process holding it and clears the tab's line before typing the resume.
 #
+# A session the desk surface hosts (desk-lib/desk-surface.sh) is handed to
+# it instead, once it is known live and not this session: the desk restarts
+# it in its place and puts its unsent text back, and its answer is reported
+# in the line below.
+#
 # Usage: restart-session.sh [--force] <session-id>
 #   --force (or $RESTART_SESSION_FORCE set) restarts over running subagents,
 #   which end with the session: the second press of the restart hotkey, once
@@ -114,6 +119,8 @@ source "$HERE/desk-lib/restartable.sh"
 source "$HERE/desk-lib/liveness.sh"
 # shellcheck source=desk-lib/tab-resume.sh
 source "$HERE/desk-lib/tab-resume.sh"
+# shellcheck source=desk-lib/desk-surface.sh
+source "$HERE/desk-lib/desk-surface.sh"
 
 # The phase timings this reports on stderr.
 t0=$(now_ms)
@@ -171,6 +178,19 @@ entry_dir="$(jq -r '.config_dir // empty' <<< "$entries")"
 [ "$(jq -r '.duplicate_pids == true' <<< "$entries")" = "false" ] \
 	|| report refused "more than one process holds this session"
 [ "${CLAUDE_CODE_SESSION_ID:-}" != "$id" ] || report refused "this is the session running the command"
+
+# A session the desk surface hosts has no tab: the desk restarts it in its
+# place, with the same checks through session-stale.sh, and puts its unsent
+# text back (desk-surface/README.md, cli.mjs restart).
+if desk_surface_where "$id"; then
+	desk_out="$(desk_surface restart --session "$id" ${RESTART_SESSION_FORCE:+--force} 2>&1 < /dev/null)"
+	desk_rc=$?
+	desk_why="$(jq -r '.why // empty' <<< "$desk_out" 2> /dev/null)"
+	[ "$desk_rc" -eq 0 ] && report restarted "restarted in the desk surface, in its place ($desk_surface_id)"
+	[ "$(jq -r '.outcome // empty' <<< "$desk_out" 2> /dev/null)" = refused ] \
+		&& report refused "the desk surface refused: ${desk_why:-$desk_out}"
+	report failed "the desk surface could not restart it: ${desk_why:-$desk_out}"
+fi
 
 pid="$(jq -r '.pid // empty' <<< "$entries")"
 [[ "$pid" =~ ^[0-9]+$ ]] || report refused "the reader gives no pid"

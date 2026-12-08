@@ -68,6 +68,9 @@ local function stub_deps(rec, results)
 		focus_tty = stub("focus_tty", 2),
 		open_tab = stub("open_tab", 4),
 		open_url = stub("open_url", 2),
+		-- Only when a test gives the desk an answer; otherwise the hotkey's
+		-- own default (not the desk's) stands.
+		desk_show = results.desk_show and stub("desk_show", 2) or nil,
 	}
 end
 
@@ -148,6 +151,48 @@ do
 		end
 	end
 	assert_eq("open_tab was never called for a live session", false, touched_open_tab)
+end
+
+print()
+print("=== session, live in the desk surface: the desk shows it, no tab is focused ===")
+
+local function names(rec)
+	local out = {}
+	for _, c in ipairs(rec.calls) do
+		out[#out + 1] = c[1]
+	end
+	return out
+end
+
+do
+	local buf = new_buf({ "Alpha Session: doing the thing" })
+	local win = vim.api.nvim_get_current_win()
+	vim.api.nvim_win_set_buf(win, buf)
+	vim.api.nvim_win_set_cursor(win, { 1, 0 })
+	local entry = { id = "sess-1", name = "Alpha", live = true, tty = "ttys003", cwd = "/tmp/x" }
+
+	local rec = new_recorder()
+	hotkey.run(buf, win, config, stub_deps(rec, { reader_resolve = { entry, nil }, desk_show = { true } }))
+	wait_for("resolve then desk_show complete", function()
+		return #rec.calls >= 2
+	end)
+	vim.wait(50)
+	assert_eq("the desk was asked by session id, and nothing else was done", { { "reader_resolve", "Alpha" }, { "desk_show", "sess-1" } }, rec.calls)
+
+	rec = new_recorder()
+	hotkey.run(buf, win, config, stub_deps(rec, { reader_resolve = { entry, nil }, desk_show = { false }, focus_tty = { true } }))
+	wait_for("resolve, desk_show, then focus", function()
+		return #rec.calls >= 3
+	end)
+	assert_eq("not the desk's: its tab is focused as before", { "reader_resolve", "desk_show", "focus_tty" }, names(rec))
+
+	rec = new_recorder()
+	hotkey.run(buf, win, config, stub_deps(rec, { reader_resolve = { entry, nil }, desk_show = { false, "window would not open" }, focus_tty = { true } }))
+	wait_for("resolve, desk_show, then a notify", function()
+		return #rec.calls >= 3
+	end)
+	vim.wait(50)
+	assert_eq("the desk hosts it but failed: said, and no tab is tried", { "reader_resolve", "desk_show", "notify" }, names(rec))
 end
 
 print()
@@ -356,6 +401,33 @@ do
 	assert_eq("the callback fires", true, result ~= nil)
 	assert_eq("as a failure", false, result and result.ok)
 	assert_eq("naming the timeout", true, result ~= nil and (result.err or ""):find("timed out", 1, true) ~= nil)
+end
+
+print()
+print("=== the desk surface's answer, by the exit code of its show ===")
+do
+	local dir = vim.fn.tempname()
+	vim.fn.mkdir(dir, "p")
+	local path = dir .. "/desk-cli"
+	local function answer(code, text)
+		local fh = io.open(path, "w")
+		fh:write("#!/bin/sh\n[ \"$1 $2 $3\" = 'show --session sess-1' ] || exit 9\necho '" .. text .. "' >&2\nexit " .. code .. "\n")
+		fh:close()
+		vim.fn.system({ "chmod", "+x", path })
+		local result
+		hotkey.desk_show("sess-1", function(shown, err)
+			result = { shown, err }
+		end)
+		vim.wait(5000, function()
+			return result ~= nil
+		end, 20)
+		return result
+	end
+	vim.env.DESK_SURFACE_CLI = path
+	assert_eq("exit 0: shown", { true }, answer(0, ""))
+	assert_eq("exit 3: not the desk's, no error", { false }, answer(3, "the desk does not host session sess-1"))
+	assert_eq("any other exit: the desk's error", { false, "error: window would not open" }, answer(1, "error: window would not open"))
+	vim.env.DESK_SURFACE_CLI = nil
 end
 
 print()

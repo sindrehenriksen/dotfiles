@@ -45,7 +45,9 @@
 #
 # Exit 0 with reasons: restart-session.sh would accept it now (the shared
 # checks in desk-lib/restartable.sh: idle with nothing running, nothing
-# scheduled in the process, a tab a prompt outlives, flags it can carry).
+# scheduled in the process, a tab a prompt outlives, flags it can carry;
+# the last two not for a session the desk surface hosts, which restarts it
+# in place).
 # Exit 0 with nothing printed: nothing to restart for. Exit 3 with reasons:
 # its tab would close with it (a tab opened before tabs left a prompt), so
 # it cannot be restarted in place (on Linux also a session its shell cannot
@@ -81,6 +83,8 @@ source "$HERE/desk-lib/restartable.sh"
 source "$HERE/desk-lib/liveness.sh"
 # shellcheck source=desk-lib/start-state.sh
 source "$HERE/desk-lib/start-state.sh"
+# shellcheck source=desk-lib/desk-surface.sh
+source "$HERE/desk-lib/desk-surface.sh"
 
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CONFIG_DIR="${CONFIG_DIR%/}"
@@ -199,6 +203,14 @@ restartable_idle "$pid" "$pidfile" || not_now "$restartable_why"
 active=""
 restartable_subagents "$pidfile" "${subagents[@]}" || active="$restartable_why"
 restartable_schedules "$pidfile" "${transcripts[@]}" || not_now "$restartable_why"
+# A session the desk surface hosts has no tab, and the desk resumes it with
+# the flags it started it with (desk-surface: cli.mjs restart), so the tab
+# and flag checks below are not its.
+if desk_surface_where "$id" && [ "$desk_surface_state" = running ]; then
+	print_reasons
+	[ -z "$active" ] || { echo "session-stale: $active" >&2; exit 5; }
+	exit 0
+fi
 if ! restartable_prompt "$pid"; then
 	print_reasons
 	exit 3

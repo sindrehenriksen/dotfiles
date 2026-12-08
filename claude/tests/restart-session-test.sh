@@ -51,7 +51,21 @@ export RESTART_SESSION_PROMPT_SECS=2
 export RESTART_SESSION_CONFIRM_SECS=0
 # The tab-typing path is macOS's; the marker path has its own section below.
 export RESTART_SESSION_MODE=tab
-unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS
+unset CLAUDE_CODE_SESSION_ID DESK_HEADLESS RESTARTABLE_FORCE RESTART_SESSION_FORCE
+# The desk surface: hosts what $TMP/desk-hosts lists (`<id>\t<desk id>\t<state>`),
+# nothing by default; a restart there logs its arguments and answers with
+# $TMP/desk-restart (its exit code, then its JSON line).
+export DESK_SURFACE_CLI="$TMP/bin/desk-cli"
+: > "$TMP/desk-hosts"
+cat > "$DESK_SURFACE_CLI" << 'DESK'
+#!/usr/bin/env bash
+case "$1" in
+	where) line="$(grep "^$3	" "$TMP/desk-hosts")" || exit 1; printf '%s\n' "${line#*	}" ;;
+	restart) echo "$*" >> "$TMP/desk.log"; { read -r rc; read -r json; } < "$TMP/desk-restart"; echo "$json"; exit "$rc" ;;
+	*) exit 2 ;;
+esac
+DESK
+chmod +x "$DESK_SURFACE_CLI"
 ln -sf "$(command -v bash)" "$TMP/bin/claude"
 export TMP PROJ_DIR RECORDER
 
@@ -223,6 +237,27 @@ assert_eq "...running the resume in the session's directory through the claude f
 assert_eq "nothing was recorded as a deliberate end" "other false" "$(field "$s1" '"\(.end_reason) \(.end_deliberate)"')"
 assert_eq "...so reopen-sessions.sh still counts it left open" "true" "$(field "$s1" .left_open)"
 assert_eq "...and no close event is in its log" "0" "$(jq -s 'map(select(.event != "start" and .event != "end")) | length' "$TMP/store/$s1.jsonl")"
+
+echo "=== a session the desk surface hosts is restarted there, its tab never looked for ==="
+fresh
+s9=$(uuid)
+p9=$(spawn "$s9")
+desk_tab "$p9"
+printf '%s\tc4\trunning\n' "$s9" > "$TMP/desk-hosts"
+printf '0\n{"outcome":"restarted","ms":5100}\n' > "$TMP/desk-restart"
+: > "$TMP/desk.log"
+run_restart "$s9"
+assert_eq "restarted by the desk" "restarted	restarted in the desk surface, in its place (c4)" "$(status)	$(detail)"
+assert_eq "...asked by session id" "restart --session $s9" "$(cat "$TMP/desk.log")"
+assert_eq "...no tab looked up or typed into" "" "$(cat "$TMP/tab.log")"
+assert_eq "...and nothing signalled here" "alive" "$(alive "$p9")"
+printf '1\n{"outcome":"refused","why":"not idle (working)"}\n' > "$TMP/desk-restart"
+: > "$TMP/desk.log"
+run_restart --force "$s9"
+assert_eq "a desk refusal is reported as one, forced on" "refused	the desk surface refused: not idle (working)|restart --session $s9 --force" "$(status)	$(detail)|$(cat "$TMP/desk.log")"
+assert_eq "...exit 1" "1" "$rc"
+: > "$TMP/desk-hosts"
+kill -TERM "$p9" 2> /dev/null
 
 echo "=== the tab's other shapes that leave a prompt ==="
 for shape in hand restarted; do
