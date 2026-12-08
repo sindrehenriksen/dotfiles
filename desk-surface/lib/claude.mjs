@@ -546,11 +546,14 @@ export function lastFromTranscript(text) {
   return null;
 }
 
-// Hooks. Each hosted session reports its own state: the server starts it
-// with `--plugin-dir` on a plugin whose hooks run hook.mjs, which appends
-// one line per event to <state dir>/hooks/<desk id>.ndjson. A plugin, not
-// `--settings`: a second `--settings` replaces the first whole, and the
-// owner's wrapper already passes one. Plugin hooks run beside the seat's.
+// Hooks. Each hosted session reports its own state: it runs with
+// `--plugin-dir` on a plugin whose hooks run hook.mjs, which appends one
+// line per event to <state dir>/hooks/<desk id>.ndjson. The server passes
+// the flag to what it starts; for `claude` typed in a slot, the owner's
+// `claude` wrapper adds it on seeing $DESK_SURFACE_PLUGIN, which the server
+// sets for every slot's shell. A plugin, not `--settings`: a second
+// `--settings` replaces the first whole, and the owner's wrapper already
+// passes one. Plugin hooks run beside the seat's.
 export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
 
 // permission_prompt says nothing new: it comes about six seconds after
@@ -606,6 +609,27 @@ export function lastHook(text) {
     if (state) return { state, t: rec.t, ev: rec.ev, ...(rec.tool ? { tool: rec.tool } : {}) };
   }
   return null;
+}
+
+// The session the last hook lines are about, as { sid, ended, seat, cwd,
+// transcript }: the last line naming a session, with the seat and paths its
+// SessionStart gave (null when not among these lines). What tells the
+// server which session runs in a slot, whoever typed `claude` there.
+export function sessionOfHooks(text) {
+  const rows = text.split('\n');
+  let last = null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    let rec;
+    try {
+      rec = JSON.parse(rows[i]);
+    } catch {
+      continue;
+    }
+    if (!rec.sid) continue;
+    last ??= { sid: rec.sid, ended: rec.ev === 'SessionEnd', seat: null, cwd: null, transcript: null };
+    if (rec.sid === last.sid && rec.ev === 'SessionStart') return { ...last, seat: rec.seat ?? null, cwd: rec.cwd ?? null, transcript: rec.transcript ?? null };
+  }
+  return last;
 }
 
 // How long the screen must hold a prompt box, after a hook said otherwise,

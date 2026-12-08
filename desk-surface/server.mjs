@@ -17,6 +17,7 @@
 // whenever it is configured and not running.
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnChild, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -161,6 +162,9 @@ function attachLocal(meta, ring) {
     title: '',
     bells: 0,
     kind: meta.id === notes.ID ? 'notes' : (records[meta.id]?.kind ?? 'claude'),
+    // Whether the slot's shell outlives claude (lib/launch.mjs); a session
+    // started before slots were terminals ends with its claude.
+    terminal: records[meta.id]?.terminal ?? records[meta.id]?.kind === 'shell',
     hookOff: 0,
     hook: null,
   };
@@ -400,6 +404,77 @@ function readHooks(s) {
   s.hookOff = from + Buffer.byteLength(text.slice(0, end));
   const h = claude.lastHook(text.slice(0, end));
   if (h) s.hook = h;
+  const seen = claude.sessionOfHooks(text.slice(0, end));
+  if (seen) hookSession(s, seen);
+}
+
+// What the hooks say runs in a slot. A session that started in a shell's
+// slot (`claude` typed there) makes it a Claude Code slot; one that moved
+// to another session id (/clear, /resume) is followed; one that ended is
+// looked for at once rather than on the next process check.
+function hookSession(s, seen) {
+  const rec = records[s.id];
+  if (seen.ended) {
+    s.endedAt = Date.now();
+    return;
+  }
+  if (!rec) return;
+  if (s.kind === 'shell' && s.terminal && !s.exited) return claudeArrived(s, rec, seen);
+  if (s.kind === 'claude' && rec.seat && seen.sid !== rec.sessionId) {
+    log('session-moved', { id: s.id, from: rec.sessionId, to: seen.sid, by: 'hook' });
+    adoptSession(rec, seen.sid);
+    saveRecords();
+  }
+}
+
+function claudeArrived(s, rec, seen) {
+  const seat = seen.seat || path.join(os.homedir(), '.claude');
+  const cwd = seen.cwd || rec.cwd;
+  let transcript = seen.transcript;
+  try {
+    transcript ||= claude.transcriptFile(seat, fs.realpathSync(cwd), seen.sid);
+  } catch {}
+  // A restore resumes it in a fresh shell in its slot, with launch.json's
+  // arguments, as `open` would.
+  const args = launches.viaShell(rec.file, [...launches.config(dir).args, '--resume', seen.sid]).args;
+  Object.assign(rec, { kind: 'claude', sessionId: seen.sid, seat, cwd, transcript, args, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null });
+  Object.assign(s, { kind: 'claude', claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
+  log('claude-arrived', { id: s.id, sessionId: seen.sid });
+  saveRecords();
+}
+
+// Claude has ended in a slot whose shell lives on: /exit, Ctrl+C twice, a
+// crash. The slot is a shell again, and comes back as one.
+function claudeLeft(s) {
+  const rec = records[s.id];
+  log('claude-left', { id: s.id, sessionId: rec?.sessionId ?? null });
+  Object.assign(s, { kind: 'shell', hook: null, screenState: null, cardState: null, stale: null, claudePid: null, claudeSeen: false, goneSince: null, endedAt: null, lastCache: null, hookOff: 0 });
+  fs.writeFileSync(path.join(hooksDir, `${s.id}.ndjson`), '', { mode: 0o600 });
+  if (rec) Object.assign(rec, { kind: 'shell', sessionId: null, seat: null, transcript: null, args: ['-l', '-i'], name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null });
+  saveRecords();
+}
+
+// Looks under each terminal slot that runs Claude Code for its claude
+// process: gone for two seconds while the shell lives means it ended there.
+// Only once it has been seen, so a shell still loading its profile before
+// claude starts is not taken for one it left. Every other second, and at
+// once after a SessionEnd hook.
+const LEFT_AFTER_MS = 2000;
+function checkLeft() {
+  const now = Date.now();
+  const due = [...sessions.values()].filter((s) => s.kind === 'claude' && s.terminal && !s.exited && !restarting.has(s.id) && (ticks % 2 === 0 || s.endedAt || s.goneSince));
+  if (!due.length) return;
+  const table = claude.processTable();
+  for (const s of due) {
+    const pid = claude.claudeUnder(s.meta.pid, table);
+    if (pid) {
+      Object.assign(s, { claudePid: pid, claudeSeen: true, goneSince: null, endedAt: null });
+      continue;
+    }
+    if (!s.claudeSeen && !s.endedAt) continue;
+    s.goneSince ??= now;
+    if (now - s.goneSince >= LEFT_AFTER_MS) claudeLeft(s);
+  }
 }
 
 // The card's state: hooks first, the screen where no hook reports
@@ -497,6 +572,13 @@ function shortPath(p) {
   return t.length > 40 && parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : t;
 }
 
+// The directory a slot's shell is in now, else the one last recorded.
+async function whereIs(id) {
+  const s = sessions.get(id);
+  const now = s && !s.exited ? await launches.cwdOf(s.meta.pid, run) : null;
+  return now ?? records[id]?.cwd ?? s?.meta.cwd ?? null;
+}
+
 // A plain shell: its directory and its last rows.
 async function shellCard(s) {
   const { lines } = await readScreen(s);
@@ -564,8 +646,15 @@ async function tick() {
   let changed = false;
   ticks++;
   if (ticks % 5 === 0) changed = followSessionIds() || changed;
+  try {
+    checkLeft();
+  } catch (e) {
+    logError('ps-failed', e);
+  }
   for (const s of sessions.values()) {
     const rec = records[s.id];
+    // A `claude` typed in a shell's slot says so through its hooks.
+    if (s.kind === 'shell' && s.terminal && !s.exited) readHooks(s);
     if (s.kind === 'shell') {
       if (!rec || s.exited || ticks % 3) continue;
       const cwd = await launches.cwdOf(s.meta.pid, run);
@@ -604,6 +693,7 @@ function startedRecord(id, launch, meta) {
     unsentAt: records[id]?.unsentAt ?? null,
     file: launch.file,
     args: records[id]?.args ?? launch.args,
+    terminal: launches.isTerminal(launch),
     env: records[id]?.env ?? restore.envDelta(env, launches.scrubbed(process.env)),
     cols: launch.cols,
     rows: launch.rows,
@@ -630,16 +720,18 @@ function exitReason(rec, exited) {
   return `exit code ${exited.exitCode}`;
 }
 
-// A Claude Code session is started with the hooks plugin and told its desk
-// id, and its hook file emptied; the record keeps the launch as given.
+// Every slot is told its desk id, where hooks go and the hooks plugin, which
+// the owner's `claude` wrapper passes on to a claude typed there; its hook
+// file is emptied. A Claude Code session the desk starts gets the plugin
+// directly. The record keeps the launch as given.
 async function spawnSession(launch) {
   let { args = [], env = process.env } = launch;
   const isClaude = launch.kind !== 'shell' && launch.id !== notes.ID && !!claude.sessionIdOf(args);
-  if (isClaude) {
+  if (launch.id !== notes.ID) {
     fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
-    args = [...args, '--plugin-dir', pluginDir];
-    env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir };
+    env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir };
   }
+  if (isClaude) args = [...args, '--plugin-dir', pluginDir];
   const startingAt = Date.now();
   const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
   if (!r.ok) {
@@ -648,7 +740,8 @@ async function spawnSession(launch) {
   }
   const s = await attach(launch.id);
   s.kind = launch.id === notes.ID ? 'notes' : launch.kind === 'shell' ? 'shell' : 'claude';
-  if (isClaude) s.startingAt = startingAt;
+  s.terminal = launches.isTerminal(launch);
+  if (isClaude) s.startingAt = s.claudeAt = startingAt;
   log('session-start', { id: launch.id, kind: s.kind, pid: r.session.pid, how: args.includes('--resume') ? 'resume' : 'new' });
   return r.session;
 }
@@ -694,14 +787,14 @@ async function restoreOne(rec) {
     sessions.delete(rec.id);
   }
   if (rec.kind === 'shell') {
-    const launch = { id: rec.id, kind: 'shell', file: rec.file, args: rec.args, cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
+    const launch = { id: rec.id, kind: 'shell', ...launches.relaunch(rec), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
     startedRecord(rec.id, launch, await spawnSession(launch));
     log('restore-spawn', { id: rec.id, how: 'shell' });
     return { ...out, how: `started again in ${rec.cwd}`, upMs: Date.now() - t0 };
   }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
-  const launch = { id: rec.id, kind: 'claude', file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
+  const launch = { id: rec.id, kind: 'claude', ...launches.relaunch(rec, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
   startedRecord(rec.id, launch, meta);
   log('restore-spawn', { id: rec.id, how: out.how });
@@ -737,6 +830,14 @@ async function restoreOne(rec) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 // Each session's claude process, and the session it is on now: /clear and
 // /resume move it off the one it was started with, and a restore or a
@@ -865,7 +966,10 @@ async function restartSession(s, { force = false, auto = null } = {}) {
     } catch (e) {
       return out({ outcome: 'failed', why: `could not signal pid ${pid}: ${e.message}` });
     }
-    for (let i = 0; i < 60 && !s.exited; i++) await sleep(250);
+    // In a terminal slot the shell outlives claude: once claude has gone,
+    // the slot is hung up too, and comes back with claude resumed in a
+    // fresh shell.
+    for (let i = 0; i < 60 && !s.exited && alive(pid); i++) await sleep(250);
     if (!s.exited) {
       await h.request({ op: 'kill', id: s.id, signal: 'SIGHUP' });
       for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
@@ -900,7 +1004,7 @@ async function autoRestart() {
     const rec = records[s.id];
     if (s.kind !== 'claude' || s.exited || !rec || !s.stale?.reasons.length || s.stale.code === 5) continue;
     if (s.id === staged || s.cardState !== 'idle' || s.screenState !== 'idle') continue;
-    const quietSince = Math.max(s.cardSince ?? now, s.typedAt ?? 0, rec.unsentAt ?? 0, s.meta.startedAt);
+    const quietSince = Math.max(s.cardSince ?? now, s.typedAt ?? 0, rec.unsentAt ?? 0, s.meta.startedAt, s.claudeAt ?? 0);
     if (now - quietSince < set.idleMs) continue;
     if (rec.autoRestart?.at && now - rec.autoRestart.at < AUTO_AGAIN_MS) continue;
     if (rec.autoTriedAt && now - rec.autoTriedAt < set.idleMs) continue;
@@ -1073,9 +1177,12 @@ async function handle(sock, msg) {
         return reply({ session });
       }
       case 'shell': {
+        // A new slot, a shell: in `cwd`, else where slot `from` is now (the
+        // window's Cmd + t), else home.
         const id = msg.id || `sh${Date.now().toString(36)}`;
         const cfg = launches.config(dir);
-        const launch = { ...launches.shellLaunch({ id, cwd: msg.cwd || process.env.HOME, shell: cfg.shell, setEnv: cfg.env }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        const cwd = msg.cwd || (msg.from && (await whereIs(msg.from))) || process.env.HOME;
+        const launch = { ...launches.shellLaunch({ id, cwd, shell: cfg.shell, setEnv: cfg.env }), cols: msg.cols || 120, rows: msg.rows || 40 };
         const session = await spawnSession(launch);
         startedRecord(id, launch, session);
         return reply({ session });
@@ -1150,13 +1257,25 @@ async function handle(sock, msg) {
         return reply({});
       }
       case 'kill': {
-        const r = await h.request({ op: 'kill', id: msg.id, signal: msg.signal });
-        if (!r.ok) throw new Error(r.error);
-        log('close', { id: msg.id });
+        // Closes a slot, as Cmd + w does: what runs there is hung up, which
+        // counts as closed on purpose, and its place is freed. A restore
+        // brings it back only when asked for by id.
+        const s = get(msg.id);
+        if (s.kind === 'notes') throw new Error('the notes do not close; their editor is started again when it quits');
         if (records[msg.id]) {
           records[msg.id].closed = Date.now();
           saveRecords();
         }
+        log('close', { id: msg.id, kind: s.kind, running: !s.exited });
+        for (const signal of [msg.signal || 'SIGHUP', 'SIGKILL']) {
+          if (s.exited) break;
+          const r = await h.request({ op: 'kill', id: msg.id, signal });
+          if (!r.ok) throw new Error(r.error);
+          for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
+        }
+        if (!s.exited) throw new Error(`${msg.id} did not end`);
+        await h.request({ op: 'forget', id: msg.id });
+        sessions.delete(msg.id);
         return reply({});
       }
       case 'holder-list': {

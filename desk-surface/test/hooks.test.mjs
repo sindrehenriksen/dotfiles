@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { hookState, cardState, hooksPlugin, HOOK_EVENTS, HOOK_VERSION, lastHook } from '../lib/claude.mjs';
+import { hookState, cardState, hooksPlugin, HOOK_EVENTS, HOOK_VERSION, lastHook, sessionOfHooks } from '../lib/claude.mjs';
 
 test('each hook event says what the session is doing, or nothing', () => {
   assert.equal(hookState({ ev: 'UserPromptSubmit' }), 'working');
@@ -70,6 +70,17 @@ test('a hook line from a hook one version older or newer reads the same', () => 
   assert.deepEqual(lastHook(newer), { state: 'permission', t: 3, ev: 'PermissionRequest', tool: 'Bash' });
 });
 
+test('which session the hooks are about: the last one named, with where its start said it runs', () => {
+  const start = (sid, seat) => JSON.stringify({ t: 1, ev: 'SessionStart', sid, seat, cwd: '/w', transcript: `/t/${sid}` });
+  assert.equal(sessionOfHooks(''), null);
+  assert.deepEqual(sessionOfHooks([start('a', '/seat'), '{"t":2,"ev":"Stop","sid":"a"}'].join('\n')), { sid: 'a', ended: false, seat: '/seat', cwd: '/w', transcript: '/t/a' });
+  // Its start among lines read before: the session alone.
+  assert.deepEqual(sessionOfHooks('{"t":2,"ev":"Stop","sid":"a"}'), { sid: 'a', ended: false, seat: null, cwd: null, transcript: null });
+  assert.equal(sessionOfHooks([start('a', '/seat'), '{"t":3,"ev":"SessionEnd","sid":"a"}'].join('\n')).ended, true);
+  // /clear: the old one ends and a new one starts.
+  assert.equal(sessionOfHooks([start('a', '/s'), '{"t":3,"ev":"SessionEnd","sid":"a"}', start('b', '/s')].join('\n')).sid, 'b');
+});
+
 test('the plugin names every event with one command, and the hook script records a line and prints nothing', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
   const script = new URL('../hook.mjs', import.meta.url).pathname;
@@ -96,6 +107,15 @@ test('the plugin names every event with one command, and the hook script records
   assert.equal(typeof line.t, 'number');
   assert.ok(!JSON.stringify(line).includes('secret'));
   assert.equal(fs.statSync(path.join(hookDir, 's1.ndjson')).mode & 0o777, 0o600);
+
+  // A session's start says where it runs and on which seat: how the server
+  // learns of a `claude` typed in a slot.
+  execFileSync('/bin/sh', ['-c', command], {
+    input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sid-2', cwd: '/w', transcript_path: '/seat/projects/-w/sid-2.jsonl' }),
+    env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's1', CLAUDE_CONFIG_DIR: '/seat' },
+  });
+  const start = JSON.parse(fs.readFileSync(path.join(hookDir, 's1.ndjson'), 'utf8').trim().split('\n').pop());
+  assert.deepEqual([start.seat, start.cwd, start.transcript, start.why], ['/seat', '/w', '/seat/projects/-w/sid-2.jsonl', 'startup']);
 
   // Outside a desk session (no id) it does nothing and still succeeds.
   execFileSync('/bin/sh', ['-c', command], { input: '{}', env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: '' } });

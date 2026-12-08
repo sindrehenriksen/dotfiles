@@ -15,6 +15,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { client, startServer } from '../lib/client.mjs';
 import { runningOn } from '../lib/claude.mjs';
+import { claudeArgsOf } from '../lib/launch.mjs';
 import { launch } from './scratch.mjs';
 import { parseArgs, evidence, harness, scratchRoot, sleep, finish, transcript, forgetTranscripts } from './rig.mjs';
 
@@ -30,7 +31,7 @@ const result = {};
 
 // The scratch launch, minus its session id: typed as plain `claude`.
 const l = launch({ root, id: 'g1', shell });
-const own = l.args.slice(l.args.indexOf('claude "$@"') + 2);
+const own = claudeArgsOf(l.args);
 const sidAt = own.indexOf('--session-id');
 own.splice(sidAt, 2);
 const q = (a) => `'${a.replace(/'/g, `'\\''`)}'`;

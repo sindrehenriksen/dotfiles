@@ -5,7 +5,7 @@
 //   terminal  an interactive login shell in a pty, with `claude …` typed at
 //             its prompt, as in a terminal tab
 //   hosted    how the desk starts a session now: the login shell runs
-//             `claude "$@"` (lib/launch.mjs)
+//             `claude "$@"`, then stays (lib/launch.mjs)
 //   direct    how slices 1 to 3 started one: the binary itself
 //
 // A SessionStart hook (envdump.mjs) records each Claude Code process's
@@ -22,6 +22,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { startServer, client } from '../lib/client.mjs';
 import { launch } from './scratch.mjs';
+import { claudeArgsOf } from '../lib/launch.mjs';
 import { parseArgs, evidence, harness, scratchRoot, sleep, finish } from './rig.mjs';
 
 const opt = parseArgs(process.argv.slice(2), {});
@@ -53,7 +54,7 @@ for (const id of kinds) {
   startedAt[id] = Date.now();
   if (id === 'terminal') {
     // The shell alone, then the command typed at its prompt.
-    const own = l.args.slice(l.args.indexOf('claude "$@"') + 2);
+    const own = claudeArgsOf(l.args);
     await c.call({ op: 'spawn', id, kind: 'shell', file: shell, args: ['-l', '-i'], cwd: l.cwd, env: l.env, cols: 120, rows: 40 });
     await h.until(id, (_, s) => s.lines.some((x) => x.trim()), 15000, 200);
     await sleep(1500);

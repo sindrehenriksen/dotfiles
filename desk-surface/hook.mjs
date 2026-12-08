@@ -2,7 +2,10 @@
 // Run by Claude Code on the hook events of the desk's plugin
 // (lib/claude.mjs, hooksPlugin): appends one line saying which event fired
 // to $DESK_SURFACE_HOOKS/$DESK_SURFACE_ID.ndjson. Only the event's name,
-// notification type, tool name and ids go in, never a tool's input.
+// notification type, tool name, ids, the session's seat, directory and
+// transcript path, and why it started or ended go in, never a tool's input.
+// The seat and paths are how the server learns a session `claude` typed in
+// a slot runs, which it then resumes there on a restore.
 // Prints nothing (some hooks' output becomes context), always succeeds and
 // exits as soon as the line is written, or after a second if its input
 // never ends: Claude Code waits for some hooks before it goes on. A
@@ -29,6 +32,9 @@ process.stdin.on('end', () => {
     // v is HOOK_VERSION in lib/claude.mjs (the protocol is described
     // there), written out so a hook loads nothing.
     const rec = { v: 1, t, ev: p.hook_event_name, type: p.notification_type, tool: p.tool_name, sid: p.session_id, agent: p.agent_id };
+    if (p.hook_event_name === 'SessionStart' || p.hook_event_name === 'SessionEnd') {
+      Object.assign(rec, { seat: process.env.CLAUDE_CONFIG_DIR, cwd: p.cwd, transcript: p.transcript_path, why: p.source ?? p.reason });
+    }
     fs.appendFileSync(path.join(dir, `${id}.ndjson`), JSON.stringify(rec) + '\n', { mode: 0o600 });
   } catch (e) {
     fail(e.message);

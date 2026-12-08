@@ -16,10 +16,39 @@ test('a hosted process inherits no session identity, terminal or seat from the s
 test('a Claude Code session runs `claude` in the interactive login shell, on its seat', () => {
   const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', env: { PATH: '/bin' } });
   assert.equal(l.file, '/bin/zsh');
-  assert.deepEqual(l.args, ['-l', '-i', '-c', 'claude "$@"', 'claude', '--session-id', 'u1']);
+  assert.deepEqual(l.args, ['-l', '-i', '-c', `claude "$@"; unset CLAUDE_CONFIG_DIR; exec '/bin/zsh' -l -i`, 'claude', '--session-id', 'u1']);
   assert.equal(l.env.CLAUDE_CONFIG_DIR, '/seat');
   assert.equal(l.kind, 'claude');
-  assert.deepEqual(launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', resume: 'u2', name: 'n' }).args.slice(5), ['-n', 'n', '--resume', 'u2']);
+  assert.equal(launch.isTerminal(l), true);
+  assert.deepEqual(launch.claudeArgsOf(launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', resume: 'u2', name: 'n' }).args), ['-n', 'n', '--resume', 'u2']);
+});
+
+test('once claude ends, the slot is a fresh interactive login shell, without claude\'s seat', () => {
+  const home = tmp();
+  // Each interactive shell's startup file says it started and with what seat.
+  fs.writeFileSync(path.join(home, '.zshrc'), 'echo "shell:${CLAUDE_CONFIG_DIR-none}"\nclaude() { echo "claude:$*"; }\n');
+  const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: home, shell: '/bin/zsh', sessionId: 'u1', env: { PATH: '/usr/bin:/bin' } });
+  const out = execFileSync(l.file, l.args, { cwd: home, env: { ...l.env, HOME: home, ZDOTDIR: home }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  assert.equal(out, 'shell:/seat\nclaude:--session-id u1\nshell:none\n');
+  fs.rmSync(home, { recursive: true });
+});
+
+test('a slot comes back as what ran in it: a shell as a shell, Claude Code resumed in a fresh shell', () => {
+  const shell = { kind: 'shell', file: '/bin/zsh', args: ['-l', '-i'] };
+  assert.deepEqual(launch.relaunch(shell), { file: '/bin/zsh', args: ['-l', '-i'] });
+  const inShell = { kind: 'claude', file: '/bin/zsh', args: launch.viaShell('/bin/zsh', ['--settings', '/f', '--session-id', 'u1']).args };
+  assert.deepEqual(launch.relaunch(inShell, true), launch.viaShell('/bin/zsh', ['--settings', '/f', '--resume', 'u1']));
+  assert.deepEqual(launch.relaunch(inShell, false), launch.viaShell('/bin/zsh', ['--settings', '/f', '--session-id', 'u1']));
+  // Started before slots were terminals: its pty ended with claude, and it
+  // comes back in a shell that stays.
+  const old = { kind: 'claude', file: '/bin/zsh', args: ['-l', '-i', '-c', 'claude "$@"', 'claude', '--resume', 'u1'] };
+  assert.equal(launch.isTerminal(old), false);
+  assert.deepEqual(launch.relaunch(old, true), launch.viaShell('/bin/zsh', ['--resume', 'u1']));
+  // The binary itself, as a measurement starts one, comes back as itself.
+  const direct = { kind: 'claude', file: '/bin/claude', args: ['--model', 'haiku', '--session-id', 'u1'] };
+  assert.equal(launch.isTerminal(direct), false);
+  assert.deepEqual(launch.relaunch(direct, true), { file: '/bin/claude', args: ['--model', 'haiku', '--resume', 'u1'] });
+  assert.equal(launch.isTerminal(launch.shellLaunch({ id: 'x', cwd: '/', shell: '/bin/zsh' })), true);
 });
 
 test('the shell comes from launch.json, else $SHELL', () => {
@@ -36,7 +65,7 @@ test('launch.json variables and arguments reach every hosted process, past the s
   fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ env: { CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x' }, args: ['--settings', '/f'] }));
   const c = launch.config(dir, {});
   const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', args: c.args, env: { PATH: '/bin', CLAUDECODE: '1' }, setEnv: c.env });
-  assert.deepEqual(l.args.slice(5), ['--settings', '/f', '--session-id', 'u1']);
+  assert.deepEqual(launch.claudeArgsOf(l.args), ['--settings', '/f', '--session-id', 'u1']);
   assert.deepEqual(l.env, { PATH: '/bin', TERM: 'xterm-256color', COLORTERM: 'truecolor', CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x', CLAUDE_CONFIG_DIR: '/seat' });
   assert.equal(launch.shellLaunch({ id: 'sh', cwd: '/w', shell: '/bin/zsh', env: { PATH: '/bin' }, setEnv: c.env }).env.XDG_STATE_HOME, '/x');
   fs.rmSync(dir, { recursive: true });

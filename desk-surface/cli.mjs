@@ -5,9 +5,10 @@
 //   cli.mjs serve  --dir D                      start the server (and holder)
 //   cli.mjs open   --dir D --cwd C [--seat S] [--resume ID] [--name N] [--id X]
 //                                               a Claude Code session, started as
-//                                               a terminal on this seat starts one;
-//                                               the seat defaults to $CLAUDE_CONFIG_DIR
-//   cli.mjs shell  --dir D [--cwd C] [--id X]   a plain shell in a place
+//                                               a terminal on this seat starts one,
+//                                               in a slot whose shell stays; the
+//                                               seat defaults to $CLAUDE_CONFIG_DIR
+//   cli.mjs shell  --dir D [--cwd C] [--id X]   a new slot, its shell starting nothing
 //   cli.mjs spawn  --dir D --id X --config C [--settings F] [--root R]
 //                                               a scratch Claude Code session
 //   cli.mjs list   --dir D
@@ -16,7 +17,7 @@
 //   cli.mjs answer --dir D --id X --choice allow|deny
 //   cli.mjs pick   --dir D --id X --option N    pick option N in a choice dialog
 //   cli.mjs keys   --dir D --id X --data JSON   raw keystrokes (a JSON string)
-//   cli.mjs kill   --dir D --id X               hang up one session
+//   cli.mjs kill   --dir D --id X               close a slot, ending what runs there
 //   cli.mjs stop   --dir D                      end every session and the holder
 //   cli.mjs restore --dir D [--ids X,Y]         bring back what the restore file
 //                                               has and the holder does not,

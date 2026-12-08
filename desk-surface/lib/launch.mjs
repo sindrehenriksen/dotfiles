@@ -1,16 +1,18 @@
 // How a hosted process is started.
 //
-// A Claude Code session starts the way an interactive shell on this seat
-// starts `claude`: the login shell, interactive, runs `claude "$@"`, so
-// the owner's shell profile and any `claude` wrapper in it apply exactly as
-// in a terminal (which account and seat, its settings file, its
-// environment). Nothing seat-specific is known here: the shell comes from
-// `shell` in <state dir>/launch.json, else $SHELL; the seat from the
-// caller or CLAUDE_CONFIG_DIR.
-//
-// A plain shell is that login shell, interactive, in a directory.
+// Every slot is a terminal: the login shell, interactive, in a directory.
+// A Claude Code session the desk starts (open, restore, restart) runs in
+// one the way an interactive shell on this seat runs `claude`: the shell
+// runs `claude "$@"`, so the owner's shell profile and any `claude` wrapper
+// in it apply exactly as in a terminal (which account and seat, its
+// settings file, its environment), and once claude ends, however it ends,
+// the slot carries on as a fresh interactive login shell in that directory,
+// as a terminal tab does after `claude` returns. Nothing seat-specific is
+// known here: the shell comes from `shell` in <state dir>/launch.json, else
+// $SHELL; the seat from the caller or CLAUDE_CONFIG_DIR.
 import fs from 'node:fs';
 import path from 'node:path';
+import { resumeArgs } from './claude.mjs';
 
 // Variables a hosted process must not inherit from whatever started the
 // server: another session's identity, a terminal it is not in, another
@@ -39,11 +41,36 @@ export function config(dir, env = process.env) {
   return { shell: c.shell || env.SHELL || '/bin/zsh', env: c.env ?? {}, args: c.args ?? [] };
 }
 
-// argv for `claude <args>` run by the interactive login shell. "$@" keeps
-// every argument as given; the trailing ones (the server adds its plugin)
-// land after the caller's.
+const quote = (a) => `'${a.replace(/'/g, `'\\''`)}'`;
+
+// What a session started before slots were terminals ran: claude alone,
+// its pty ending with it.
+const CLAUDE_ONLY = 'claude "$@"';
+
+// argv for `claude <args>` run by the interactive login shell, which then
+// stays as the slot's shell. "$@" keeps every argument as given; the
+// trailing ones (the server adds its plugin) land after the caller's. The
+// seat was claude's, not the shell's.
 export function viaShell(shell, claudeArgs) {
-  return { file: shell, args: ['-l', '-i', '-c', 'claude "$@"', 'claude', ...claudeArgs] };
+  return { file: shell, args: ['-l', '-i', '-c', `claude "$@"; unset CLAUDE_CONFIG_DIR; exec ${quote(shell)} -l -i`, 'claude', ...claudeArgs] };
+}
+
+const inShell = (args) => args?.[2] === '-c' && args[4] === 'claude';
+
+// The arguments claude itself was given, from a launch's argv.
+export const claudeArgsOf = (args) => (inShell(args) ? args.slice(5) : args);
+
+// Whether the slot outlives what runs in it: a shell, or claude in one.
+export const isTerminal = (launch) => launch.kind === 'shell' || (inShell(launch.args) && launch.args[3] !== CLAUDE_ONLY);
+
+// What brings a restore record back: a shell as a shell; a Claude Code
+// session resumed (or started again under its id without a transcript) in
+// a fresh shell, also one started before slots were terminals; one started
+// as the binary itself (a measurement's) as that again.
+export function relaunch(rec, hasTranscript) {
+  if (rec.kind === 'shell') return { file: rec.file, args: ['-l', '-i'] };
+  const own = resumeArgs(claudeArgsOf(rec.args), hasTranscript);
+  return inShell(rec.args) ? viaShell(rec.file, own) : { file: rec.file, args: own };
 }
 
 // A Claude Code session on `seat` in `cwd`: resumed by `resume`, else
