@@ -18,8 +18,9 @@ For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surf
 
 ```
 node cli.mjs window --focus
-node cli.mjs open --cwd <dir> --seat <config dir> [--resume <session id>]   # a Claude Code session
-node cli.mjs shell --cwd <dir>                                              # a plain shell
+node cli.mjs open --cwd <dir> --seat <config dir> [--resume <session id>]   # a Claude Code session in a new slot
+node cli.mjs shell --cwd <dir>                                              # a new slot, starting nothing
+node cli.mjs kill --id <desk id>                                            # close a slot (Cmd+W, Cmd+W)
 node cli.mjs list                                                           # what runs, by desk id
 node cli.mjs log [--n 40]                                                   # the last events
 ```
@@ -28,9 +29,9 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The 
 
 **Stopping.** Closing the window (Cmd+Q) stops only the window: every session keeps running under the holder, and the window picks them up when started again. `node cli.mjs stop` ends every session, the holder and the server; `restore` brings them back.
 
-**Moving a session in.** End it where it runs (`/exit`; `/status` shows its session id), then `node cli.mjs open --cwd <its dir> --seat <its config dir> --resume <session id>`. `open` refuses while any process is still on that session.
+**Moving a session in.** End it where it runs (`/exit`; `/status` shows its session id), then in a slot `claude --resume <session id>` (with `CLAUDE_CONFIG_DIR` at its config dir when that is not the default account's), or `node cli.mjs open --cwd <its dir> --seat <its config dir> --resume <session id>`, which refuses while any process is still on that session.
 
-**Taking one back out.** End it in the desk (`/exit` on the stage, or `node cli.mjs kill --id <desk id>`), then in a terminal, in its `cwd` with `CLAUDE_CONFIG_DIR` at its `seat`: `claude --resume <sessionId>`, all three from `<dir>/restore.json`. A session closed this way stays closed on a restore.
+**Taking one back out.** End it in the desk (`/exit` on the stage, which leaves the slot a shell, or close the slot), then in a terminal, in its `cwd` with `CLAUDE_CONFIG_DIR` at its `seat`: `claude --resume <sessionId>`, all three from `<dir>/restore.json` while the slot still runs it. A session ended or closed this way stays so on a restore.
 
 **Taking in new code.** The window compares the checkout with what runs every five seconds, and when they differ one line ahead of the key strip says what changed, what taking it in costs, and the key:
 
@@ -44,11 +45,18 @@ Cmd + u, u applies the window, server and dependencies, as `node cli.mjs update`
 
 **Restarting a session** onto a new Claude Code: Cmd + r, r on the staged one, or `node cli.mjs restart --id <desk id>`. It keeps its place, seat, flags and unsent text, and is refused while the session works or asks. A card names what a restart would bring in (`restart: <reason>`, from `claude/session-stale.sh`). A session with a reason that has sat at its prompt for an hour, off the stage, untyped in, with nothing asked or running in the background, is restarted on its own, one at a time, logged with its reason; its card says so until its next turn. In `<dir>/settings.json`, `{"autoRestart": false}` turns that off and `autoRestartIdleMinutes` sets the hour.
 
+## Slots and terminals
+
+Every slot is a terminal: the login shell, interactive, as a Ghostty tab is. `claude` typed in one, through the owner's wrapper, which picks the account as in any terminal, becomes the slot's session: the desk sets `$DESK_SURFACE_PLUGIN` for each slot's shell, the wrapper then adds the desk's hooks plugin, and the session's first hook tells the server which session runs in which slot. From then on its card, `where`, `show` (the notes jump), restart and automatic restart treat it as one the desk started. One the desk starts (`open`, a restore, a restart) runs the same way, in a shell that stays.
+
+Exiting Claude Code in any way (`/exit`, Ctrl+C twice) leaves the shell prompt, and the slot stays; Ctrl+C always goes to the slot. A restore brings back what ran in each slot: a session that was running, and not ended in its slot, resumed in a fresh shell; a slot with only a shell as a shell in its last directory. Cmd+T opens a new slot in the staged slot's folder, in the next free place, starting nothing. Cmd+W shows "Cmd + w again to close <name>"; pressed again it closes the staged slot and ends what runs there, which counts as closed on purpose; any other key cancels.
+
 ## For agents
 
 All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 
-- **Start a session in the desk:** `open --cwd <dir> --seat <config dir>`; `list` gives its desk id.
+- **Start a session in the desk:** `open --cwd <dir> --seat <config dir>`; `list` gives its desk id. Or `shell --cwd <dir>` for a slot, where `claude` typed at its prompt is the desk's like any other.
+- **Close a slot:** `kill --id <desk id>`, which ends what runs there; it comes back on a restore only when asked for by id.
 - **Move one in:** `/exit` it where it runs, then `open --cwd <its dir> --seat <its config dir> --resume <session id>`. Out: "Taking one back out" above.
 - **Is it here:** `where --session <session id>`; `show --session <session id>` stages it and brings the window forward.
 - **Restart one in place:** `restart --session <session id>`. `claude/restart-session.sh` and `claude/session-stale.sh` take this path on their own for a session the desk hosts.
@@ -75,15 +83,20 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - Restore saves enough state to bring sessions back by command or with Claude's help.
 - Restore is a command, not run on start.
 - A session that never sent a message comes back under its own id, without history.
-- Sessions ended with /exit or closed from the desk come back only when asked for by id.
+- A session ended in its slot (/exit, Ctrl+C twice) leaves the slot a shell, which comes back as a shell; a closed slot comes back only when asked for by id.
 - The editor runs as configured; a notes file changing under it is the editor config's job.
 - Sessions hold places 1 to 9; the notes are place 0, on the key that gives 0 with Shift (Ctrl + *). The key left of the slot keys takes the strip (Ctrl + &).
 - A card's state comes from the session's own hooks. The screen decides before the first hook, and where no hook reports (a prompt denied or answered before its tool ends, Esc in a turn) once it has held for a second. Answering from a card still reads the screen first.
 - Hooks come in as a plugin (`--plugin-dir`), not `--settings`: a second `--settings` replaces the first whole, and the owner's `claude` wrapper passes one.
-- A Claude Code session starts as a terminal starts one: the login shell, interactive, runs `claude "$@"`, so the shell profile and its wrapper apply. Nothing seat-specific is in the repo.
+- Every slot is a terminal. A Claude Code session starts as a terminal starts one: the login shell, interactive, runs `claude "$@"`, so the shell profile and its wrapper apply, and then stays as the slot's shell. Nothing seat-specific is in the repo.
+- A session typed in a slot is known by its hooks, not by reading command lines: the owner's wrapper adds the plugin when `$DESK_SURFACE_PLUGIN` is set, which the desk sets for each slot's shell (after the scrub of `DESK_*`), and never inside a Claude Code session (`CLAUDECODE`), whose hooks would report into the slot of the one that started it. Outside the desk the wrapper passes what it always did.
+- A session has left its slot when no claude process has been under the slot's shell for two seconds while the shell lives, looked for every other second and at once after its SessionEnd hook. A shell that ends with claude still in it (a lost holder, a logout) brings the session back.
+- Cmd+T and Cmd+W are a terminal's tab keys: a new slot in the staged slot's folder, starting nothing (the account and folder are the owner's to choose by typing `claude` or `claude-work`); closing arms on the first press, as restart and update do, but on the same chord again rather than a plain letter.
 - The window opens where it was, on that screen, kept inside it; on the primary screen when that screen is gone. `--size` overrides.
 - After a restore the window shows one line, until clicked away: what came back where, what did not and why, what was lost.
-- A plain shell is opened by command, comes back in the directory it was last in, and loses what ran in it.
+- A slot with only a shell comes back in the directory it was last in, and loses what ran in it.
+- The stage's look is read from the Ghostty config when the window's page loads (`lib/ghostty.mjs`): font, size and features, the theme's colours from Ghostty's own themes folder (today's Gruvbox when it is not found), cursor, padding and copy-on-select. Keybinds and the rest are not read; the window's keys are its own.
+- Ligatures come through `@xterm/addon-ligatures`, a self-contained ES module in the sandboxed page, loaded when the font features leave calt or liga on; its character joiner is xterm.js proposed API, hence `allowProposedApi`.
 - The server, holder and hooks run under node, never Electron: under Electron each hook outlived its event and every one waited out its timeout. The window asks the login shell for node, as a terminal would find it.
 - A session runs elsewhere when a live process has it in `<seat>/sessions/<pid>.json`, Claude Code's own record, which also covers plain `claude`, `-c` and the picker. `open --resume` and `restore` refuse while one does; nothing reads command lines.
 - One server per state dir: a second one refuses to start and says so.
@@ -104,7 +117,7 @@ What bringing things back should do, and where it stands. Evidence is the named 
 
 1. **The app owns placement** (places, stage, window and screen), saved continuously and restored exactly. *Met off screen*: places and stage are saved on every change and sessions come back into their places (`full-restore.mjs`). The window's bounds and screen are saved as it moves and it opens there again, on the saved screen, fitted to it, or on the primary screen when that one is gone (`app/main.mjs --placement`, `test/placement.test.mjs`). Not yet seen with a visible window across a real restart.
 2. **Everything hosted comes back**, the notes and plain shells included. *Partly met*: a plain shell comes back in the directory it was last in (`full-restore.mjs --shell`: both rounds). The editor restarts with the server, on the file (`notes.mjs`: back in 0.7 s), but behind a swap-file prompt, with the unsaved line lost; the restore account names the prompt.
-3. **Closed on purpose stays closed; stopped for a restart or crashed comes back**, recorded at the moment it ends. *Met*: the server records each exit as it happens; /exit (code 0) and closing from the desk stay closed, while SIGTERM at a logout (143, also through the shell) and a lost holder come back (`full-restore.mjs`).
+3. **Closed on purpose stays closed; stopped for a restart or crashed comes back**, recorded at the moment it ends. *Met*: the server records each exit as it happens; /exit (code 0) and closing from the desk stay closed, while SIGTERM at a logout (143, also through the shell) and a lost holder come back (`full-restore.mjs`). In a slot, /exit and Ctrl+C twice leave a shell, which comes back as one, and a session typed there comes back resumed in a fresh shell (`slots.mjs`).
 4. **A server restart doesn't need sessions idle; a holder restart says plainly what is lost.** *Met*: a server killed mid-turn leaves every session running, typing again in 3.9 s (`restore.mjs`). With the holder gone the window says how many stopped, what each lost (a turn in progress, a pending prompt or question, from the last state its hooks reported), whose unsent text goes back, and the command (`full-restore.mjs --shell`).
 5. **After any restore, a one-line account** of what came back where, what didn't and why. *Met*: the window shows it until clicked away, and `cli.mjs restore` prints it: places, text put back, what was refused and why, what was lost (`full-restore.mjs --shell`: all six back in 6.3 s and 5.2 s; `start-five.mjs`: five back in 2.0 s).
 6. **Never two processes on one transcript.** *Met*: `open --resume` refuses a session running in a terminal, started as plain `claude` or with `-c`, and takes it once it has ended, history and all (`guard.mjs`); `restore` uses the same check.
