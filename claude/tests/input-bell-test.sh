@@ -205,7 +205,7 @@ decoded="$(printf '%s' '{"hook_event_name":"Notification","notification_type":"p
 [ "$decoded" = '\a\n' ] && ok "bell decodes to BEL" || bad "bell decodes to BEL (got [$decoded])"
 
 # Wiring: Stop must never carry the hook; Notification is matcher-limited.
-jq -e '.hooks | has("Stop") | not' "$SETTINGS" >/dev/null && ok "no Stop hook wired" || bad "Stop hook wired"
+jq -e '[.hooks.Stop[]?.hooks[]?.command | select(test("input-bell"))] | length == 0' "$SETTINGS" >/dev/null && ok "no input-bell on Stop" || bad "input-bell wired on Stop"
 m="$(jq -r '.hooks.Notification[] | select(.hooks[].command | test("input-bell")) | .matcher' "$SETTINGS")"
 case "$m" in
 	*permission_prompt*idle_prompt*|*idle_prompt*permission_prompt*) ok "Notification matcher is limited ($m)" ;;
