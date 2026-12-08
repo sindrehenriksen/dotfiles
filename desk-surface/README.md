@@ -20,13 +20,29 @@ For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surf
 node_modules/.bin/electron app/main.mjs
 node cli.mjs open --cwd <dir> --seat <config dir> [--resume <session id>]   # a Claude Code session
 node cli.mjs shell --cwd <dir>                                              # a plain shell
+node cli.mjs list                                                           # what runs, by desk id
+node cli.mjs log [--n 40]                                                   # the last events
 ```
 
-The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The shell sessions start in is `shell` in `<dir>/launch.json`, else `$SHELL`.
+The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The shell sessions start in is `shell` in `<dir>/launch.json`, else `$SHELL`; `env` and `args` there go to every hosted process.
+
+**Stopping.** Closing the window (Cmd+Q) stops only the window: every session keeps running under the holder, and the window picks them up when started again. `node cli.mjs stop` ends every session, the holder and the server; `restore` brings them back.
+
+**Moving a session in.** End it where it runs (`/exit`; `/status` shows its session id), then `node cli.mjs open --cwd <its dir> --seat <its config dir> --resume <session id>`. `open` refuses while any process is still on that session.
+
+**Taking one back out.** End it in the desk (`/exit` on the stage, or `node cli.mjs kill --id <desk id>`), then in a terminal, in its `cwd` with `CLAUDE_CONFIG_DIR` at its `seat`: `claude --resume <sessionId>`, all three from `<dir>/restore.json`. A session closed this way stays closed on a restore.
 
 ## After a crash or a restart
 
-`node cli.mjs restore --dir <dir>` starts the server and brings back every session and plain shell in `<dir>/restore.json`, with its unsent text, and prints the account the window then shows. By hand, or with Claude reading that file: in the session's `cwd`, with `CLAUDE_CONFIG_DIR` set to its `seat`, run `claude --resume <sessionId>` (or `--session-id <sessionId>` when it never sent a message), then paste `unsent`. The fields are described in `lib/restore.mjs`.
+`node cli.mjs restore --dir <dir>` starts the server and brings back every session and plain shell in `<dir>/restore.json`, with its unsent text, and prints the account the window then shows. By hand, or with Claude reading that file: first check nothing still runs on it (a `<seat>/sessions/<pid>.json` holding its `sessionId` whose pid is alive: `grep -l <sessionId> <seat>/sessions/*.json`, then `ps -p <pid>`); then in the session's `cwd`, with `CLAUDE_CONFIG_DIR` set to its `seat`, run `claude --resume <sessionId>` (or `--session-id <sessionId>` when it never sent a message), and paste `unsent`. The fields are described in `lib/restore.mjs`.
+
+## Logs
+
+`<dir>/events.log`, one JSON line per event from the server, holder, window and hooks: start-up timings (window, server, holder, each session from spawn to an idle box), each key the window acts on by name, typing it drops and why, each card answer with its outcome and refusal reason, failed pty writes, hook and poll errors, session starts and exits with the reason, and each restore's outcome per session. Never what was typed or what a prompt box held. Past 4 MB it moves to `events.log.1`. `node cli.mjs log` prints the tail readably.
+
+## Screen reading
+
+Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICKER=1` (the alternate screen; the `claude` wrapper sets it) and the status line's leading `[I]`/`[N]` vim mode. Without them a card answer or a restore's text is refused, and the reason names which is missing. Hook-based card states do not depend on either.
 
 ## Decisions
 
@@ -47,6 +63,12 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The 
 - The window opens where it was, on that screen, kept inside it; on the primary screen when that screen is gone. `--size` overrides.
 - After a restore the window shows one line, until clicked away: what came back where, what did not and why, what was lost.
 - A plain shell is opened by command, comes back in the directory it was last in, and loses what ran in it.
+- The server, holder and hooks run under node, never Electron: under Electron each hook outlived its event and every one waited out its timeout. The window asks the login shell for node, as a terminal would find it.
+- A session runs elsewhere when a live process has it in `<seat>/sessions/<pid>.json`, Claude Code's own record, which also covers plain `claude`, `-c` and the picker. `open --resume` and `restore` refuse while one does; nothing reads command lines.
+- One server per state dir: a second one refuses to start and says so.
+- A restore scrubs the caller's Claude Code and API variables from what it starts (it may run inside a session); what the saved environment set comes back.
+- A screen rebuilt from a trimmed ring is redrawn with a resize there and back, when the server attaches and when a window starts watching.
+- The log records what happened, never what was typed: a reply by its length, a dropped key by its count.
 
 ## Restore
 
@@ -56,6 +78,7 @@ What bringing things back should do, and where it stands. Evidence is the named 
 2. **Everything hosted comes back**, the notes and plain shells included. *Partly met*: a plain shell comes back in the directory it was last in (`full-restore.mjs --shell`: both rounds). The editor restarts with the server, on the file (`notes.mjs`: back in 0.7 s), but behind a swap-file prompt, with the unsaved line lost; the restore account names the prompt.
 3. **Closed on purpose stays closed; stopped for a restart or crashed comes back**, recorded at the moment it ends. *Met*: the server records each exit as it happens; /exit (code 0) and closing from the desk stay closed, while SIGTERM at a logout (143, also through the shell) and a lost holder come back (`full-restore.mjs`).
 4. **A server restart doesn't need sessions idle; a holder restart says plainly what is lost.** *Met*: a server killed mid-turn leaves every session running, typing again in 3.9 s (`restore.mjs`). With the holder gone the window says how many stopped, what each lost (a turn in progress, a pending prompt or question, from the last state its hooks reported), whose unsent text goes back, and the command (`full-restore.mjs --shell`).
-5. **After any restore, a one-line account** of what came back where, what didn't and why. *Met*: the window shows it until clicked away, and `cli.mjs restore` prints it: places, text put back, what was refused and why, what was lost (`full-restore.mjs --shell`: all six back in 6.3 s and 5.2 s).
+5. **After any restore, a one-line account** of what came back where, what didn't and why. *Met*: the window shows it until clicked away, and `cli.mjs restore` prints it: places, text put back, what was refused and why, what was lost (`full-restore.mjs --shell`: all six back in 6.3 s and 5.2 s; `start-five.mjs`: five back in 2.0 s).
+6. **Never two processes on one transcript.** *Met*: `open --resume` refuses a session running in a terminal, started as plain `claude` or with `-c`, and takes it once it has ended, history and all (`guard.mjs`); `restore` uses the same check.
 
 The state dir defaults to `~/.local/state/desk-surface`, which a restart leaves alone. A real restart has not been run.
