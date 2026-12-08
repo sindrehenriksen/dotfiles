@@ -259,6 +259,18 @@ assert_eq "...exit 1" "1" "$rc"
 : > "$TMP/desk-hosts"
 kill -TERM "$p9" 2> /dev/null
 
+echo "=== a desk record that is not running is not where the session runs: its tab is restarted ==="
+fresh
+s10=$(uuid)
+p10=$(spawn "$s10")
+desk_tab "$p10"
+printf '%s\tc5\tstopped\n' "$s10" > "$TMP/desk-hosts"
+: > "$TMP/desk.log"
+run_restart "$s10"
+assert_eq "restarted in its tab" "restarted	resume typed into its tab" "$(status)	$(detail)"
+assert_eq "...the desk never asked to restart it" "" "$(cat "$TMP/desk.log")"
+: > "$TMP/desk-hosts"
+
 echo "=== the tab's other shapes that leave a prompt ==="
 for shape in hand restarted; do
 	fresh

@@ -303,6 +303,16 @@ assert_eq "...saying where it comes back" "in the desk surface (c2, stopped): it
 assert_eq "...never handed to the opener" "" "$(grep -F "$ACTIVE" "$TMP/opener-calls")"
 assert_eq "...counted in the summary" 1 "$(summary_field "$out" desk)"
 assert_eq "the others open as before" 3 "$(opener_calls)"
+standard_fixtures
+printf '%s\tc2\trunning\n' "$ACTIVE" > "$TMP/desk-hosts"
+out=$("$CLI" --session "$ACTIVE")
+assert_eq "running in the desk and asked for by id: still the desk's" desk "$(status_of "$out" "$ACTIVE")"
+assert_eq "...never handed to the opener" "" "$(grep -F "$ACTIVE" "$TMP/opener-calls")"
+standard_fixtures
+printf '%s\tc2\tstopped\n' "$ACTIVE" > "$TMP/desk-hosts"
+out=$("$CLI" --session "$ACTIVE")
+assert_eq "a stopped desk record, asked for by id (as ghostty-update asks for what it stopped): opened in a tab" opened "$(status_of "$out" "$ACTIVE")"
+assert_eq "...handed to the opener" 1 "$(grep -cF "$ACTIVE" "$TMP/opener-calls")"
 : > "$TMP/desk-hosts"
 
 echo

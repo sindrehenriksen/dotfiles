@@ -79,6 +79,14 @@ export function where(records, sessionId, running = new Set()) {
   return back ? { id: back.id, state: 'stopped' } : null;
 }
 
+// The desk id of a session the desk runs now, else null: what `show` and
+// `restart` by session id act on. A stopped record outlives `stop` and a
+// crash nobody restored, while the session may run in a tab since.
+export function runningId(records, sessionId, running) {
+  const w = where(records, sessionId, running);
+  return w?.state === 'running' ? w.id : null;
+}
+
 // What a session loses with its process, from the state it was last in.
 export function lostOf(rec) {
   if (rec.kind === 'shell') return 'what ran in it';

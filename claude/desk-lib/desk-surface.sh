@@ -10,6 +10,12 @@
 #       or the machine restarted; `cli.mjs restore` brings it back). 1 when
 #       it does not, or cannot be asked (no node, no desk running and no
 #       restore file).
+#   desk_surface_running <session-id>
+#       0 when the desk runs the session now (desk_surface_where, running),
+#       which is the only answer a tool acts on in the desk's place. A
+#       stopped record outlives `cli.mjs stop` and a crash nobody restored,
+#       and the session may since have been resumed in a tab, so it says
+#       nothing of where the session runs.
 #   desk_surface <args>...
 #       desk-surface/cli.mjs with those arguments.
 #
@@ -33,4 +39,8 @@ desk_surface_where() {
 	out="$(desk_surface where --session "$1" 2> /dev/null < /dev/null)" || return 1
 	IFS=$'\t' read -r desk_surface_id desk_surface_state <<< "$out"
 	[ -n "$desk_surface_id" ]
+}
+
+desk_surface_running() {
+	desk_surface_where "$1" && [ "$desk_surface_state" = running ]
 }

@@ -1025,12 +1025,13 @@ function ask(kind, fields = {}) {
 let lastWindow = null;
 const windowUp = () => !!lastWindow && Date.now() - lastWindow.polledAt < 3000;
 
-// The desk id a request names: by desk id, or by Claude Code's session id.
+// The desk id a request names: by desk id, or by Claude Code's session id
+// when the desk runs that session now.
 function resolveId(msg) {
   if (msg.id) return msg.id;
-  const w = msg.sessionId && restore.where(records, msg.sessionId, runningIds());
-  if (!w) throw new Error(`the desk does not host session ${msg.sessionId ?? '(none given)'}`);
-  return w.id;
+  const id = msg.sessionId && restore.runningId(records, msg.sessionId, runningIds());
+  if (!id) throw new Error(`the desk does not host session ${msg.sessionId ?? '(none given)'}`);
+  return id;
 }
 const runningIds = () => new Set([...sessions.values()].filter((s) => !s.exited).map((s) => s.id));
 

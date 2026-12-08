@@ -206,7 +206,7 @@ restartable_schedules "$pidfile" "${transcripts[@]}" || not_now "$restartable_wh
 # A session the desk surface hosts has no tab, and the desk resumes it with
 # the flags it started it with (desk-surface: cli.mjs restart), so the tab
 # and flag checks below are not its.
-if desk_surface_where "$id" && [ "$desk_surface_state" = running ]; then
+if desk_surface_running "$id"; then
 	print_reasons
 	[ -z "$active" ] || { echo "session-stale: $active" >&2; exit 5; }
 	exit 0

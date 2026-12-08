@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { where, comesBack } from '../lib/restore.mjs';
+import { where, comesBack, runningId } from '../lib/restore.mjs';
 import { claudeUnder, sessionOfPid } from '../lib/claude.mjs';
 import { defaultDir } from '../lib/client.mjs';
 
@@ -23,6 +23,15 @@ test('where: running in the desk, stopped and restorable, or not the desk\'s', (
   assert.equal(comesBack({ exited: { exitCode: 143 } }), true);
   // An old closed record and a live one on the same session: the live one.
   assert.deepEqual(where({ old: { id: 'old', kind: 'claude', sessionId: SID, closed: 1 }, c2: { id: 'c2', kind: 'claude', sessionId: SID } }, SID, new Set(['c2'])), { id: 'c2', state: 'running' });
+});
+
+test('what a session tool acts on: only a session the desk runs now', () => {
+  const records = { c1: { id: 'c1', kind: 'claude', sessionId: SID } };
+  assert.equal(runningId(records, SID, new Set(['c1'])), 'c1');
+  // Stopped (after `stop`, or a crash nobody restored), the session may run
+  // in a tab now: the notes jump goes there, never to the dead slot.
+  assert.equal(runningId(records, SID, new Set()), null);
+  assert.equal(runningId(records, 'other', new Set(['c1'])), null);
 });
 
 test('the claude process under a pty, through a wrapper\'s subshell', () => {

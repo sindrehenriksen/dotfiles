@@ -54,8 +54,12 @@
 #   <status> <id> <last message, local YYYY-MM-DD HH:MM> <idle working days>
 #   <name> <cwd> <detail>
 # status is one of: opened, would-open, running, idle, failed, desk (hosted
-# in the desk surface, whose own restore brings it back: never opened in a
-# tab). A final line starts with "summary" and carries key=value counts.
+# in the desk surface: running there, or stopped there and not asked for by
+# id, whose own restore brings it back; never opened in a tab). One asked for
+# by id whose desk record is stopped opens in a tab: the record outlives
+# `cli.mjs stop` and a crash nobody restored, and ghostty-update asks by id
+# for what it stopped in Ghostty. A final line starts with "summary" and
+# carries key=value counts.
 #
 # Exit codes: 0 nothing failed (including nothing to do); 1 at least one
 # session failed to open or was refused; 2 usage error; 3 the inputs could
@@ -389,8 +393,10 @@ for line in "${cand_lines[@]+"${cand_lines[@]}"}"; do
 	[ "$(jq -r '.ended' <<< "$entry")" = "true" ] \
 		&& how="ended without the user (reason $(jq -r '.end_reason // "none"' <<< "$entry"))"
 	# One the desk surface hosts comes back there, in its place and with its
-	# unsent text, by the desk's restore; a tab would be a second home.
-	if desk_surface_where "$id"; then
+	# unsent text, by the desk's restore; a tab would be a second home. A
+	# stopped record is the desk's only in the sweep (after a machine
+	# restart, before `restore`), never for one asked for by id.
+	if desk_surface_running "$id" || { [ "$narrowed" = false ] && [ "$desk_surface_state" = stopped ]; }; then
 		add_result desk "$id" "$name" "$cwd" "$lh" "$wd" "in the desk surface (${desk_surface_id}, ${desk_surface_state}): its restore brings it back there; $how"
 		continue
 	fi

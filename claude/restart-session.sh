@@ -182,7 +182,7 @@ entry_dir="$(jq -r '.config_dir // empty' <<< "$entries")"
 # A session the desk surface hosts has no tab: the desk restarts it in its
 # place, with the same checks through session-stale.sh, and puts its unsent
 # text back (desk-surface/README.md, cli.mjs restart).
-if desk_surface_where "$id"; then
+if desk_surface_running "$id"; then
 	desk_out="$(desk_surface restart --session "$id" ${RESTART_SESSION_FORCE:+--force} 2>&1 < /dev/null)"
 	desk_rc=$?
 	desk_why="$(jq -r '.why // empty' <<< "$desk_out" 2> /dev/null)"
