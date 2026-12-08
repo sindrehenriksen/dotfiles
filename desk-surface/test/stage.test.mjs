@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit } from '../lib/stage.mjs';
+import { isReport, fit, typeahead } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -27,4 +27,15 @@ test('typing, pastes, focus and mouse reports are not', () => {
 test('fit: whole cells that fit the stage, never below a floor', () => {
   assert.deepEqual(fit({ width: 1210, height: 805 }, { width: 8, height: 17 }), { cols: 151, rows: 47 });
   assert.deepEqual(fit({ width: 10, height: 10 }, { width: 8, height: 17 }), { cols: 20, rows: 5 });
+});
+
+test('typing between Cmd + t and the new slot is held for the new slot, in order', () => {
+  const t = typeahead();
+  assert.equal(t.hold('l'), false);
+  t.start();
+  assert.equal(t.hold('l'), true);
+  assert.equal(t.hold('s\r'), true);
+  assert.deepEqual(t.end(), ['l', 's\r']);
+  assert.equal(t.hold('x'), false);
+  assert.deepEqual(t.end(), []);
 });

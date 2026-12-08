@@ -38,7 +38,7 @@ import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
-import { isReport, fit } from '../lib/stage.mjs';
+import { isReport, fit, typeahead } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
@@ -340,16 +340,27 @@ function onInput(event, input) {
 }
 
 // Cmd + t: a new slot, a shell in the staged slot's folder, staged once the
-// next poll gives it its place.
+// next poll gives it its place. What is typed meanwhile goes to it, in
+// order, once it exists (lib/stage.mjs, typeahead).
 let stageNext = null;
+const ahead = typeahead();
 async function newSlot() {
+  ahead.start();
+  let id = null;
   try {
     const r = await server.request({ op: 'shell', from: d.stage, ...(grid ?? {}) });
     if (!r.ok) return say(`new terminal failed: ${r.error}`);
-    stageNext = r.session.id;
+    id = stageNext = r.session.id;
     await poll();
   } catch (e) {
     say(`new terminal failed: ${e.message}`);
+  } finally {
+    const held = ahead.end();
+    if (held.length && id) {
+      log('typeahead', { id, chunks: held.length, chars: held.join('').length });
+      // Sent without waiting between, so typing after this lands behind it.
+      for (const data of held) send(id, data);
+    } else if (held.length) dropped(d.stage, held.join(''), 'new terminal failed');
   }
 }
 
@@ -503,16 +514,20 @@ const FOCUS = /^\x1b\[[IO]$/;
 // characters, never what they were.
 const dropped = (id, data, reason) => log('key-dropped', { id, chars: data.length, reason });
 
-ipcMain.on('input', (_e, { id, data }) => {
-  // Only the staged session takes typing; the other terminals only replay.
-  if (isReport(data)) return;
-  if (!server) return dropped(id, data, 'no server');
-  if (!watched.has(id)) return dropped(id, data, 'session not shown');
-  if (id !== d.stage && !FOCUS.test(data)) return dropped(id, data, 'not on the stage');
+const send = (id, data) =>
   server
     .request({ op: 'keys', id, data })
     .then((r) => r.ok || dropped(id, data, r.error))
     .catch((e) => dropped(id, data, e.message));
+
+ipcMain.on('input', (_e, { id, data }) => {
+  // Only the staged session takes typing; the other terminals only replay.
+  if (isReport(data)) return;
+  if (!FOCUS.test(data) && ahead.hold(data)) return;
+  if (!server) return dropped(id, data, 'no server');
+  if (!watched.has(id)) return dropped(id, data, 'session not shown');
+  if (id !== d.stage && !FOCUS.test(data)) return dropped(id, data, 'not on the stage');
+  send(id, data);
 });
 
 ipcMain.on('size', async (_e, { box, cell }) => {

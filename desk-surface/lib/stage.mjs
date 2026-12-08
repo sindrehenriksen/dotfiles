@@ -25,3 +25,19 @@ export function fit(box, cell) {
     rows: Math.max(5, Math.floor(box.height / cell.height)),
   };
 }
+
+// Typing that arrives while a new slot is being made (Cmd + t, until the
+// slot exists): held, then sent on to the new slot in order, never to the
+// slot staged before it. `hold` says whether it took the input.
+export function typeahead() {
+  let held = null;
+  return {
+    start: () => void (held = []),
+    hold: (data) => held !== null && (held.push(data), true),
+    end: () => {
+      const out = held ?? [];
+      held = null;
+      return out;
+    },
+  };
+}
