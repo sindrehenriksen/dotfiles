@@ -368,9 +368,19 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => log('window-quit', { shot: !!shot }));
 app.whenReady().then(async () => {
   log('window-start', { ms: ms(), shot: !!shot });
-  await attach();
+  // A server that cannot start (no node on the login shell's PATH, say)
+  // still gets a window that says so, and keeps trying.
+  let noServer = null;
+  try {
+    await attach();
+  } catch (e) {
+    noServer = e.message;
+    logError('server-start-failed', e);
+    setTimeout(reattach, 1000);
+  }
   createWindow();
   win.webContents.once('did-finish-load', async () => {
+    if (noServer && !server) toPage('status', `no server: ${noServer}`);
     await poll();
     setInterval(() => poll().catch((e) => logError('poll-error', e)), 700);
     if (shot) takeShot();
