@@ -29,9 +29,21 @@ export function send(socket, msg) {
   if (!socket.destroyed) socket.write(JSON.stringify(msg) + '\n');
 }
 
+// Whether something listens on the socket now.
+export function answers(path) {
+  return new Promise((resolve) => {
+    const s = net.createConnection(path);
+    s.once('connect', () => (s.destroy(), resolve(true)));
+    s.once('error', () => resolve(false));
+  });
+}
+
 // Listens with mode 0600 from the first instant: the umask is narrowed before
-// bind, so there is no window where another user could connect.
-export function listen(path, onConnection) {
+// bind, so there is no window where another user could connect. A socket
+// that answers is another process's and is never taken over (the error's
+// code is EINUSE); one that does not is left from a process that died.
+export async function listen(path, onConnection) {
+  if (await answers(path)) throw Object.assign(new Error(`already listening: ${path}`), { code: 'EINUSE' });
   try {
     fs.unlinkSync(path);
   } catch {}

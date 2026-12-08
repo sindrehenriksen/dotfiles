@@ -23,7 +23,9 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { lines, send, listen, connect } from './lib/wire.mjs';
+import { lines, send, listen, connect, answers } from './lib/wire.mjs';
+import { logger, logFile } from './lib/log.mjs';
+import { nodeBinary } from './lib/node.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as notes from './lib/notes.mjs';
@@ -47,34 +49,50 @@ if (!dir) {
 fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const holderSock = path.join(dir, 'holder.sock');
 const serverSock = path.join(dir, 'server.sock');
-const eventsLog = path.join(dir, 'events.log');
+const eventsLog = logFile(dir);
 const t0 = Date.now();
-
-function log(event, fields = {}) {
-  const line = JSON.stringify({ t: new Date().toISOString(), event, ...fields });
-  fs.appendFileSync(eventsLog, line + '\n', { mode: 0o600 });
+const log = logger(eventsLog, 'server');
+// Errors that repeat every poll are logged when they change, not each time.
+const lastError = new Map();
+function logError(event, e, fields = {}) {
+  const key = `${event}:${fields.id ?? ''}`;
+  if (lastError.get(key) === e.message) return;
+  lastError.set(key, e.message);
+  log(event, { ...fields, error: e.message });
 }
+
+// One server per state dir: a second would take the socket over and both
+// would write the restore file.
+function refuse(why) {
+  log('start-refused', { pid: process.pid, why });
+  console.error(`server: ${why}`);
+  process.exit(1);
+}
+if (process.versions.electron) refuse('runs under node, not Electron (lib/node.mjs)');
+if (await answers(serverSock)) refuse(`a server already runs on ${dir}; not starting a second`);
+const node = nodeBinary();
 
 async function holder() {
   try {
-    return await connect(holderSock);
+    return { h: await connect(holderSock), started: false };
   } catch {}
   const child = spawnChild(
-    process.execPath,
-    [path.join(here, 'holder.mjs'), '--socket', holderSock, '--log', eventsLog],
+    node,
+    [path.join(here, 'holder.mjs'), '--socket', holderSock, '--log', eventsLog, ...(args['ring-bytes'] ? ['--ring-bytes', args['ring-bytes']] : [])],
     { detached: true, stdio: 'ignore' },
   );
   child.unref();
   for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 100));
     try {
-      return await connect(holderSock);
+      return { h: await connect(holderSock), started: true };
     } catch {}
   }
   throw new Error('holder did not come up');
 }
 
-const h = await holder();
+const { h, started: holderStarted } = await holder();
+const holderMs = Date.now() - t0;
 h.socket.on('close', () => {
   log('holder-gone', { pid: process.pid });
   process.exit(1);
@@ -87,13 +105,7 @@ const saveRecords = () => restore.save(dir, records);
 const notesFile = notes.file(dir);
 const hooksDir = path.join(dir, 'hooks');
 fs.mkdirSync(hooksDir, { recursive: true, mode: 0o700 });
-// The hooks outlive this server, so they name node by a path that survives
-// an upgrade: Homebrew's link rather than the versioned one this runs from.
-function stableNode() {
-  const m = /^(.*)\/Cellar\/node(?:@\d+)?\/[^/]+\/bin\/node$/.exec(process.execPath);
-  return m && fs.existsSync(`${m[1]}/bin/node`) ? `${m[1]}/bin/node` : process.execPath;
-}
-const pluginDir = claude.hooksPlugin(dir, [stableNode(), path.join(here, 'hook.mjs')]);
+const pluginDir = claude.hooksPlugin(dir, [node, path.join(here, 'hook.mjs')]);
 const accountFile = path.join(dir, 'restore-account.json');
 let account = null;
 try {
@@ -143,7 +155,9 @@ function attachLocal(meta, ring) {
   // dropped until the replay has been parsed.
   term.onData((data) => {
     if (s.replaying || s.exited) return;
-    h.request({ op: 'write', id: s.id, data }).catch(() => {});
+    h.request({ op: 'write', id: s.id, data })
+      .then((r) => r.ok || logError('pty-write-failed', new Error(r.error), { id: s.id, what: 'terminal report' }))
+      .catch((e) => logError('pty-write-failed', e, { id: s.id, what: 'terminal report' }));
   });
   sessions.set(s.id, s);
   return new Promise((resolve) => {
@@ -163,8 +177,8 @@ h.onEvent((msg) => {
     s.term.write(msg.data);
   } else if (msg.ev === 'exit') {
     s.exited = { exitCode: msg.exitCode, signal: msg.signal, at: msg.at };
-    log('exit', { id: s.id, exitCode: msg.exitCode, signal: msg.signal });
     const rec = records[s.id];
+    log('exit', { id: s.id, kind: s.kind, exitCode: msg.exitCode, signal: msg.signal, reason: exitReason(rec, s.exited), upMs: msg.at - s.meta.startedAt });
     if (rec && !rec.exited) {
       rec.exited = s.exited;
       saveRecords();
@@ -256,13 +270,22 @@ async function resize(s, cols, rows) {
 // The keystroke recipe is Claude Code's (lib/claude.mjs); this executes it
 // step by step, re-reading the screen before each group and refusing when the
 // screen no longer says what the step expects.
+// Each attempt is one `act` line in the log: what was asked (a reply's
+// length, never its text), the outcome, and why it was refused.
 async function runRecipe(s, kind, params) {
+  const t = Date.now();
+  const asked = { chars: params.text?.length, choice: params.choice, option: params.option };
   return enqueue(s, async () => {
     // The box goes through states nobody typed while a recipe runs (empty
     // after a stash, the reply before its Enter); none of them is saved.
     s.acting = true;
     try {
-      return await recipe(s, kind, params);
+      const r = await recipe(s, kind, params);
+      log('act', { id: s.id, kind, ...asked, outcome: r.ok ? 'sent' : 'refused', step: r.step, reason: r.reason, steps: r.steps, ms: Date.now() - t });
+      return r;
+    } catch (e) {
+      log('act', { id: s.id, kind, ...asked, outcome: 'error', error: e.message, ms: Date.now() - t });
+      throw e;
     } finally {
       s.acting = false;
     }
@@ -277,12 +300,10 @@ async function recipe(s, kind, params) {
   // only goes into an empty box.
   if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'notes' ? 'notes are' : 'shell is'} not a Claude Code session`, before };
   if (s.id === staged && kind !== 'restore') {
-    log('refusal', { id: s.id, kind, reason: 'on the stage' });
     return { ok: false, refused: true, reason: 'on the stage', before };
   }
   const plan = claude.plan(kind, params, before);
   if (!plan.ok) {
-    log('refusal', { id: s.id, kind, reason: plan.reason });
     return { ok: false, refused: true, reason: plan.reason, before };
   }
   let screen = before;
@@ -292,7 +313,6 @@ async function recipe(s, kind, params) {
       screen = await settle(s, step.quietMs ?? 250, 3000, sentAt);
       const check = step.expect(claude.classify(screen), screen);
       if (check !== true) {
-        log('refusal', { id: s.id, kind, step: step.name, reason: check });
         return { ok: false, refused: true, step: step.name, reason: check, before, at: screen, steps };
       }
     }
@@ -305,7 +325,6 @@ async function recipe(s, kind, params) {
         await write(s, step.keys, step.expect ? screen.out : undefined);
       } catch (e) {
         if (!/output since read/.test(e.message)) throw e;
-        log('refusal', { id: s.id, kind, step: step.name, reason: 'screen changed after it was read' });
         return { ok: false, refused: true, step: step.name, reason: 'screen changed after it was read', before, at: screen, steps };
       }
     }
@@ -313,7 +332,6 @@ async function recipe(s, kind, params) {
     if (step.waitMs) await new Promise((r) => setTimeout(r, step.waitMs));
   }
   const after = await settle(s, 400, 4000, sentAt);
-  log('sent', { id: s.id, kind, steps });
   return { ok: true, steps, before, after };
 }
 
@@ -390,6 +408,29 @@ function track(s, c) {
   }
   s.stateFrom = r.from;
   return r;
+}
+
+// From spawn to an idle prompt box with its vim mode drawn, per Claude Code
+// session this server started: a start-up timing in the log, read every
+// quarter second until it comes or two minutes pass.
+async function checkReady() {
+  for (const s of sessions.values()) {
+    if (!s.startingAt) continue;
+    const ms = Date.now() - s.startingAt;
+    if (s.exited) {
+      log('session-not-ready', { id: s.id, ms, why: 'exited' });
+      s.startingAt = null;
+      continue;
+    }
+    const c = claude.classify(await readScreen(s));
+    if (c.state === 'idle' && c.vim) {
+      log('session-ready', { id: s.id, ms });
+      s.startingAt = null;
+    } else if (ms > 120000) {
+      log('session-not-ready', { id: s.id, ms, why: c.reason ?? c.state });
+      s.startingAt = null;
+    }
+  }
 }
 
 const HOOK_NOW = { permission: (h) => `wants to use ${h?.tool ?? 'a tool'}`, choice: () => 'asks a question', working: () => 'working', idle: () => 'nothing running' };
@@ -539,7 +580,7 @@ function startedRecord(id, launch, meta) {
     unsentAt: records[id]?.unsentAt ?? null,
     file: launch.file,
     args: records[id]?.args ?? launch.args,
-    env: records[id]?.env ?? restore.envDelta(env),
+    env: records[id]?.env ?? restore.envDelta(env, launches.scrubbed(process.env)),
     cols: launch.cols,
     rows: launch.rows,
     pid: meta.pid,
@@ -558,6 +599,14 @@ function startedRecord(id, launch, meta) {
 // signal (SIGTERM, as at a logout, exits 143). Not brought back unasked.
 const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
 
+function exitReason(rec, exited) {
+  if (rec?.closed) return 'closed from the desk';
+  if (isEnd(exited)) return 'ended in the session';
+  if (exited.signal) return `signal ${exited.signal}`;
+  if (exited.exitCode === 143) return 'SIGTERM (as at a logout)';
+  return `exit code ${exited.exitCode}`;
+}
+
 // A Claude Code session is started with the hooks plugin and told its desk
 // id, and its hook file emptied; the record keeps the launch as given.
 async function spawnSession(launch) {
@@ -568,10 +617,16 @@ async function spawnSession(launch) {
     args = [...args, '--plugin-dir', pluginDir];
     env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir };
   }
+  const startingAt = Date.now();
   const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
-  if (!r.ok) throw new Error(r.error);
+  if (!r.ok) {
+    log('session-start-failed', { id: launch.id, error: r.error });
+    throw new Error(r.error);
+  }
   const s = await attach(launch.id);
   s.kind = launch.id === notes.ID ? 'notes' : launch.kind === 'shell' ? 'shell' : 'claude';
+  if (isClaude) s.startingAt = startingAt;
+  log('session-start', { id: launch.id, kind: s.kind, pid: r.session.pid, how: args.includes('--resume') ? 'resume' : 'new' });
   return r.session;
 }
 
@@ -596,12 +651,13 @@ async function restoreOne(rec) {
   if (live && !live.exited) return { ...out, skipped: 'running' };
   // A session whose holder just went takes a few seconds to exit (started
   // through the shell, Claude Code outlives the shell the holder ran), so a
-  // process with its id gets ten seconds to go; one still there runs
+  // process on its transcript gets ten seconds to go; one still there runs
   // elsewhere.
-  let running = rec.kind === 'shell' ? [] : restore.runningWith(rec.sessionId);
+  const onIt = () => (rec.kind === 'shell' ? [] : claude.runningOn(rec.seat, rec.sessionId));
+  let running = onIt();
   for (let i = 0; running.length && i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
-    running = restore.runningWith(rec.sessionId);
+    running = onIt();
   }
   if (running.length) return { ...out, refused: `still running as pid ${running.join(', ')}` };
   let real;
@@ -615,14 +671,14 @@ async function restoreOne(rec) {
     sessions.delete(rec.id);
   }
   if (rec.kind === 'shell') {
-    const launch = { id: rec.id, kind: 'shell', file: rec.file, args: rec.args, cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
+    const launch = { id: rec.id, kind: 'shell', file: rec.file, args: rec.args, cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
     startedRecord(rec.id, launch, await spawnSession(launch));
     log('restore-spawn', { id: rec.id, how: 'shell' });
     return { ...out, how: `started again in ${rec.cwd}`, upMs: Date.now() - t0 };
   }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
-  const launch = { id: rec.id, kind: 'claude', file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.envFrom(rec.env), cols: rec.cols || 120, rows: rec.rows || 40 };
+  const launch = { id: rec.id, kind: 'claude', file: rec.file, args: claude.resumeArgs(rec.args, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
   startedRecord(rec.id, launch, meta);
   log('restore-spawn', { id: rec.id, how: out.how });
@@ -677,6 +733,21 @@ function respawnNotes(s) {
   setTimeout(() => startNotes().catch((e) => log('notes-error', { error: e.message })), 500);
 }
 
+// A ring the holder has trimmed starts mid-stream, so a screen rebuilt from
+// it, this server's or a window's, lacks what was drawn before the cut. A
+// resize there and back makes the program draw its whole screen again.
+async function redraw(s, why) {
+  const { cols, rows } = s.term;
+  await resize(s, cols - 1, rows);
+  await new Promise((r) => setTimeout(r, 150));
+  await resize(s, cols, rows);
+  log('redraw', { id: s.id, why });
+}
+
+function redrawIfTrimmed(s, trimmed, why) {
+  if (s && trimmed && !s.exited) redraw(s, why).catch((e) => log('redraw-failed', { id: s.id, error: e.message }));
+}
+
 // A window's view of one pty: its ring, then its output as it comes. Each
 // view has its own holder connection, on which the holder sends the ring and
 // subscribes in one tick, so nothing falls between or arrives twice.
@@ -688,7 +759,9 @@ function watch(sock, id) {
     lines(v, (m) => {
       if (m.re === 1) {
         if (!m.ok) return send(sock, { ev: 'gone', id, error: m.error });
-        return send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, exited: m.session.exited });
+        send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, exited: m.session.exited });
+        redrawIfTrimmed(sessions.get(id), m.session.trimmed, 'view');
+        return;
       }
       if (m.ev === 'data' || m.ev === 'exit') send(sock, m);
     });
@@ -719,17 +792,21 @@ async function handle(sock, msg) {
         // (lib/launch.mjs): resumed by id, or new.
         if (!msg.seat) throw new Error('a seat (config dir) is needed');
         const id = msg.id || `c${Date.now().toString(36)}`;
-        const { shell } = launches.config(dir);
-        const launch = { ...launches.claudeLaunch({ id, seat: msg.seat, cwd: msg.cwd, shell, sessionId: msg.resume ? null : randomUUID(), resume: msg.resume, name: msg.name }), cols: msg.cols || 120, rows: msg.rows || 40 };
-        if (msg.resume && restore.runningWith(msg.resume).length) throw new Error(`session ${msg.resume} is still running elsewhere`);
+        const cfg = launches.config(dir);
+        const launch = { ...launches.claudeLaunch({ id, seat: msg.seat, cwd: msg.cwd, shell: cfg.shell, args: cfg.args, setEnv: cfg.env, sessionId: msg.resume ? null : randomUUID(), resume: msg.resume, name: msg.name }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        const running = msg.resume ? claude.runningOn(msg.seat, msg.resume) : [];
+        if (running.length) {
+          log('open-refused', { id, sessionId: msg.resume, pids: running });
+          throw new Error(`session ${msg.resume} is still running (pid ${running.join(', ')}); end it there first`);
+        }
         const session = await spawnSession(launch);
         startedRecord(id, launch, session);
         return reply({ session });
       }
       case 'shell': {
         const id = msg.id || `sh${Date.now().toString(36)}`;
-        const { shell } = launches.config(dir);
-        const launch = { ...launches.shellLaunch({ id, cwd: msg.cwd || process.env.HOME, shell }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        const cfg = launches.config(dir);
+        const launch = { ...launches.shellLaunch({ id, cwd: msg.cwd || process.env.HOME, shell: cfg.shell, setEnv: cfg.env }), cols: msg.cols || 120, rows: msg.rows || 40 };
         const session = await spawnSession(launch);
         startedRecord(id, launch, session);
         return reply({ session });
@@ -773,7 +850,8 @@ async function handle(sock, msg) {
         const notesAsk = notesPty && !notesPty.exited ? notes.asks(await readScreen(notesPty)) : null;
         account = { at: Date.now(), line: restore.account(results, before) + (notesAsk ? ` · notes: ${notesAsk}` : '') };
         fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
-        log('restore', { results: results.map(({ unsent, ...r }) => r), account: account.line });
+        for (const { unsent, ...r } of results) log('restore-result', r);
+        log('restore', { asked: msg.ids ?? 'all', account: account.line });
         return reply({ results, account });
       }
       case 'screen': {
@@ -798,19 +876,10 @@ async function handle(sock, msg) {
         await resize(s, msg.cols, msg.rows);
         return reply({});
       }
-      case 'nudge': {
-        // A resize there and back makes the app redraw everything, for a
-        // screen rebuilt from a trimmed ring.
-        const s = get(msg.id);
-        const { cols, rows } = s.term;
-        await resize(s, cols - 1, rows);
-        await new Promise((r) => setTimeout(r, 150));
-        await resize(s, cols, rows);
-        return reply({});
-      }
       case 'kill': {
         const r = await h.request({ op: 'kill', id: msg.id, signal: msg.signal });
         if (!r.ok) throw new Error(r.error);
+        log('close', { id: msg.id });
         if (records[msg.id]) {
           records[msg.id].closed = Date.now();
           saveRecords();
@@ -831,6 +900,8 @@ async function handle(sock, msg) {
         throw new Error(`unknown op: ${msg.op}`);
     }
   } catch (e) {
+    // A failed `keys` is typing that never reached the session.
+    log(msg.op === 'keys' ? 'key-dropped' : 'op-failed', { op: msg.op, id: msg.id, error: e.message });
     send(sock, { re: msg.seq, ok: false, error: e.message });
   }
 }
@@ -839,7 +910,7 @@ async function handle(sock, msg) {
 // in the restore file that the holder does not have went with an earlier
 // holder.
 const existing = await h.request({ op: 'list' });
-for (const m of existing.sessions) await attach(m.id);
+await Promise.all(existing.sessions.map(async (m) => redrawIfTrimmed(await attach(m.id), m.trimmed, 'attach')));
 const attachedAt = Date.now();
 let gone = 0;
 for (const rec of Object.values(records)) {
@@ -848,10 +919,16 @@ for (const rec of Object.values(records)) {
   gone++;
 }
 if (gone) saveRecords();
-await listen(serverSock, (sock) => {
-  sock.on('error', () => {});
-  lines(sock, (msg) => handle(sock, msg));
-});
-log('server-start', { pid: process.pid, attached: existing.sessions.length, attachMs: attachedAt - t0, gone });
+try {
+  await listen(serverSock, (sock) => {
+    sock.on('error', () => {});
+    lines(sock, (msg) => handle(sock, msg));
+  });
+} catch (e) {
+  if (e.code === 'EINUSE') refuse(`a server already runs on ${dir}; not starting a second`);
+  throw e;
+}
+log('server-start', { pid: process.pid, node, holderStarted, holderMs, attached: existing.sessions.length, attachMs: attachedAt - t0, upMs: Date.now() - t0, gone });
 await startNotes().catch((e) => log('notes-error', { error: e.message }));
-setInterval(() => tick().catch(() => {}), 1000);
+setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);
+setInterval(() => checkReady().catch((e) => logError('ready-error', e)), 250);

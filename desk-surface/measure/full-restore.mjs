@@ -23,6 +23,7 @@ import path from 'node:path';
 import { connect } from '../lib/wire.mjs';
 import { client, startServer } from '../lib/client.mjs';
 import * as restore from '../lib/restore.mjs';
+import { runningOn } from '../lib/claude.mjs';
 import { parseArgs, evidence, harness, scratchSession, scratchRoot, sleep, alive, finish, transcript, typedMessages } from './rig.mjs';
 
 const opt = parseArgs(process.argv.slice(2), {});
@@ -127,8 +128,8 @@ async function round(name, killServerToo) {
   // process. The crash round waits for it, to time it; the holder-only
   // round restores at once, which leaves the waiting to the restore.
   const sids = Object.values(restore.load(stateDir)).map((x) => x.sessionId).filter(Boolean);
-  for (let i = 0; killServerToo && i < 300 && sids.some((sid) => restore.runningWith(sid).length); i++) await sleep(100);
-  r.down = { ptysGoneMs, claudeGoneMs: Date.now() - killedAt, claudeLeft: sids.filter((sid) => restore.runningWith(sid).length).length, ptysLeft: Object.entries(p.sessions).filter(([, pid]) => alive(pid)).map(([id]) => id), serverExitedOnItsOwn: !killServerToo && !alive(p.serverPid) };
+  for (let i = 0; killServerToo && i < 300 && sids.some((sid) => runningOn(process.env.CLAUDE_CONFIG_DIR, sid).length); i++) await sleep(100);
+  r.down = { ptysGoneMs, claudeGoneMs: Date.now() - killedAt, claudeLeft: sids.filter((sid) => runningOn(process.env.CLAUDE_CONFIG_DIR, sid).length).length, ptysLeft: Object.entries(p.sessions).filter(([, pid]) => alive(pid)).map(([id]) => id), serverExitedOnItsOwn: !killServerToo && !alive(p.serverPid) };
 
   // What the owner would run: `cli.mjs restore`, which starts the server
   // (and a holder) when nothing answers.

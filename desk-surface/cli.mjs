@@ -21,9 +21,11 @@
 //   cli.mjs restore --dir D [--ids X,Y]         bring back what the restore file
 //                                               has and the holder does not,
 //                                               unsent text included
+//   cli.mjs log    --dir D [--n 40]             the last events, one per line
 import fs from 'node:fs';
 import path from 'node:path';
 import { client, startServer, defaultDir } from './lib/client.mjs';
+import { tail, format, logFile } from './lib/log.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -32,6 +34,12 @@ for (let i = 0; i < rest.length; i++) {
   if (rest[i].startsWith('--')) opt[rest[i].slice(2)] = rest[i + 1], i++;
 }
 opt.dir = path.resolve(opt.dir || defaultDir());
+// A refusal (open on a session running elsewhere, say) is a message, not a
+// stack trace.
+process.on('uncaughtException', (e) => {
+  console.error(`error: ${e.message}`);
+  process.exit(1);
+});
 
 function printScreen(r) {
   const { screen, state } = r;
@@ -40,6 +48,10 @@ function printScreen(r) {
   console.log(JSON.stringify(state));
 }
 
+if (cmd === 'log') {
+  for (const e of tail(logFile(opt.dir), Number(opt.n || 40))) console.log(format(e));
+  process.exit(0);
+}
 if (cmd === 'serve') {
   console.log(JSON.stringify(await startServer(opt.dir)));
   process.exit(0);

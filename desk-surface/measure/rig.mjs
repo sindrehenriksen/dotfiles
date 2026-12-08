@@ -5,10 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { client, startServer } from '../lib/client.mjs';
+import { execFileSync } from 'node:child_process';
 import { launch } from './scratch.mjs';
-import { runningWith } from '../lib/restore.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Pids of processes whose command line holds `text`: what a scratch run
+// left running under its root.
+export function runningWith(text) {
+  return execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' })
+    .split('\n')
+    .filter((l) => l.includes(text) && !l.includes('/bin/ps'))
+    .map((l) => Number(l.trim().split(/\s+/)[0]));
+}
 
 export function parseArgs(argv, defaults) {
   const opt = { ...defaults };

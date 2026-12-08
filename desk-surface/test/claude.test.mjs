@@ -201,6 +201,23 @@ test('the submit step refuses when the box does not hold exactly the reply', () 
   assert.notEqual(submit.expect(classify(fixture('idle-empty-insert'))), true);
 });
 
+test('a refusal never quotes what the prompt box holds', () => {
+  const draft = edit('idle-empty-insert', { rows: { 36: '❯ my private draft' }, cursor: { x: 18, y: 36 } });
+  const reply = plan('reply', { text: 'hello' }, fixture('idle-empty-insert'));
+  const back = plan('restore', { text: 'hello' }, fixture('idle-empty-insert'));
+  const reasons = [reply.steps.find((x) => x.name === 'paste').expect(classify(draft)), reply.steps.find((x) => x.name === 'submit').expect(classify(draft)), ...back.steps.map((x) => x.expect(classify(draft)))];
+  assert.ok(reasons.every((r) => typeof r === 'string' && !r.includes('private') && !r.includes('draft')), reasons.join(' | '));
+});
+
+test('a refusal that rests on the owner\'s screen setup says which part', () => {
+  const noVim = edit('idle-empty-insert', { rows: { 38: '  w1 | haiku' } });
+  assert.match(plan('reply', { text: 'yes' }, noVim).reason, /\[I\]\/\[N\]/);
+  assert.match(plan('restore', { text: 'yes' }, noVim).reason, /\[I\]\/\[N\]/);
+  const plain = { ...structuredClone(fixture('idle-empty-insert')), buffer: 'normal', lines: Array(40).fill(''), bright: Array(40).fill('') };
+  assert.match(classify(plain).reason, /CLAUDE_CODE_NO_FLICKER/);
+  assert.doesNotMatch(classify({ ...plain, buffer: 'alternate' }).reason, /NO_FLICKER/);
+});
+
 // Cards.
 
 test('an idle card: its name, nothing running, and the first paragraph of the last message', () => {

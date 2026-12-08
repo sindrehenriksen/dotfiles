@@ -34,6 +34,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
+import { logger, logFile } from '../lib/log.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = {};
@@ -46,6 +47,19 @@ for (let i = 0; i < argv.length; i++) {
 const dir = path.resolve(opt.dir || defaultDir());
 const deskFile = path.join(dir, 'desk.json');
 const shot = opt.shot ? path.resolve(opt.shot) : null;
+fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+// The window's part of the event log (lib/log.mjs): its start-up, the keys
+// it acts on by name, keys it drops and why, and failures. Errors that
+// repeat every poll are logged when they change.
+const log = logger(logFile(dir), 'window');
+const lastError = new Map();
+function logError(event, e, fields = {}) {
+  const key = `${event}:${fields.id ?? ''}`;
+  if (lastError.get(key) === e.message) return;
+  lastError.set(key, e.message);
+  log(event, { ...fields, error: e.message });
+}
+const ms = () => Math.round(process.uptime() * 1000);
 
 let d = desk.empty();
 try {
@@ -98,10 +112,14 @@ function update(next) {
 const tellServer = () => server?.request({ op: 'stage', id: d.stage, slots: d.slots }).catch(() => {});
 
 async function connectServer() {
+  const t = Date.now();
   try {
-    return await connect(path.join(dir, 'server.sock'));
+    const c = await connect(path.join(dir, 'server.sock'));
+    log('server-connect', { started: false, ms: Date.now() - t });
+    return c;
   } catch {
-    await startServer(dir);
+    const up = await startServer(dir);
+    log('server-connect', { started: true, ms: Date.now() - t, serverPid: up.pid, node: up.node, nodeMs: up.nodeMs });
     return connect(path.join(dir, 'server.sock'));
   }
 }
@@ -118,6 +136,7 @@ async function attach() {
   server.onEvent(onServerEvent);
   server.socket.on('close', () => {
     server = null;
+    log('server-gone');
     toPage('status', 'server gone; reconnecting');
     setTimeout(reattach, 1000);
   });
@@ -129,7 +148,8 @@ async function reattach() {
   try {
     await attach();
     await poll();
-  } catch {
+  } catch (e) {
+    logError('reattach-failed', e);
     setTimeout(reattach, 1000);
   }
 }
@@ -154,6 +174,10 @@ async function poll() {
   const next = desk.place(d, ids, notesId);
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   toPage('cards', r.cards);
+  if (!poll.first) {
+    poll.first = true;
+    log('window-cards', { ms: ms(), cards: r.cards.length });
+  }
 }
 
 function logKey(input, a) {
@@ -173,6 +197,7 @@ function onInput(event, input) {
     const next = desk.apply(d, a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
+    log('key', { action: a.type, slot: a.slot, dir: a.dir, stage: d.stage });
   }
   logKey(input, a);
 }
@@ -181,11 +206,20 @@ function onInput(event, input) {
 // editor saves on losing focus and checks the file on gaining it.
 const FOCUS = /^\x1b\[[IO]$/;
 
+// Typing that does not reach a session is logged with why and how many
+// characters, never what they were.
+const dropped = (id, data, reason) => log('key-dropped', { id, chars: data.length, reason });
+
 ipcMain.on('input', (_e, { id, data }) => {
   // Only the staged session takes typing; the other terminals only replay.
-  if (!server || isReport(data) || !watched.has(id)) return;
-  if (id !== d.stage && !FOCUS.test(data)) return;
-  server.request({ op: 'keys', id, data }).catch(() => {});
+  if (isReport(data)) return;
+  if (!server) return dropped(id, data, 'no server');
+  if (!watched.has(id)) return dropped(id, data, 'session not shown');
+  if (id !== d.stage && !FOCUS.test(data)) return dropped(id, data, 'not on the stage');
+  server
+    .request({ op: 'keys', id, data })
+    .then((r) => r.ok || dropped(id, data, r.error))
+    .catch((e) => dropped(id, data, e.message));
 });
 
 ipcMain.on('size', async (_e, { box, cell }) => {
@@ -240,7 +274,10 @@ function createWindow() {
   win.loadFile(path.join(here, 'index.html'));
   // Never takes focus: the window is clicked into when wanted, so nobody's
   // typing lands in it by surprise.
-  if (!shot) win.once('ready-to-show', () => win.showInactive());
+  win.once('ready-to-show', () => {
+    log('window-shown', { ms: ms(), shot: !!shot });
+    if (!shot) win.showInactive();
+  });
 }
 
 // "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
@@ -328,12 +365,14 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'ed
 // active, so it cannot come in front of anything or take focus.
 if (shot) app.dock?.hide();
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => log('window-quit', { shot: !!shot }));
 app.whenReady().then(async () => {
+  log('window-start', { ms: ms(), shot: !!shot });
   await attach();
   createWindow();
   win.webContents.once('did-finish-load', async () => {
     await poll();
-    setInterval(() => poll().catch(() => {}), 700);
+    setInterval(() => poll().catch((e) => logError('poll-error', e)), 700);
     if (shot) takeShot();
   });
   if (opt['pid-file']) fs.writeFileSync(path.resolve(opt['pid-file']), String(process.pid));

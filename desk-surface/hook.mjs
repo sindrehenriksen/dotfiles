@@ -3,22 +3,34 @@
 // (lib/claude.mjs, hooksPlugin): appends one line saying which event fired
 // to $DESK_SURFACE_HOOKS/$DESK_SURFACE_ID.ndjson. Only the event's name,
 // notification type, tool name and ids go in, never a tool's input.
-// Prints nothing (some hooks' output becomes context) and always succeeds,
-// so a broken desk never gets in a session's way.
+// Prints nothing (some hooks' output becomes context), always succeeds and
+// exits as soon as the line is written, or after a second if its input
+// never ends: Claude Code waits for some hooks before it goes on. A
+// failure goes to the event log, never in the session's way.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const t = Date.now();
 const dir = process.env.DESK_SURFACE_HOOKS;
 const id = process.env.DESK_SURFACE_ID;
+const fail = (error) => {
+  try {
+    if (dir) fs.appendFileSync(path.join(path.dirname(dir), 'events.log'), JSON.stringify({ t: new Date().toISOString(), src: 'hook', event: 'hook-error', id, error }) + '\n', { mode: 0o600 });
+  } catch {}
+};
+setTimeout(() => (fail('input never ended'), process.exit(0)), 1000).unref();
 let input = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (c) => (input += c));
 process.stdin.on('end', () => {
   try {
-    if (!dir || !id || !/^[\w.-]+$/.test(id)) return;
+    if (!dir || !id || !/^[\w.-]+$/.test(id)) return fail('no desk id or hooks dir');
     const p = JSON.parse(input);
     const rec = { t, ev: p.hook_event_name, type: p.notification_type, tool: p.tool_name, sid: p.session_id, agent: p.agent_id };
     fs.appendFileSync(path.join(dir, `${id}.ndjson`), JSON.stringify(rec) + '\n', { mode: 0o600 });
-  } catch {}
+  } catch (e) {
+    fail(e.message);
+  } finally {
+    process.exit(0);
+  }
 });

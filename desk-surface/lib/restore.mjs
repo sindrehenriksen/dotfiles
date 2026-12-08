@@ -14,7 +14,9 @@
 //                       until one does
 //       file, args      what was started
 //       env             { set, unset }: how its environment differed from
-//                       the server's, names only for what it dropped
+//                       the server's with Claude Code's own variables
+//                       scrubbed (sessionEnv), names only for what it
+//                       dropped
 //       kind            'claude', or 'shell' for a plain shell (no
 //                       session id; comes back in `cwd`, kept current)
 //       state, stateTool, stateAt
@@ -28,12 +30,14 @@
 //   (what /exit gives; SIGTERM at a logout gives 143), is brought back
 //   only when asked for by id.
 //
-// To bring one back by hand: cd to `cwd`, CLAUDE_CONFIG_DIR=`seat`, run
-// `claude --resume <sessionId>` (or `--session-id <sessionId>` when the
-// seat has no transcript for it), and paste `unsent` into the box.
+// To bring one back by hand: check nothing runs on it (no
+// `<seat>/sessions/*.json` with its sessionId and a live pid), cd to `cwd`,
+// CLAUDE_CONFIG_DIR=`seat`, run `claude --resume <sessionId>` (or
+// `--session-id <sessionId>` when the seat has no transcript for it), and
+// paste `unsent` into the box.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { scrubbed } from './launch.mjs';
 
 export function load(dir) {
   try {
@@ -120,13 +124,14 @@ export function envFrom(delta, base = process.env) {
   return Object.assign(env, delta.set);
 }
 
-// Whether any process still runs with this session id on its command line:
-// the one the holder lost, or one resumed elsewhere. Two processes on one
-// transcript lose messages.
-export function runningWith(sessionId) {
-  const out = execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' });
-  return out
-    .split('\n')
-    .filter((l) => l.includes(sessionId))
-    .map((l) => Number(l.trim().split(/\s+/)[0]));
+// The environment a session is started again with: the saved difference on
+// top of the caller's with the caller's Claude Code identity and API
+// settings scrubbed (lib/launch.mjs), since a restore may run from inside a
+// Claude Code session. What the saved difference sets comes back, and a
+// Claude Code session always gets its own seat. The difference is saved
+// against the scrubbed environment too (server.mjs, startedRecord).
+export function sessionEnv(rec, env = process.env) {
+  const out = envFrom(rec.env ?? { set: {}, unset: [] }, scrubbed(env));
+  if (rec.kind !== 'shell' && rec.seat) out.CLAUDE_CONFIG_DIR = rec.seat;
+  return out;
 }

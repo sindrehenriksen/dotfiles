@@ -8,9 +8,9 @@
 // Requests are NDJSON with a `seq`; replies carry `re: seq`. An `attach`
 // sends the ring as one `ring` event and then streams `data` events on the
 // same connection until it closes.
-import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { lines, send, listen } from './lib/wire.mjs';
+import { logger } from './lib/log.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -29,11 +29,7 @@ if (!socketPath) {
   process.exit(2);
 }
 
-function log(event, fields = {}) {
-  if (!logPath) return;
-  const line = JSON.stringify({ t: new Date().toISOString(), event, ...fields });
-  fs.appendFileSync(logPath, line + '\n', { mode: 0o600 });
-}
+const log = logPath ? logger(logPath, 'holder') : () => {};
 
 const sessions = new Map();
 
@@ -41,9 +37,10 @@ function ringPush(s, data) {
   s.ring.push(data);
   s.ringLen += data.length;
   // Trimmed whole chunks at a time. A trimmed ring starts mid-stream, which
-  // the server makes good with a resize nudge (see server.mjs).
+  // the server makes good with a resize nudge (server.mjs, redraw).
   while (s.ringLen > ringBytes && s.ring.length > 1) {
     s.ringLen -= s.ring.shift().length;
+    if (!s.trimmed) log('ring-trimmed', { id: s.id, ringBytes });
     s.trimmed = true;
   }
 }
@@ -175,8 +172,14 @@ function handle(sock, msg) {
 process.on('SIGHUP', () => {});
 process.on('SIGPIPE', () => {});
 
-await listen(socketPath, (sock) => {
-  sock.on('error', () => {});
-  lines(sock, (msg) => handle(sock, msg));
-});
-log('start', { pid: process.pid, socket: socketPath });
+try {
+  await listen(socketPath, (sock) => {
+    sock.on('error', () => {});
+    lines(sock, (msg) => handle(sock, msg));
+  });
+} catch (e) {
+  log('start-refused', { pid: process.pid, error: e.message });
+  console.error(`holder: ${e.message}; another holder runs on it`);
+  process.exit(1);
+}
+log('start', { pid: process.pid, socket: socketPath, upMs: Math.round(process.uptime() * 1000) });

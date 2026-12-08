@@ -52,12 +52,12 @@ if (cmd === 'start') {
   const c = await connectServer(dir);
   const h = harness(c);
   const n = Number(opt.n);
-  const cwds = [];
-  for (let i = 1; i <= n; i++) {
-    const s = await scratchSession(h, root, `s${i}`, null, opt.direct ? {} : { shell: process.env.SHELL || '/bin/zsh' });
-    cwds.push(s.cwd);
-    fs.writeFileSync(record, JSON.stringify({ root, cwds }), { mode: 0o600 });
-  }
+  const ids = Array.from({ length: n }, (_, i) => `s${i + 1}`);
+  // Recorded before they start, so `stop` cleans up after a start that fails.
+  const cwds = ids.map((id) => path.join(fs.realpathSync(root), id));
+  fs.writeFileSync(record, JSON.stringify({ root, cwds }), { mode: 0o600 });
+  // All at once: one after another they take about three seconds each.
+  await Promise.all(ids.map((id) => scratchSession(h, root, id, null, opt.direct ? {} : { shell: process.env.SHELL || '/bin/zsh' })));
   const say = (id, text) => h.act(id, 'reply', { text });
   const idle = (id) => h.until(id, (s) => s.state === 'idle', 60000);
   await say('s1', 'In one sentence, say what a ferry timetable is for. No tools.');

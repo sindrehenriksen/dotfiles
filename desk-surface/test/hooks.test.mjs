@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { hookState, cardState, hooksPlugin, HOOK_EVENTS, lastHook } from '../lib/claude.mjs';
 
 test('each hook event says what the session is doing, or nothing', () => {
@@ -94,5 +94,28 @@ test('the plugin names every event with one command, and the hook script records
   // A broken payload never fails Claude Code's hook.
   execFileSync('/bin/sh', ['-c', command], { input: 'not json', env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's2' } });
   assert.deepEqual(fs.readdirSync(hookDir), ['s1.ndjson']);
+  const errors = fs.readFileSync(path.join(root, 'events.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.deepEqual(errors.map((e) => [e.event, e.id]), [['hook-error', ''], ['hook-error', 's2']]);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('the hook exits as soon as it has written, and within a second when its input never ends', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
+  const hookDir = path.join(root, 'hooks');
+  fs.mkdirSync(hookDir);
+  const script = new URL('../hook.mjs', import.meta.url).pathname;
+  const run = (input) =>
+    new Promise((resolve) => {
+      const t0 = Date.now();
+      const p = spawn(process.execPath, [script], { env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's1' }, stdio: ['pipe', 'ignore', 'ignore'] });
+      p.on('exit', (code) => resolve({ code, ms: Date.now() - t0 }));
+      if (input != null) p.stdin.end(input);
+    });
+  const written = await run(JSON.stringify({ hook_event_name: 'Stop' }));
+  assert.equal(written.code, 0);
+  assert.ok(written.ms < 800, `took ${written.ms} ms`);
+  const held = await run(null);
+  assert.equal(held.code, 0);
+  assert.ok(held.ms >= 900 && held.ms < 2500, `took ${held.ms} ms`);
   fs.rmSync(root, { recursive: true });
 });

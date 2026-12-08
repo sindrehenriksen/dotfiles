@@ -8,6 +8,7 @@
 // Read with CLAUDE_CODE_NO_FLICKER=1 (the alternate screen), at the width the
 // session was started with.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
@@ -170,8 +171,16 @@ export function classify(screen) {
   }
   const trust = readTrust(screen);
   if (trust) return { state: 'other', reason: 'folder trust dialog', trust, title };
+  // The reading assumes the alternate screen, which Claude Code draws only
+  // with CLAUDE_CODE_NO_FLICKER=1 (the owner's `claude` wrapper sets it). A
+  // screen rebuilt from a trimmed ring is off it too, until it is redrawn.
+  if (screen.buffer === 'normal') return { state: 'other', reason: 'no prompt box and no dialog, and not on the alternate screen: CLAUDE_CODE_NO_FLICKER=1 is off, or the screen is not redrawn yet', title };
   return { state: 'other', reason: 'no prompt box and no dialog', title };
 }
+
+// The vim mode is read off the owner's status line, which puts [I] or [N]
+// first; without it nothing is typed.
+const vimRefusal = (vim) => (vim == null ? 'no vim mode on the status line: answers need the [I]/[N] mode letter the owner\'s status line shows' : `vim mode not readable as INSERT or NORMAL (${vim})`);
 
 // A card's reading of a screen, for a session not on the stage:
 //   name     the session name on the prompt box or dialog border
@@ -314,7 +323,7 @@ function planReply({ text }, now) {
   // A paste lands as text in INSERT and NORMAL alike, and Enter submits from
   // both, so no mode switch is sent. VISUAL would replace a selection, and an
   // unknown mode means the screen is not the one this was built against.
-  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: `vim mode not readable as INSERT or NORMAL (${now.vim})` };
+  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: vimRefusal(now.vim) };
   const steps = [];
   const atBox = (c) => (c.state === 'idle' || c.state === 'working' ? true : `left the prompt box (${c.state})`);
   if (!now.box.empty) {
@@ -327,7 +336,7 @@ function planReply({ text }, now) {
   }
   steps.push({
     name: 'paste',
-    expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.empty ? true : `prompt box not empty: ${JSON.stringify(c.box.text)}`),
+    expect: (c) => (atBox(c) !== true ? atBox(c) : c.box.empty ? true : `prompt box not empty (${c.box.text.length} characters)`),
     keys: pasted(text),
   });
   // The box wraps long text over several rows, at a space or mid-word, so
@@ -336,7 +345,7 @@ function planReply({ text }, now) {
   const flat = (t) => t.replace(/\s+/g, '');
   steps.push({
     name: 'submit',
-    expect: (c) => (atBox(c) !== true ? atBox(c) : flat(c.box.text) === flat(text) ? true : `prompt box reads ${JSON.stringify(c.box.text)}, not the reply`),
+    expect: (c) => (atBox(c) !== true ? atBox(c) : flat(c.box.text) === flat(text) ? true : `prompt box holds ${c.box.text.length} characters that are not the reply`),
     keys: '\r',
   });
   return { ok: true, steps };
@@ -386,19 +395,19 @@ function planRestore({ text }, now) {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'no text to put back' };
   if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text.replace(/\r?\n/g, ''))) return { ok: false, reason: 'text holds control characters' };
   if (now.state !== 'idle') return { ok: false, reason: `not idle at the prompt box (${now.state}${now.reason ? ': ' + now.reason : ''})` };
-  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: `vim mode not readable as INSERT or NORMAL (${now.vim})` };
+  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: vimRefusal(now.vim) };
   const flat = (t) => t.replace(/\s+/g, '');
   return {
     ok: true,
     steps: [
       {
         name: 'paste',
-        expect: (c) => (c.state !== 'idle' ? `left the prompt box (${c.state})` : c.box.empty ? true : `prompt box not empty: ${JSON.stringify(c.box.text)}`),
+        expect: (c) => (c.state !== 'idle' ? `left the prompt box (${c.state})` : c.box.empty ? true : `prompt box not empty (${c.box.text.length} characters)`),
         keys: pasted(text.replace(/\r?\n/g, '\r')),
       },
       {
         name: 'check',
-        expect: (c) => (c.state === 'idle' && flat(c.box.text) === flat(text) ? true : `prompt box reads ${JSON.stringify(c.box?.text)}, not the saved text`),
+        expect: (c) => (c.state === 'idle' && flat(c.box.text) === flat(text) ? true : `prompt box holds ${c.box?.text.length ?? 0} characters that are not the saved text`),
       },
     ],
   };
@@ -421,6 +430,52 @@ export function resumeArgs(args, hasTranscript) {
   const id = sessionIdOf(args);
   const rest = args.filter((a, i) => !['--session-id', '--resume'].includes(a) && !['--session-id', '--resume'].includes(args[i - 1]));
   return [...rest, hasTranscript ? '--resume' : '--session-id', id];
+}
+
+// Which processes are on a session's transcript now. Claude Code keeps
+// <config dir>/sessions/<pid>.json for each running process, with the
+// session id it is on (a /resume or /clear inside it moves it) and its
+// start time as `ps -o lstart` prints it in UTC. A process started as plain
+// `claude`, with -c or from the picker carries no id on its command line,
+// so this file is what answers. A file left by a process that is gone, or
+// whose pid now belongs to another process (after a restart), is stale.
+// Returns the live pids on `sessionId`.
+export function runningOn(seat, sessionId, startOf = processStart) {
+  let files = [];
+  try {
+    files = fs.readdirSync(`${seat}/sessions`).filter((f) => /^\d+\.json$/.test(f));
+  } catch {
+    return [];
+  }
+  const pids = [];
+  for (const f of files) {
+    let rec;
+    try {
+      rec = JSON.parse(fs.readFileSync(`${seat}/sessions/${f}`, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (rec.sessionId !== sessionId || !Number.isInteger(rec.pid)) continue;
+    const started = startOf(rec.pid);
+    if (!started) continue;
+    if (rec.procStart && !started.includes(rec.procStart.replace(/\s+/g, ' ').trim())) continue;
+    pids.push(rec.pid);
+  }
+  return pids;
+}
+
+// A live process's start time, in UTC and local time, spaces collapsed; null
+// when it is gone.
+export function processStart(pid) {
+  const at = (env) => {
+    try {
+      return execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env }).replace(/\s+/g, ' ').trim();
+    } catch {
+      return '';
+    }
+  };
+  const utc = at({ ...process.env, TZ: 'UTC' });
+  return utc ? [utc, at(process.env)] : null;
 }
 
 // `realCwd` with symlinks resolved, as the session sees its own directory.

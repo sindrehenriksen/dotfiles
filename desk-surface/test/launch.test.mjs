@@ -30,6 +30,18 @@ test('the shell comes from launch.json, else $SHELL', () => {
   fs.rmSync(dir, { recursive: true });
 });
 
+test('launch.json variables and arguments reach every hosted process, past the scrub', () => {
+  const dir = tmp();
+  assert.deepEqual(launch.config(dir, {}), { shell: '/bin/zsh', env: {}, args: [] });
+  fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ env: { CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x' }, args: ['--settings', '/f'] }));
+  const c = launch.config(dir, {});
+  const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', args: c.args, env: { PATH: '/bin', CLAUDECODE: '1' }, setEnv: c.env });
+  assert.deepEqual(l.args.slice(5), ['--settings', '/f', '--session-id', 'u1']);
+  assert.deepEqual(l.env, { PATH: '/bin', TERM: 'xterm-256color', COLORTERM: 'truecolor', CLAUDE_SESSION_STORE: '/s', XDG_STATE_HOME: '/x', CLAUDE_CONFIG_DIR: '/seat' });
+  assert.equal(launch.shellLaunch({ id: 'sh', cwd: '/w', shell: '/bin/zsh', env: { PATH: '/bin' }, setEnv: c.env }).env.XDG_STATE_HOME, '/x');
+  fs.rmSync(dir, { recursive: true });
+});
+
 test('the shell finds `claude` as an interactive shell would, and every argument arrives as given', () => {
   const home = tmp();
   const bin = path.join(home, 'bin');

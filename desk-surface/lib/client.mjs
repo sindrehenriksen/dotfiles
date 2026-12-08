@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from './wire.mjs';
+import { nodeBinary } from './node.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -23,13 +24,17 @@ export async function client(dir) {
   return { call, close: () => c.close() };
 }
 
-// Starts the server detached, its output to server.out in the state dir, and
-// waits until it answers. Returns the server's pid and how long that took.
-export async function startServer(dir) {
+// Starts the server detached under node (lib/node.mjs), its output to
+// server.out in the state dir, and waits until it answers. Returns the pid
+// of the server that answers, how long that took and the node it runs on.
+// `ringBytes` caps the holder's ring per pty, for tests.
+export async function startServer(dir, { ringBytes } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const out = fs.openSync(path.join(dir, 'server.out'), 'a', 0o600);
   const t0 = Date.now();
-  const child = spawn(process.execPath, [path.join(root, 'server.mjs'), '--dir', dir], {
+  const node = nodeBinary();
+  const nodeMs = Date.now() - t0;
+  const out = fs.openSync(path.join(dir, 'server.out'), 'a', 0o600);
+  const child = spawn(node, [path.join(root, 'server.mjs'), '--dir', dir, ...(ringBytes ? ['--ring-bytes', String(ringBytes)] : [])], {
     detached: true,
     stdio: ['ignore', out, out],
   });
@@ -40,8 +45,10 @@ export async function startServer(dir) {
       const c = await client(dir);
       const r = await c.call({ op: 'ping' }, 2000);
       c.close();
-      return { pid: child.pid, upMs: Date.now() - t0, attached: r.attached };
+      return { pid: r.pid, upMs: Date.now() - t0, nodeMs, node, attached: r.attached };
     } catch {}
+    // A second server refuses to start and says why in server.out.
+    if (child.exitCode != null && child.exitCode !== 0) break;
   }
-  throw new Error('server did not come up; see server.out');
+  throw new Error(`server did not come up; see ${path.join(dir, 'server.out')}`);
 }

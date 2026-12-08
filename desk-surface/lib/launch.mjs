@@ -17,18 +17,26 @@ import path from 'node:path';
 // seat's config.
 export const SCRUB = [/^CLAUDE/, /^__CLAUDE/, /^ANTHROPIC_/, /^DESK_/, /^__DESK/, /^GHOSTTY_/, /^TERM_PROGRAM/, /^TERMINFO$/, /^TMUX/, /^ITERM/];
 
-export function baseEnv(env = process.env) {
+export function scrubbed(env = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(env)) if (!SCRUB.some((re) => re.test(k))) out[k] = v;
-  return Object.assign(out, { TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+  return out;
 }
 
+export function baseEnv(env = process.env) {
+  return Object.assign(scrubbed(env), { TERM: 'xterm-256color', COLORTERM: 'truecolor' });
+}
+
+// <state dir>/launch.json: `shell`, and optionally `env` (variables every
+// hosted process gets, after the scrub) and `args` (added to every
+// `claude`), which is how a scratch state dir keeps the sessions it opens
+// out of the owner's real state.
 export function config(dir, env = process.env) {
   let c = {};
   try {
     c = JSON.parse(fs.readFileSync(path.join(dir, 'launch.json'), 'utf8'));
   } catch {}
-  return { shell: c.shell || env.SHELL || '/bin/zsh' };
+  return { shell: c.shell || env.SHELL || '/bin/zsh', env: c.env ?? {}, args: c.args ?? [] };
 }
 
 // argv for `claude <args>` run by the interactive login shell. "$@" keeps
@@ -40,15 +48,15 @@ export function viaShell(shell, claudeArgs) {
 
 // A Claude Code session on `seat` in `cwd`: resumed by `resume`, else
 // started as `sessionId`.
-export function claudeLaunch({ id, seat, cwd, shell, sessionId, resume, name, args = [], env = process.env }) {
+export function claudeLaunch({ id, seat, cwd, shell, sessionId, resume, name, args = [], env = process.env, setEnv = {} }) {
   const own = [...args];
   if (name) own.push('-n', name);
   own.push(...(resume ? ['--resume', resume] : ['--session-id', sessionId]));
-  return { id, kind: 'claude', ...viaShell(shell, own), cwd, env: { ...baseEnv(env), CLAUDE_CONFIG_DIR: seat } };
+  return { id, kind: 'claude', ...viaShell(shell, own), cwd, env: { ...baseEnv(env), ...setEnv, CLAUDE_CONFIG_DIR: seat } };
 }
 
-export function shellLaunch({ id, cwd, shell, env = process.env }) {
-  return { id, kind: 'shell', file: shell, args: ['-l', '-i'], cwd, env: baseEnv(env) };
+export function shellLaunch({ id, cwd, shell, env = process.env, setEnv = {} }) {
+  return { id, kind: 'shell', file: shell, args: ['-l', '-i'], cwd, env: { ...baseEnv(env), ...setEnv } };
 }
 
 // The directory a process is in now (macOS and Linux, through lsof), or
