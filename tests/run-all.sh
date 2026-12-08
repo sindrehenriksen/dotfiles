@@ -102,6 +102,7 @@ BASH_SUITES=(
 	git-hooks/test-desk-denylist.sh
 	tests/shellrc-desk-switch-test.sh
 	tests/shellrc-claude-restart-test.sh
+	tests/shellrc-claude-desk-surface-test.sh
 )
 
 LUA_SUITES=(

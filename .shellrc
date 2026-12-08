@@ -179,6 +179,18 @@ __claude-run() {
     local extra=$CLAUDE_PERSONAL_SETTINGS
     [ "$account" = work ] && extra=$CLAUDE_WORK_SETTINGS
     [ -n "$extra" ] && set -- --settings "$extra" "$@"
+    # In a desk surface slot (desk-surface/README.md, "Slots and terminals")
+    # the app's hooks plugin tells it which session now runs there. Not for a
+    # claude started from inside a session, whose hooks would report into the
+    # slot of the one that started it, nor twice when the app passed it.
+    if [ -n "${DESK_SURFACE_PLUGIN:-}" ] && [ -z "${CLAUDECODE:-}" ]; then
+        local arg prev= has=
+        for arg in "$@"; do
+            [ "$prev" = --plugin-dir ] && [ "$arg" = "$DESK_SURFACE_PLUGIN" ] && has=1
+            prev=$arg
+        done
+        [ -n "$has" ] || set -- --plugin-dir "$DESK_SURFACE_PLUGIN" "$@"
+    fi
     local desk_config desk_state desk_mark
     __desk-instance "$account"
     echo "[claude] using ${account} account (${dir##*/})" >&2
