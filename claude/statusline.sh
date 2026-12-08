@@ -318,7 +318,7 @@ while IFS='|' read -r m_name m_used m_reset m_seen; do
     IFS='|' read -r m_mark m_left <<<"$(window_pace "$m_used" "$m_reset" 604800 $(usage_week_basis "$model_seat"))"
     [ -n "$m_left" ] || continue
     m_seg="${m_mark}$(printf '%s' "${m_name:0:1}" | tr '[:upper:]' '[:lower:]'):$(awk -v u="$m_used" 'BEGIN { printf "%d", 100 - u + 0.5 }')%"
-    [ "$m_age" -ge 3600 ] && m_seg="$m_seg·$((m_age / 3600))h"
+    [ "$m_age" -ge 3600 ] && m_seg="${m_seg}·$((m_age / 3600))h"
     models="${models:+$models }$m_seg"
 done < <("$here/model-usage.sh" --no-wait 2>/dev/null | jq -r '
     (.seen_at | numbers | floor) as $s | (.windows // {}) | to_entries | sort_by(.key)[]
