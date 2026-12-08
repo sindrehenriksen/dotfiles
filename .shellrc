@@ -209,9 +209,10 @@ __claude-run() {
         __DESK_SWITCHED_CONFIG="$desk_mark" \
         command claude "$@"
     local rc=$? resume
-    # A restart (claude/restart-session.sh) ended claude and left the command
-    # that resumes it: run it here, in this shell, which is how the session
-    # keeps its tab where nothing can type into one.
+    # A restart (claude/restart-session.sh, or the desk surface's in its
+    # slots) ended claude and left the command that resumes it: run it here,
+    # in this shell, which is how the session keeps its tab where nothing can
+    # type into one, and its shell's jobs and variables in a desk slot.
     if resume=$(__claude-restart-cmd); then
         eval "$resume"
         return $?

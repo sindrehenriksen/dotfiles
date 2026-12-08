@@ -39,6 +39,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
+import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 
@@ -426,7 +427,7 @@ async function restartStaged() {
   const name = lastCards.find((x) => x.id === id)?.name || id;
   say(`restarting ${name}…`);
   try {
-    const r = await server.request({ op: 'restart', id }, 180000);
+    const r = await server.request({ op: 'restart', id }, RESTART_MAX_MS + 10000);
     const x = r.ok ? r.result : { outcome: 'failed', why: r.error };
     const secs = x.ms ? ` in ${(x.ms / 1000).toFixed(1)} s` : '';
     say(x.outcome === 'restarted' ? `${name} restarted${secs}${x.textBack ? ', unsent text put back' : ''}` : `restart ${x.outcome}: ${x.why}`);

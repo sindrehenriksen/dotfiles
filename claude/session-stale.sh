@@ -19,6 +19,11 @@
 #            only a tab's foreground pid: `<id>\t<config dir>\t<name>` from
 #            the first config dir whose pid file names it and passes the
 #            liveness check below, else exit 1.
+#        session-stale.sh --flags <pid> <cwd>
+#            The flags a resume of that claude process carries, quoted for a
+#            shell (restartable_flags in desk-lib/restartable.sh), for the
+#            desk surface, which resumes a session in its slot's own shell;
+#            exit 1 with why on stderr when it cannot carry them.
 #
 # Reasons, one line each, `<kind>: <what changed>`:
 #   version  its pid file's `version` is not the installed Claude Code
@@ -46,8 +51,8 @@
 # Exit 0 with reasons: restart-session.sh would accept it now (the shared
 # checks in desk-lib/restartable.sh: idle with nothing running, nothing
 # scheduled in the process, a tab a prompt outlives, flags it can carry;
-# the last two not for a session the desk surface hosts, which restarts it
-# in place).
+# the tab not for a session the desk surface hosts, which restarts it in
+# its slot's shell).
 # Exit 0 with nothing printed: nothing to restart for. Exit 3 with reasons:
 # its tab would close with it (a tab opened before tabs left a prompt), so
 # it cannot be restarted in place (on Linux also a session its shell cannot
@@ -93,7 +98,7 @@ CLAUDE_BIN="${SESSION_STALE_CLAUDE_BIN:-$HOME/.local/bin/claude}"
 
 
 usage() {
-	echo "usage: session-stale.sh [--check] <session-id> [<reasons last offered>] | --pid <pid> <config-dir>..." >&2
+	echo "usage: session-stale.sh [--check] <session-id> [<reasons last offered>] | --pid <pid> <config-dir>... | --flags <pid> <cwd>" >&2
 	exit 2
 }
 
@@ -122,6 +127,16 @@ if [ "${1:-}" = --pid ]; then
 		fi
 	done
 	exit 1
+fi
+
+if [ "${1:-}" = --flags ]; then
+	[ $# -eq 3 ] && [[ "$2" =~ ^[0-9]+$ ]] || usage
+	if ! restartable_flags "$2" "$3"; then
+		echo "session-stale: $restartable_why" >&2
+		exit 1
+	fi
+	printf '%s\n' "$restartable_carry"
+	exit 0
 fi
 
 check=""
@@ -203,10 +218,12 @@ restartable_idle "$pid" "$pidfile" || not_now "$restartable_why"
 active=""
 restartable_subagents "$pidfile" "${subagents[@]}" || active="$restartable_why"
 restartable_schedules "$pidfile" "${transcripts[@]}" || not_now "$restartable_why"
-# A session the desk surface hosts has no tab, and the desk resumes it with
-# the flags it started it with (desk-surface: cli.mjs restart), so the tab
-# and flag checks below are not its.
+cwd="$(jq -r '.cwd // empty' "$pidfile" 2> /dev/null)"
+# A session the desk surface hosts has no tab: the desk resumes it in its
+# slot's own shell with the flags it carries (desk-surface: cli.mjs
+# restart, through --flags above), so only the tab check below is not its.
 if desk_surface_running "$id"; then
+	restartable_flags "$pid" "${cwd:-/}" || not_now "$restartable_why"
 	print_reasons
 	[ -z "$active" ] || { echo "session-stale: $active" >&2; exit 5; }
 	exit 0
@@ -215,7 +232,6 @@ if ! restartable_prompt "$pid"; then
 	print_reasons
 	exit 3
 fi
-cwd="$(jq -r '.cwd // empty' "$pidfile" 2> /dev/null)"
 restartable_flags "$pid" "${cwd:-/}" || not_now "$restartable_why"
 print_reasons
 if [ -n "$active" ]; then

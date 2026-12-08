@@ -612,9 +612,10 @@ export function lastHook(text) {
 }
 
 // The session the last hook lines are about, as { sid, ended, seat, cwd,
-// transcript }: the last line naming a session, with the seat and paths its
-// SessionStart gave (null when not among these lines). What tells the
-// server which session runs in a slot, whoever typed `claude` there.
+// transcript, shell, restartDir }: the last line naming a session, with
+// what its SessionStart gave (null when not among these lines). What tells
+// the server which session runs in a slot, whoever typed `claude` there,
+// and which shell resumes it after a restart (lib/restart.mjs).
 export function sessionOfHooks(text) {
   const rows = text.split('\n');
   let last = null;
@@ -626,8 +627,8 @@ export function sessionOfHooks(text) {
       continue;
     }
     if (!rec.sid) continue;
-    last ??= { sid: rec.sid, ended: rec.ev === 'SessionEnd', seat: null, cwd: null, transcript: null };
-    if (rec.sid === last.sid && rec.ev === 'SessionStart') return { ...last, seat: rec.seat ?? null, cwd: rec.cwd ?? null, transcript: rec.transcript ?? null };
+    last ??= { sid: rec.sid, ended: rec.ev === 'SessionEnd', seat: null, cwd: null, transcript: null, shell: null, restartDir: null };
+    if (rec.sid === last.sid && rec.ev === 'SessionStart') return { ...last, seat: rec.seat ?? null, cwd: rec.cwd ?? null, transcript: rec.transcript ?? null, shell: rec.shell ?? null, restartDir: rec.restartDir ?? null };
   }
   return last;
 }

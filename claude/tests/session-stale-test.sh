@@ -229,9 +229,24 @@ sed -i.bak 's|^9000 1 -/bin/zsh$|9000 1 /usr/bin/login -flp me /bin/bash --nopro
 run "$s6"
 assert_eq "a tab that would close with it: exit 3, with the reasons" "3|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
 printf '%s\tc1\trunning\n' "$s6" > "$TMP/desk-hosts"
-printf '%s\0' claude --settings /x.json --resume x --plugin-dir /desk/plugin > "$TMP/argv"
+# As the owner's wrapper starts it in a desk slot: the desk's plugin first,
+# then the account's settings, then what was typed.
+printf '%s\0' claude --plugin-dir /desk/plugin --settings /x.json --model haiku --session-id x > "$TMP/argv"
+export DESK_SURFACE_PLUGIN=/desk/plugin
 run "$s6"
-assert_eq "hosted in the desk: no tab to close, the desk's own flags; offered" "0|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
+assert_eq "hosted in the desk: no tab to close; offered" "0|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"
+out="$("$STALE" --flags "$pid" "$TMP" 2> "$TMP/err")"
+assert_eq "...and the flags its resume carries, without the desk's plugin or its session id" "0|--model 'haiku'" "$?|$out"
+printf '%s\0' claude --plugin-dir /desk/plugin --dangerously-skip-permissions > "$TMP/argv"
+run "$s6"
+assert_eq "...but not one whose flags a resume cannot carry: exit 1" "1|" "$rc|$out"
+out="$("$STALE" --flags "$pid" "$TMP" 2> "$TMP/err")"
+assert_eq "...which --flags refuses too, saying why" "1|session-stale: it was started with --dangerously-skip-permissions, which bypasses permissions and a restart never passes on; restart it by hand" "$?|$(cat "$TMP/err")"
+printf '%s\0' claude --plugin-dir /other/plugin --resume x > "$TMP/argv"
+out="$("$STALE" --flags "$pid" "$TMP" 2> "$TMP/err")"
+assert_eq "...nor another plugin dir, which a resume would drop" "1" "$?"
+unset DESK_SURFACE_PLUGIN
+printf '%s\0' claude --settings /x.json --resume x --plugin-dir /desk/plugin > "$TMP/argv"
 printf '%s\tc1\tstopped\n' "$s6" > "$TMP/desk-hosts"
 run "$s6"
 assert_eq "...a desk record that is not running: the tab checks as before" "3|version: 2.1.300 running, 2.1.318 installed" "$rc|$out"

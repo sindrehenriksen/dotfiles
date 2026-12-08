@@ -253,7 +253,7 @@ function put(id, html) {
 function draw() {
   const staged = cards.get(d.stage);
   const n = d.stage === d.notes ? notesPlace : d.slots.indexOf(d.stage) + 1;
-  const hint = staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
+  const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
   $('strip').hidden = !d.strip;
@@ -282,7 +282,9 @@ function draw() {
     seenNow.set(id, c.now);
     const unsent = c.unsent ? ' <span class="dim">· unsent</span>' : '';
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
-    // Quiet: why a restart would be worth it, or that one just happened.
+    // Quiet: why a restart would be worth it, or that one just happened. A
+    // restart that failed says why, as kept text does.
+    const failed = c.restartFailed ? `<div class="t kept"><span class="k">${c.restartFailed.auto ? 'automatic ' : ''}restart failed:</span> ${esc(c.restartFailed.why || 'no reason given')}</div>` : '';
     const note = c.restarted
       ? `<div class="t dim">restarted for ${esc(c.restarted.reason)} at ${esc(hhmm(c.restarted.at))}</div>`
       : c.stale
@@ -292,13 +294,13 @@ function draw() {
     if (c.kind === 'shell') {
       return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}</span></div>
-      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${tail}
+      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${failed}${tail}
     </div>`;
     }
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
-      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${note}${tail}
+      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${failed}${note}${tail}
     </div>`;
   });
   put('slots', html.join('') + notesCard());

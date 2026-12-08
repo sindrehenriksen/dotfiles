@@ -54,6 +54,7 @@ import { client, startServer, defaultDir } from './lib/client.mjs';
 import { tail, format, logFile, logger } from './lib/log.mjs';
 import * as update from './lib/update.mjs';
 import * as restore from './lib/restore.mjs';
+import { EXIT_WAIT_MS, RESTART_MAX_MS } from './lib/restart.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -311,7 +312,7 @@ switch (cmd) {
     await c.call({ op: 'kill', id: opt.id });
     break;
   case 'restart': {
-    r = await c.call({ op: 'restart', id: opt.id, sessionId: opt.session, force: !!opt.force }, 180000);
+    r = await c.call({ op: 'restart', id: opt.id, sessionId: opt.session, force: !!opt.force }, RESTART_MAX_MS + 10000);
     console.log(JSON.stringify(r.result));
     c.close();
     process.exit(r.result.outcome === 'restarted' ? 0 : 1);

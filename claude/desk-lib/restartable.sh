@@ -41,7 +41,8 @@ restartable_mode() {
 }
 
 # Where markers live: the same expression as `__claude-restart-cmd` in
-# .shellrc, which reads them.
+# .shellrc, which reads them, and desk-surface/hook.mjs, which reports it to
+# the desk surface for its own restarts.
 restartable_marker_dir() { echo "${CLAUDE_RESTART_DIR:-${XDG_RUNTIME_DIR:-/tmp}/claude-restart}"; }
 
 # restartable_wrapped <pid>: marker mode only. The process was started by the
@@ -242,9 +243,11 @@ restartable_argv() {
 # against the options below, with their arities as `claude --help` gives
 # them, so a value and a prompt are never mistaken for an option.
 #   Left out, since the resume supplies its own: a leading `--settings
-#   <file>`, which the user's `claude` function adds; -n/--name <name>;
-#   -r/--resume [value]; -c/--continue; --fork-session; and the prompt,
-#   any word that is not an option or an option's value, or after `--`.
+#   <file>`, which the user's `claude` function adds; `--plugin-dir
+#   $DESK_SURFACE_PLUGIN`, which the function adds in a desk surface slot;
+#   -n/--name <name>; -r/--resume [value]; --session-id <id>;
+#   -c/--continue; --fork-session; and the prompt, any word that is not an
+#   option or an option's value, or after `--`.
 #   Carried: --model, --effort, --fallback-model, --permission-mode (but see
 #   below), --add-dir <directories...>, --verbose, --ide, --chrome and
 #   --no-chrome.
@@ -259,7 +262,20 @@ restartable_argv() {
 # hand.
 restartable_flags() {
 	local cwd=$2 word name val has_val i n words=()
-	while IFS= read -r -d '' word; do words+=("$word"); done < <(restartable_argv "$1" 2> /dev/null)
+	local skip=""
+	while IFS= read -r -d '' word; do
+		if [ -n "$skip" ]; then
+			skip=""
+			[ "$word" = "${DESK_SURFACE_PLUGIN:-}" ] && continue
+			words+=(--plugin-dir)
+		fi
+		if [ "$word" = --plugin-dir ] && [ -n "${DESK_SURFACE_PLUGIN:-}" ]; then
+			skip=1
+			continue
+		fi
+		words+=("$word")
+	done < <(restartable_argv "$1" 2> /dev/null)
+	[ -z "$skip" ] || words+=(--plugin-dir)
 	n=${#words[@]}
 	if [ "$n" -eq 0 ]; then
 		restartable_why="its argv could not be read, so the flags it was started with are unknown"
@@ -297,6 +313,7 @@ restartable_flags() {
 			-n | --name) _rf_take || return 1 ;;
 			-r | --resume)
 				if [ -z "$has_val" ] && [ "$i" -lt "$n" ] && [[ "${words[$i]}" != -* ]]; then i=$((i + 1)); fi ;;
+			--session-id) _rf_take || return 1 ;;
 			-c | --continue | --fork-session) ;;
 			--dangerously-skip-permissions | --allow-dangerously-skip-permissions)
 				_rf_bypass "$name"
