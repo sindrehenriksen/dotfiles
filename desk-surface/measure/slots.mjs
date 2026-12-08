@@ -35,10 +35,14 @@ const shellrc = path.join(ROOT, '..', '.shellrc');
 const result = {};
 const q = (a) => `'${a.replace(/'/g, `'\\''`)}'`;
 
-// The scratch launch, minus its session id: typed as plain `claude`.
+// The scratch launch, minus its session id: typed as plain `claude`. Its
+// settings file goes in the way the wrapper passes an account's own
+// (CLAUDE_*_SETTINGS, exported in the slot after the profile), since a
+// restart refuses a `--settings` passed by hand.
 const l = launch({ root, id: 'w1', shell });
 const own = claudeArgsOf(l.args);
 own.splice(own.indexOf('--session-id'), 2);
+const settingsFile = own.splice(own.indexOf('--settings'), 2)[1];
 // What every slot gets: the scratch state, and a desk instance of its own,
 // so nothing reaches the owner's.
 const scratchEnv = {
@@ -95,8 +99,8 @@ async function toBox(id) {
 
 // `claude` typed at the slot's prompt, as the owner would, through this
 // checkout's wrapper.
-async function typeClaude(id) {
-  await h.keys(id, `. ${q(shellrc)} > /dev/null 2>&1; clear\r`);
+async function typeClaude(id, before = '') {
+  await h.keys(id, `. ${q(shellrc)} > /dev/null 2>&1; export CLAUDE_PERSONAL_SETTINGS=${q(settingsFile)} CLAUDE_WORK_SETTINGS=${q(settingsFile)}; ${before}clear\r`);
   await sleep(1500);
   await h.keys(id, `CLAUDE_CONFIG_DIR=${q(seat)} claude ${own.map(q).join(' ')}\r`);
   return toBox(id);
@@ -183,16 +187,26 @@ result.restore.t2 = { kind: (await cardOf('t2')).kind, cwd: recordOf('t2').cwd }
 await h.keys('t1', '\x15');
 result.restore.exit = await exitClaude('t1', '/exit');
 
-// C. A restart of a typed session, which then still leaves a shell.
-await typeClaude('t1');
+// C. A restart of a typed session ends claude alone: the slot's shell, with
+// a variable exported and a job started before `claude`, resumes it, with
+// its unsent text, and is still there when claude exits.
+await typeClaude('t1', 'export DESK_PROBE=kept; sleep 600 & ');
 await waitKind('t1', 'claude');
 await reply('t1', 'Say the word harbour and nothing else.');
+await h.keys('t1', 'unsent before the restart');
+await sleep(1500);
 const sidD = recordOf('t1').sessionId;
-const restart = await c.call({ op: 'restart', id: 't1' }, 180000);
+const shellD = (await cardOf('t1')).pid;
+const restart = await c.call({ op: 'restart', id: 't1' }, 240000);
 result.restart = { ...(restart.ok ? restart.result : { error: restart.error }) };
 await h.until('t1', (s) => s.state === 'idle', 60000, 500);
-result.restart.after = { kind: (await cardOf('t1')).kind, sameSession: recordOf('t1').sessionId === sidD };
+const cardD = await cardOf('t1');
+result.restart.after = { kind: cardD.kind, sameSession: recordOf('t1').sessionId === sidD, samePty: cardD.pid === shellD, unsent: cardD.unsent };
+await h.keys('t1', '\x15');
 result.restart.exit = await exitClaude('t1', '/exit');
+await h.keys('t1', 'clear; echo "probe=$DESK_PROBE bg=$(kill -0 $! 2> /dev/null && echo alive)"; kill $!\r');
+await sleep(1500);
+result.restart.shellKept = (await lastRows('t1', 4)).find((x) => x.startsWith('probe=')) ?? null;
 
 // D. `open`: a session the desk starts, in a shell that stays.
 await c.call({ op: 'open', id: 'o1', cwd: cwds[2], seat });
