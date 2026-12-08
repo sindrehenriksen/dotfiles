@@ -45,11 +45,31 @@ Cmd + u, u applies the window, server and dependencies, as `node cli.mjs update`
 
 **Restarting a session** onto a new Claude Code: Cmd + r, r on the staged one, or `node cli.mjs restart --id <desk id>`. Only claude ends: the slot's shell, the one `claude` was typed in or the desk started it from, resumes it there, so the shell's background jobs, exported variables and history stay, and the session keeps its place, seat, the flags it was started with and its unsent text. It is refused while the session works or asks, when it was started with a flag a resume cannot carry (the ones `restart-session.sh` refuses), or when no shell is known to resume it (claude not started through the `claude` function, or before restarts kept the shell). From the last look until the session is back, typing to its slot is dropped, and how much is logged. A card names what a restart would bring in (`restart: <reason>`, from `claude/session-stale.sh`: a new version or another account). A session with a reason that has sat at its prompt for an hour, off the stage, untyped in, with nothing asked or running in the background, is restarted on its own, one at a time, logged with its reason, after a last look that it is still off the stage and untouched; its card says so until its next turn, and so does a restart that failed, with why. In `<dir>/settings.json`, `{"autoRestart": false}` turns that off and `autoRestartIdleMinutes` sets the hour.
 
+## Keys
+
+The window's own keys; every other press goes to the session on the stage (Ctrl + c always does, and Cmd + c and Cmd + v copy and paste). A slot key is the key whose Shift gives the place's digit on Programmer Dvorak (`lib/keys.mjs`); the key strip names them as N.
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl + N | that place's session on the stage |
+| Ctrl + Tab, Ctrl + Shift + Tab | next, previous slot |
+| Ctrl + * | the notes on the stage (place 0); Opt + * opens their card |
+| Opt + N | open or close that card's last lines |
+| Ctrl + & | show or hide the key strip |
+| Cmd + m, then N | move the staged session to place N, trading with whoever holds it |
+| Cmd + r, then r | restart the staged session in place; the first press says why it is worth it |
+| Cmd + u, then u | take in new desk code: window, server, dependencies; the first press says what it restarts |
+| Cmd + u, then h, then h | restart the holder too, and so every session; mid-turn, a third h is asked |
+| Cmd + t | a new slot in the staged slot's folder, starting nothing |
+| Cmd + w, then Cmd + w | close the staged slot, ending what runs there; the first press names it |
+
+A two-step key waits without a timeout; Esc cancels it, and any other key cancels it and then does what it always does.
+
 ## Slots and terminals
 
 Every slot is a terminal: the login shell, interactive, as a Ghostty tab is. `claude` typed in one, through the owner's wrapper, which picks the account as in any terminal, becomes the slot's session: the desk sets `$DESK_SURFACE_PLUGIN` for each slot's shell, the wrapper then adds the desk's hooks plugin, and the session's first hook tells the server which session runs in which slot. From then on its card, `where`, `show` (the notes jump), restart and automatic restart treat it as one the desk started. One the desk starts (`open`, a restore) runs the same way, in a shell that stays.
 
-Exiting Claude Code in any way (`/exit`, Ctrl+C twice) leaves the shell prompt, and the slot stays; Ctrl+C always goes to the slot. A restore brings back what ran in each slot: a session that was running, and not ended in its slot, resumed in a fresh shell; a slot with only a shell as a shell in its last directory. Cmd+T opens a new slot in the staged slot's folder, in the next free place, starting nothing. Cmd+W shows "Cmd + w again to close <name>"; pressed again it closes the staged slot and ends what runs there, which counts as closed on purpose; any other key cancels.
+Exiting Claude Code in any way (`/exit`, Ctrl+C twice) leaves the shell prompt, and the slot stays; Ctrl+C always goes to the slot. A restore brings back what ran in each slot: a session that was running, and not ended in its slot, resumed in a fresh shell; a slot with only a shell as a shell in its last directory. A new slot (Cmd + t) takes the next free place; closing one (Cmd + w twice) counts as closed on purpose.
 
 ## For agents
 
@@ -62,6 +82,17 @@ All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 - **Restart one in place:** `restart --session <session id>`. `claude/restart-session.sh` and `claude/session-stale.sh` take this path on their own for a session the desk hosts.
 
 ## After a crash or a restart
+
+What comes back, and how; the `measure/` script named shows each part on scratch sessions.
+
+- **Placement is the app's**: places, stage, window bounds and screen are saved on every change and restored exactly; the window opens on its saved screen, fitted to it, or on the primary screen when that one is gone (`full-restore.mjs`, `test/placement.test.mjs`).
+- **Each exit is recorded as it happens.** `/exit` (code 0) and closing from the desk stay closed; SIGTERM at a logout (143, also through the shell) and a lost holder come back. In a slot, `/exit` and Ctrl+C twice leave a shell, which comes back as one (`full-restore.mjs`, `slots.mjs`).
+- **What comes back**: a session that was running, resumed in a fresh shell in its place with its unsent text; a plain shell in the directory it was last in; the notes editor on its file, behind a swap-file prompt, its unsaved line lost (`full-restore.mjs --shell`, `notes.mjs`).
+- **A server restart needs nothing idle**: the sessions keep running under the holder and the server picks them up (`restore.mjs`). **A lost holder is said plainly**: the window says how many stopped, what each lost (a turn in progress, a pending prompt or question, from what its hooks last reported), whose unsent text goes back, and the command.
+- **One line after any restore**, shown until clicked away and printed by `cli.mjs restore`: what came back where, the text put back, what was refused and why, what was lost.
+- **Never two processes on one transcript**: `open --resume` and `restore` refuse a session a live process holds (`guard.mjs`).
+
+The state dir, `~/.local/state/desk-surface` by default, outlives a machine restart. A visible window across a real machine restart has not been seen yet.
 
 `node cli.mjs restore --dir <dir>` starts the server and brings back every session and plain shell in `<dir>/restore.json`, with its unsent text, and prints the account the window then shows. By hand, or with Claude reading that file: first check nothing still runs on it (a `<seat>/sessions/<pid>.json` holding its `sessionId` whose pid is alive: `grep -l <sessionId> <seat>/sessions/*.json`, then `ps -p <pid>`); then in the session's `cwd`, with `CLAUDE_CONFIG_DIR` set to its `seat`, run `claude --resume <sessionId>` (or `--session-id <sessionId>` when it never sent a message), and paste `unsent`. The fields are described in `lib/restore.mjs`.
 
@@ -111,16 +142,3 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A session restarts on its own only with a reason from `session-stale.sh`, after an hour idle at its prompt, off the stage, untyped in and with nothing asked or running behind it, looked at again just before the signal; one at a time, at most once in six hours, never for the desk's own code.
 - A restart ends only claude and leaves the slot's shell, which resumes it from a marker (the `claude` function's own, `lib/restart.mjs`): a slot's shell is the owner's, with what was typed into it. So a changed shell file is no reason for a restart in the desk, offered or automatic: the resume runs in a shell that does not read its files again. A new slot (Cmd+T) takes the change in.
 - One window per state dir; opening it again brings the open one forward.
-
-## Restore
-
-What bringing things back should do, and where it stands. Evidence is the named `measure/` script's run.
-
-1. **The app owns placement** (places, stage, window and screen), saved continuously and restored exactly. *Met off screen*: places and stage are saved on every change and sessions come back into their places (`full-restore.mjs`). The window's bounds and screen are saved as it moves and it opens there again, on the saved screen, fitted to it, or on the primary screen when that one is gone (`app/main.mjs --placement`, `test/placement.test.mjs`). Not yet seen with a visible window across a real restart.
-2. **Everything hosted comes back**, the notes and plain shells included. *Partly met*: a plain shell comes back in the directory it was last in (`full-restore.mjs --shell`: both rounds). The editor restarts with the server, on the file (`notes.mjs`: back in 0.7 s), but behind a swap-file prompt, with the unsaved line lost; the restore account names the prompt.
-3. **Closed on purpose stays closed; stopped for a restart or crashed comes back**, recorded at the moment it ends. *Met*: the server records each exit as it happens; /exit (code 0) and closing from the desk stay closed, while SIGTERM at a logout (143, also through the shell) and a lost holder come back (`full-restore.mjs`). In a slot, /exit and Ctrl+C twice leave a shell, which comes back as one, and a session typed there comes back resumed in a fresh shell (`slots.mjs`).
-4. **A server restart doesn't need sessions idle; a holder restart says plainly what is lost.** *Met*: a server killed mid-turn leaves every session running, typing again in 3.9 s (`restore.mjs`). With the holder gone the window says how many stopped, what each lost (a turn in progress, a pending prompt or question, from the last state its hooks reported), whose unsent text goes back, and the command (`full-restore.mjs --shell`).
-5. **After any restore, a one-line account** of what came back where, what didn't and why. *Met*: the window shows it until clicked away, and `cli.mjs restore` prints it: places, text put back, what was refused and why, what was lost (`full-restore.mjs --shell`: all six back in 6.3 s and 5.2 s; `start-five.mjs`: five back in 2.0 s).
-6. **Never two processes on one transcript.** *Met*: `open --resume` refuses a session running in a terminal, started as plain `claude` or with `-c`, and takes it once it has ended, history and all (`guard.mjs`); `restore` uses the same check.
-
-The state dir defaults to `~/.local/state/desk-surface`, which a restart leaves alone. A real restart has not been run.

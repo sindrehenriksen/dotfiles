@@ -16,6 +16,11 @@
 //   cli.mjs reply  --dir D --id X --text T      type T in the prompt box, submit
 //   cli.mjs answer --dir D --id X --choice allow|deny
 //   cli.mjs pick   --dir D --id X --option N    pick option N in a choice dialog
+//   cli.mjs trust  --dir D --id X --path P      trust the folder P at Claude
+//                                               Code's first-start question
+//   cli.mjs capture --dir D --id X --name N     save the screen as the test
+//                                               fixture test/fixtures/N.json
+//                                               (scratch sessions only)
 //   cli.mjs keys   --dir D --id X --data JSON   raw keystrokes (a JSON string)
 //   cli.mjs kill   --dir D --id X               close a slot, ending what runs there
 //   cli.mjs stop   --dir D                      end every session and the holder
@@ -34,8 +39,10 @@
 //                                               restarts the holder, by stop
 //                                               and restore
 //   cli.mjs restart --dir D (--id X | --session SID) [--force]
-//                                               end a session and resume it in
-//                                               its place, unsent text put back
+//                                               end its claude, which the slot's
+//                                               shell resumes in place, unsent
+//                                               text put back; --force over
+//                                               subagents still running
 //   cli.mjs where  --dir D --session SID        whether the desk hosts that
 //                                               Claude Code session: prints
 //                                               `<desk id>\t<running|stopped>`,
