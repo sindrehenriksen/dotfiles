@@ -153,3 +153,33 @@ test('the holder restarts only by its own letter, confirmed: Cmd + u, h, then h'
   assert.equal(action(down('KeyJ', { key: 'h' })), null);
   assert.deepEqual(action(down('Escape', { key: 'Escape' }), { armed: 'holder' }), { type: 'cancel' });
 });
+
+test('Cmd + t opens a new slot, by the letter typed', () => {
+  // On Dvorak, physical KeyK types t.
+  assert.deepEqual(action(down('KeyK', { meta: true, key: 't' })), { type: 'new' });
+  assert.equal(action(down('KeyK', { meta: true, shift: true, key: 'T' })), null);
+  assert.equal(action(down('KeyK', { key: 't' })), null);
+});
+
+test('Cmd + w closes the staged slot on its second press; any other key cancels and goes on', () => {
+  // On Dvorak, physical Comma types w.
+  assert.deepEqual(action(down('Comma', { meta: true, key: 'w' })), { type: 'arm', what: 'close' });
+  assert.deepEqual(action(down('Comma', { meta: true, key: 'w' }), { armed: 'close' }), { type: 'close' });
+  // The letter alone is typing, not a second press.
+  assert.deepEqual(action(down('Comma', { key: 'w' }), { armed: 'close' }), { type: 'cancel', pass: true });
+  assert.deepEqual(action(down('KeyC', { control: true, key: 'c' }), { armed: 'close' }), { type: 'cancel', pass: true });
+  assert.deepEqual(action(down('Escape', { key: 'Escape' }), { armed: 'close' }), { type: 'cancel' });
+  assert.equal(action(down('MetaLeft', { meta: true, key: 'Meta' }), { armed: 'close' }), null);
+  // Releasing the first press arms nothing more.
+  assert.deepEqual(action({ ...down('Comma', { meta: true, key: 'w' }), type: 'keyUp' }, { armed: 'close' }), { type: 'none' });
+  // Another restart or update chord does its own thing instead.
+  assert.deepEqual(action(down('KeyO', { meta: true, key: 'r' }), { armed: 'close' }), { type: 'arm', what: 'restart' });
+});
+
+test('Ctrl + c, and Cmd + c and Cmd + v, are never the window\'s: the stage gets them', () => {
+  for (const code of ['KeyC', 'KeyI']) assert.equal(action(down(code, { control: true, key: 'c' })), null);
+  assert.equal(action(down('KeyI', { meta: true, key: 'c' })), null);
+  assert.equal(action(down('Period', { meta: true, key: 'v' })), null);
+  // Not even while a move waits, though it cancels the move.
+  assert.deepEqual(action(down('KeyI', { control: true, key: 'c' }), { moving: true }), { type: 'cancel', pass: true });
+});

@@ -6,7 +6,7 @@
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,...] [--gap ms] [--after ms]
-//                         [--frames DIR]
+//                         [--frames DIR] [--clipboard ROW]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
 //
 // The state dir defaults to ~/.local/state/desk-surface (lib/client.mjs).
@@ -23,7 +23,9 @@
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
-// before-input-event sees them as typed), which needs no focus.
+// before-input-event sees them as typed), which needs no focus. --clipboard
+// then selects the stage's row ROW and copies and pastes through it
+// (clipboardCheck).
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +36,7 @@ import { startServer, defaultDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY } from '../lib/keys.mjs';
+import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 import { logger, logFile } from '../lib/log.mjs';
@@ -274,7 +276,9 @@ async function poll() {
   }
   const ids = r.cards.filter((c) => c.kind !== 'notes').map((c) => c.id);
   const notesId = r.cards.find((c) => c.kind === 'notes')?.id ?? null;
-  // A session gone with the holder has no pty to watch until it is restored.
+  // A session gone with the holder has no pty to watch until it is restored;
+  // a closed one none at all.
+  for (const id of watched.keys()) if (!r.cards.some((c) => c.id === id)) watched.delete(id);
   for (const { id, state, pid } of r.cards) {
     if (watched.get(id) === pid || state === 'gone') continue;
     watched.set(id, pid);
@@ -285,7 +289,11 @@ async function poll() {
   // else the last restore's account until it is clicked away.
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   toPage('account', r.gone ? { gone: r.gone } : unseen);
-  const next = desk.place(d, ids, notesId);
+  let next = desk.place(d, ids, notesId);
+  if (stageNext && next.slots.includes(stageNext)) {
+    next = desk.stageId(next, stageNext);
+    stageNext = null;
+  }
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   lastCards = r.cards;
   toPage('cards', r.cards);
@@ -324,8 +332,42 @@ function onInput(event, input) {
     if (a.type === 'restart') restartStaged();
     if (a.type === 'update') runUpdate();
     if (a.type === 'holder') holderConfirmed(again);
+    if (a.type === 'new') newSlot();
+    if (a.type === 'close') closeStaged();
   }
   logKey(input, a);
+}
+
+// Cmd + t: a new slot, a shell in the staged slot's folder, staged once the
+// next poll gives it its place.
+let stageNext = null;
+async function newSlot() {
+  try {
+    const r = await server.request({ op: 'shell', from: d.stage, ...(grid ?? {}) });
+    if (!r.ok) return say(`new terminal failed: ${r.error}`);
+    stageNext = r.session.id;
+    await poll();
+  } catch (e) {
+    say(`new terminal failed: ${e.message}`);
+  }
+}
+
+// Cmd + w, Cmd + w: the staged slot closes, ending what runs there, and the
+// next slot takes the stage.
+async function closeStaged() {
+  const id = d.stage;
+  if (id == null || id === d.notes) return;
+  const name = lastCards.find((x) => x.id === id)?.name || id;
+  const next = desk.cycle(d, 1).stage;
+  say(`closing ${name}…`);
+  try {
+    const r = await server.request({ op: 'kill', id }, 15000);
+    if (!r.ok) return say(`close failed: ${r.error}`);
+    update({ ...d, stage: next === id ? null : next, said: `closed ${name}`, saidAt: Date.now() });
+    await poll();
+  } catch (e) {
+    say(`close failed: ${e.message}`);
+  }
 }
 
 // Something the stage's head says until the next action (`armedText`), or
@@ -337,6 +379,12 @@ const hold = (text) => update({ ...d, armedText: text });
 // armed update offers the holder on its own letter, whose confirmation
 // repeats what it costs.
 async function armed(what) {
+  if (what === 'close') {
+    const c = lastCards.find((x) => x.id === d.stage);
+    if (!c) return hold('nothing on the stage to close');
+    if (c.kind === 'notes') return hold("the notes don't close · any key goes on");
+    return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id} · any other key cancels`);
+  }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === d.stage);
     if (!c || c.kind !== 'claude') return hold('only a Claude Code session restarts');
@@ -540,7 +588,7 @@ function createWindow() {
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
     sendLook();
-    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY });
+    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });
     toPage('desk', d);
     shownLine = null;
     updateLine();
@@ -607,6 +655,40 @@ function recordFrames(framesDir, t0) {
   })()`);
 }
 
+// --clipboard: copy-on-select, then copy and paste through the stage as the
+// Edit menu's Cmd + c and Cmd + v do (webContents.copy and paste are those
+// menu items' own calls; a menu key never reaches a window that is never
+// shown). The clipboard is put back afterwards; one that holds more than
+// plain text is left alone and the check skipped.
+async function clipboardCheck() {
+  // Electron 45's clipboard is asynchronous: has, read, write and the text
+  // calls, each a promise, taking MIME types.
+  const other = [];
+  for (const f of ['text/html', 'text/rtf', 'image/png', 'image/tiff', 'text/uri-list']) if (await clipboard.has(f)) other.push(f);
+  if (other.length) return { skipped: `the clipboard holds ${other.join(', ')}` };
+  const saved = await clipboard.readText();
+  const js = (s) => win.webContents.executeJavaScript(s);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    await clipboard.writeText('');
+    const row = Number(opt.clipboard) || 0;
+    const selected = await js(`(() => { const t = terms.get(d.stage).term; t.focus(); t.selectLines(${row}, ${row}); return t.getSelection(); })()`);
+    await wait(300);
+    const onSelect = await clipboard.readText();
+    await clipboard.writeText('');
+    win.webContents.copy();
+    await wait(300);
+    const copied = await clipboard.readText();
+    await js('terms.get(d.stage).term.clearSelection()');
+    await clipboard.writeText('echo pasted-by-cmd-v');
+    win.webContents.paste();
+    await wait(800);
+    return { stage: d.stage, selected, onSelect, copied, pasted: 'echo pasted-by-cmd-v' };
+  } finally {
+    await clipboard.writeText(saved);
+  }
+}
+
 async function takeShot() {
   if (opt.open) d = { ...d, open: opt.open.split(',').map((n) => d.slots[Number(n) - 1]).filter(Boolean) };
   toPage('desk', d);
@@ -623,6 +705,7 @@ async function takeShot() {
     await new Promise((r) => setTimeout(r, Number(opt.gap || 300)));
   }
   if (opt.press) await new Promise((r) => setTimeout(r, Number(opt.after || 1000)));
+  const clip = opt.clipboard ? await clipboardCheck().catch((e) => ({ error: String(e) })) : null;
   if (framesDir) {
     const page = await win.webContents.executeJavaScript('window.__frames');
     fs.writeFileSync(path.join(framesDir, 'page.ndjson'), page.map((f) => JSON.stringify({ ms: f.at - pressedAt, anims: f.anims, replaced: f.replaced })).join('\n') + '\n');
@@ -640,7 +723,7 @@ async function takeShot() {
   }
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
-  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}) }));
+  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}), ...(clip ? { clipboard: clip } : {}) }));
   app.quit();
 }
 

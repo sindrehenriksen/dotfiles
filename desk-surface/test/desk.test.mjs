@@ -194,6 +194,17 @@ test('a restart or update waits armed until its letter, any other action, or Esc
   assert.equal(apply(holder, { type: 'holder' }).armed, null);
 });
 
+test('a close waits armed for its chord again; the close and a new slot leave the places to the sessions', () => {
+  const d = desk(['a', 'b'], 'a');
+  const armed = apply(d, { type: 'arm', what: 'close' });
+  assert.equal(armed.armed, 'close');
+  const closing = apply(armed, { type: 'close' });
+  assert.deepEqual([closing.armed, closing.slots, closing.stage], [null, ['a', 'b'], 'a']);
+  assert.equal(apply(armed, { type: 'cancel' }).said, 'close cancelled');
+  assert.equal(apply(armed, { type: 'new' }).armed, null);
+  assert.deepEqual(apply(d, { type: 'new' }).slots, ['a', 'b']);
+});
+
 test('a session is staged by id only when it holds a place', () => {
   const d = desk(['a', 'b'], 'a');
   assert.equal(stageId(d, 'b').stage, 'b');

@@ -126,6 +126,13 @@ window.desk.on('desk', (next) => {
 
 window.desk.on('cards', (list) => {
   cards = new Map(list.map((c) => [c.id, c]));
+  // A closed slot's terminal goes with it.
+  for (const [id, t] of terms) {
+    if (cards.has(id)) continue;
+    t.term.dispose();
+    t.el.remove();
+    terms.delete(id);
+  }
   draw();
 });
 
@@ -173,7 +180,7 @@ $('update').addEventListener('click', () => {
 let notesPlace = '0';
 // One line, each kind of key named once: N stands for every place's number
 // key. The hide key leads, so a window too narrow for the rest still shows it.
-window.desk.on('legend', ({ notes, strip, move, arm, holder }) => {
+window.desk.on('legend', ({ notes, strip, move, arm, holder, newKey, closeKey }) => {
   notesPlace = String(notes.slot);
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
@@ -183,6 +190,8 @@ window.desk.on('legend', ({ notes, strip, move, arm, holder }) => {
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
     `<span>Ctrl + Tab: next, with Shift: previous</span>`,
+    `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
+    `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
     ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: the holder` : ''}</span>`),
     `<span>${N}: a place's number, ${kbd(notesPlace)} the notes</span>`,
   ].join('<span class="sep">·</span>');
@@ -210,7 +219,7 @@ function moveLine() {
     return `<span class="say asking">Restart <b>${esc(c?.name || d.stage)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
   }
   // The main process words an update and the holder's confirmation whole.
-  if (d.armed === 'update' || d.armed === 'holder') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
+  if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);

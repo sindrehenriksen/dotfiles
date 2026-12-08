@@ -29,6 +29,15 @@
 //   Cmd + u, then h, then h  restart the holder too (update --holder), which
 //                            restarts every session; the second h confirms,
 //                            and with a session mid-turn a third is asked
+//   Cmd + t                  a new terminal slot, in the staged slot's
+//                            folder, in the next free place; starts nothing
+//   Cmd + w, then Cmd + w    close the staged slot, ending what runs there;
+//                            the first press names it, any other key cancels
+//
+// None of these is a menu key of the window (its menu has the app's and the
+// Edit menu's keys only: Cmd + c and Cmd + v reach the stage as copy and
+// paste), and a program in a terminal never sees Cmd. Ctrl + c, like every
+// Ctrl + letter, is no key of the window's and always reaches the stage.
 
 export const SLOTS = [
   { slot: 1, symbol: '(', code: 'Digit5' },
@@ -57,6 +66,10 @@ export const ARM_KEYS = { r: 'restart', u: 'update' };
 // Within an armed update, the holder's own letter: it arms a confirmation,
 // and the same letter again confirms.
 export const HOLDER_KEY = 'h';
+// A new slot, and closing one: Cmd + these letters, as in a terminal's tabs.
+// The close arms on the first press and acts on the same chord again.
+export const NEW_KEY = 't';
+export const CLOSE_KEY = 'w';
 
 const BY_CODE = new Map(SLOTS.map((s) => [s.code, s.slot]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -76,17 +89,23 @@ function bound(input, moving, armed) {
   const { code, control: ctrl, alt: opt, shift, meta } = input;
   const slot = placeOf(code);
   const plain = !ctrl && !opt && !shift && !meta;
+  const cmd = meta && !ctrl && !opt && !shift;
   if (moving) {
     if (slot != null && plain) return { type: 'move', slot };
     if (code === 'Escape' && plain) return { type: 'cancel' };
   }
-  if (armed) {
+  if (armed === 'close') {
+    if (cmd && letter(input) === CLOSE_KEY) return { type: 'close' };
+    if (code === 'Escape' && plain) return { type: 'cancel' };
+  } else if (armed) {
     if (plain && ARM_KEYS[letter(input)] === armed) return { type: armed };
     if (plain && letter(input) === HOLDER_KEY && armed === 'update') return { type: 'arm', what: 'holder' };
     if (plain && letter(input) === HOLDER_KEY && armed === 'holder') return { type: 'holder' };
     if (code === 'Escape' && plain) return { type: 'cancel' };
   }
-  if (meta && !ctrl && !opt && !shift && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };
+  if (cmd && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };
+  if (cmd && letter(input) === CLOSE_KEY) return { type: 'arm', what: 'close' };
+  if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;

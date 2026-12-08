@@ -14,9 +14,10 @@
 //                               in no slot
 //     back:  id | null          what was staged before the notes
 //     strip: bool               the key strip shown
-//     armed: 'restart' | 'update' | 'holder' | null
+//     armed: 'restart' | 'update' | 'holder' | 'close' | null
 //                               a restart, an update or the holder's
-//                               confirmation waits for its letter
+//                               confirmation waits for its letter, a close
+//                               for its chord again
 //     armedAgain: bool          the holder's confirmation was refused for a
 //                               session mid-turn and asks once more
 //     said:  text | null }      what the last step did, for a moment
@@ -122,7 +123,8 @@ export function stageId(d, id) {
 
 // What a step said lasts until the next action, and any action but a move
 // ends a waiting move; any but its own letter ends an armed restart or
-// update. The restart and the update themselves are the window's to run.
+// update, and any but its own chord an armed close. The restart, the
+// update, a new slot and a close are the window's to run.
 export function apply(d, a) {
   const was = { ...d, said: null };
   const next = (() => {
@@ -132,6 +134,8 @@ export function apply(d, a) {
       case 'restart':
       case 'update':
       case 'holder':
+      case 'new':
+      case 'close':
         return was;
       case 'focus':
         return focus(was, a.slot);
