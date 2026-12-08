@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, ROOT } from '../lib/update.mjs';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, ROOT } from '../lib/update.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -113,4 +113,29 @@ test('the update line names each part and what taking it in costs; the holder ne
 
 test('this checkout installed with npm ci counts as current', { skip: !fs.existsSync(path.join(ROOT, 'node_modules', '.package-lock.json')) }, () => {
   assert.deepEqual(depsCurrent(ROOT), { current: true });
+});
+
+test('npm ci runs beside the node_modules in use, which a failure leaves as it was', () => {
+  const { root, put } = checkout();
+  put('package.json', '{}');
+  put('node_modules/marker', 'old');
+  const calls = [];
+  const failing = (cmd, args, cwd) => (calls.push([cmd, args, path.relative(root, cwd)]), { status: 1, stderr: 'npm error network\nnpm error fetch failed\n' });
+  assert.deepEqual(stageDeps(root, failing), { ok: false, why: 'npm error fetch failed' });
+  assert.deepEqual(calls, [['npm', ['ci'], '.node_modules-next']]);
+  assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'marker'), 'utf8'), 'old');
+  assert.ok(!fs.existsSync(path.join(root, '.node_modules-next')));
+
+  const installing = (cmd, args, cwd) => {
+    fs.mkdirSync(path.join(cwd, 'node_modules'));
+    fs.writeFileSync(path.join(cwd, 'node_modules', 'marker'), 'new');
+    return { status: 0, stderr: '' };
+  };
+  assert.deepEqual(stageDeps(root, installing), { ok: true });
+  // Nothing in use changes until the swap.
+  assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'marker'), 'utf8'), 'old');
+  swapDeps(root);
+  assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'marker'), 'utf8'), 'new');
+  assert.deepEqual(fs.readdirSync(root).filter((f) => f.startsWith('.node_modules')), []);
+  fs.rmSync(root, { recursive: true });
 });

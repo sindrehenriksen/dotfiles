@@ -27,8 +27,10 @@
 //                                               take in new code after a pull
 //                                               (lib/update.mjs): reloads the
 //                                               window, restarts the server in
-//                                               place, runs npm ci when the
-//                                               lockfile moved; --holder also
+//                                               place, runs npm ci (beside the
+//                                               node_modules in use, first)
+//                                               when the lockfile moved;
+//                                               --holder also
 //                                               restarts the holder, by stop
 //                                               and restore
 //   cli.mjs restart --dir D (--id X | --session SID) [--force]
@@ -193,21 +195,27 @@ if (cmd === 'update') {
     if (windowUp && (p.deps || p.window)) did.push('window started again');
     else if (windowUp && p.page) did.push('window reloaded');
   };
+  // Before anything is stopped, beside the node_modules in use: a failure
+  // leaves every part running as it was (lib/update.mjs, stageDeps).
   const npmCi = () => {
-    say('deps: running npm ci');
-    const x = spawnSync('npm', ['ci'], { cwd: update.ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
-    if (x.status !== 0) {
-      say(`deps: npm ci failed (${(x.stderr || x.error?.message || '').trim().split('\n').pop()}); nothing restarted`);
-      done('npm ci failed; nothing restarted');
+    say('deps: running npm ci beside the dependencies in use');
+    const x = update.stageDeps(update.ROOT, (cmd, args, cwd) => spawnSync(cmd, args, { cwd, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' }));
+    if (!x.ok) {
+      say(`deps: npm ci failed (${x.why}); nothing was stopped or changed: the window, the server and the holder run on the dependencies they had`);
+      done('npm ci failed; nothing was stopped or changed');
       process.exit(1);
     }
-    say(`deps: installed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    say(`deps: installed in ${((Date.now() - t0) / 1000).toFixed(1)} s; swapped in once the window has closed`);
     did.push('npm ci ran');
   };
+  // The server ends once what it is typing is done, a restart included
+  // (lib/restart.mjs, EXIT_WAIT_MS); this waits a little longer.
+  const GONE_MS = EXIT_WAIT_MS + 10000;
   const serverGone = async (pid) => {
-    for (let i = 0; i < 700 && alive(pid); i++) await sleep(100);
+    for (let i = 0; i < GONE_MS / 100 && alive(pid); i++) await sleep(100);
     return !alive(pid);
   };
+  if (p.deps) npmCi();
   if (opt.holder) {
     say('holder: stopping every session, the holder and the server; restore brings them back with their unsent text');
     if (windowUp && p.deps) await r.c.call({ op: 'ask', kind: 'quit' });
@@ -215,7 +223,7 @@ if (cmd === 'update') {
       await r.c.call({ op: 'holder-shutdown' }).catch(() => {});
       await serverGone(ping.pid);
     }
-    if (p.deps) npmCi();
+    if (p.deps) update.swapDeps(update.ROOT);
     await startServer(opt.dir);
     const c = await client(opt.dir);
     const back = await c.call({ op: 'restore' }, 180000);
@@ -230,17 +238,17 @@ if (cmd === 'update') {
     process.exit(0);
   }
   if (p.deps) {
-    // The window runs from node_modules, which npm ci replaces: it closes
+    // The window runs from node_modules, which the swap replaces: it closes
     // first and opens again after.
     if (windowUp) await r.c.call({ op: 'ask', kind: 'quit' });
-    npmCi();
+    update.swapDeps(update.ROOT);
   }
   let c = r?.c;
   if (ping && (p.server || p.deps)) {
     await c.call({ op: 'exit', why: 'update' }).catch(() => {});
     if (!(await serverGone(ping.pid))) {
-      say(`server: pid ${ping.pid} did not end in 70 s; nothing more done`);
-      done(`the server (pid ${ping.pid}) did not end in 70 s; nothing more done`);
+      say(`server: pid ${ping.pid} did not end in ${GONE_MS / 1000} s; nothing more done`);
+      done(`the server (pid ${ping.pid}) did not end in ${GONE_MS / 1000} s; nothing more done`);
       process.exit(1);
     }
     const ts = Date.now();

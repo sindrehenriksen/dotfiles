@@ -6,8 +6,10 @@
 //   window  app/main.mjs and what it imports: the window starts again
 //   server  server.mjs and what it imports: the server starts again in
 //           place; the holder keeps every session running
-//   deps    the lockfile against what node_modules holds: `npm ci`, then
-//           the server and the window start again
+//   deps    the lockfile against what node_modules holds: `npm ci` beside
+//           the node_modules in use (stageDeps), then the window closes,
+//           the new one is swapped in and the server and the window start
+//           again
 //   holder  holder.mjs and what it imports, and node-pty: never restarted
 //           by a plain update, since every session goes with it; said, and
 //           `update --holder` (the window: Cmd + u, h, h) does it by stop
@@ -106,6 +108,37 @@ export function depsCurrent(root) {
   }
   for (const k of Object.keys(installed)) if (k && !(k in want)) differ.push(k.replace(/^node_modules\//, ''));
   return differ.length ? { current: false, why: `node_modules differs from the lockfile: ${differ.slice(0, 5).join(', ')}${differ.length > 5 ? ` and ${differ.length - 5} more` : ''}` } : { current: true };
+}
+
+// `npm ci` into a node_modules of its own beside the one in use, which
+// nothing touches until it has succeeded: a failed install leaves every
+// part running on, and able to start again from, what it had. `run(cmd,
+// args, cwd)` returns spawnSync's { status, stderr }. Returns { ok, why },
+// why the install's last line of error.
+const NEXT = '.node_modules-next';
+const OLD = '.node_modules-old';
+export function stageDeps(root, run) {
+  const next = path.join(root, NEXT);
+  fs.rmSync(next, { recursive: true, force: true });
+  fs.mkdirSync(next);
+  for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(root, f), path.join(next, f));
+  const x = run('npm', ['ci'], next);
+  if (x.status === 0) return { ok: true };
+  fs.rmSync(next, { recursive: true, force: true });
+  return { ok: false, why: (x.stderr || x.error?.message || `exit ${x.status}`).trim().split('\n').pop() };
+}
+
+// The staged node_modules in place of the one in use, by two renames on
+// one volume, and the old one removed. Run once the window, which runs
+// from node_modules, has closed.
+export function swapDeps(root) {
+  const cur = path.join(root, 'node_modules');
+  const old = path.join(root, OLD);
+  fs.rmSync(old, { recursive: true, force: true });
+  if (fs.existsSync(cur)) fs.renameSync(cur, old);
+  fs.renameSync(path.join(root, NEXT, 'node_modules'), cur);
+  fs.rmSync(path.join(root, NEXT), { recursive: true, force: true });
+  fs.rmSync(old, { recursive: true, force: true });
 }
 
 // What an update would do, from what each running part started with
