@@ -9,8 +9,9 @@
 //   deps    the lockfile against what node_modules holds: `npm ci`, then
 //           the server and the window start again
 //   holder  holder.mjs and what it imports, and node-pty: never restarted
-//           by an update, since every session goes with it; said, and
-//           `update --holder` does it by stop and restore at a quiet moment
+//           by a plain update, since every session goes with it; said, and
+//           `update --holder` (the window: Cmd + u, h, h) does it by stop
+//           and restore at a quiet moment
 //
 // hook.mjs is in none of them: Claude Code runs it fresh from disk for each
 // event. Its line only ever gains fields (lib/claude.mjs, lastHook), so a
@@ -129,7 +130,7 @@ export function plan(root, running, deps = depsCurrent(root)) {
 }
 
 // A plan in words, one line per part.
-export function describe(p, { serverUp = true, windowUp = true } = {}) {
+export function describe(p, { serverUp = true, windowUp = true, holderToo = false } = {}) {
   const lines = [];
   const files = (l) => (l.length > 4 ? `${l.slice(0, 4).join(', ')} and ${l.length - 4} more` : l.join(', '));
   if (p.deps) lines.push(`deps: npm ci needed (${p.deps}); runs first, then the server and the window start again`);
@@ -140,8 +141,46 @@ export function describe(p, { serverUp = true, windowUp = true } = {}) {
   else if (p.window) lines.push(`window: starts again (${files(p.window)} changed)`);
   else if (p.page) lines.push(`window: reloads its page (${files(p.page)} changed)`);
   else if (!p.deps) lines.push('window: unchanged');
-  if (p.holder === 'unknown') lines.push('holder: started by an older server, so its code is not known; `update --holder` restarts it onto this code at a quiet moment');
+  if (holderToo) lines.push(`holder: restarts${Array.isArray(p.holder) ? ` (${files(p.holder)} changed)` : ''}, and every session with it through restore`);
+  else if (p.holder === 'unknown') lines.push('holder: started by an older server, so its code is not known; `update --holder` restarts it onto this code at a quiet moment');
   else if (p.holder) lines.push(`holder: changed (${files(p.holder)}) and left running, since every session goes with it; at a quiet moment, \`update --holder\` stops everything and restores it, unsent text included`);
   else if (serverUp) lines.push('holder: unchanged');
   return lines;
+}
+
+// What restarting the holder costs, in full: its confirmation repeats it.
+export function holderCost({ sessions = 0, busy = 0 } = {}) {
+  return `every session${sessions ? ` (${sessions})` : ''} restarts through restore, ${busy ? `${busy} busy now` : 'none busy now'}: history and drafts kept, a turn in progress or a pending prompt lost`;
+}
+
+// The window's update line: each part whose code on disk differs from what
+// runs, what taking it in costs, and the key. `p` is a plan(); `s` what the
+// cards say: sessions, busy (mid-turn or asking), outdated (on an older
+// Claude Code than `installed`), and whether those restart on their own.
+// The window and the server apply on one key; the holder never does, and a
+// new Claude Code is each session's own restart. Null when there is nothing.
+export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u, h', restart: 'Cmd + r, r' }) {
+  const applies = [];
+  if (p.deps) applies.push('dependencies: npm ci, then the window and the server start again, sessions keep running');
+  else {
+    if (p.window || p.page) applies.push('window: reloads');
+    if (p.server) applies.push('server: restarts, sessions keep running');
+  }
+  const holder = Array.isArray(p.holder) && p.holder.length > 0;
+  const parts = [...applies];
+  if (holder) parts.push(`holder: every session restarts, losing a turn in progress or a pending prompt (${s.busy ? `${s.busy} busy now` : 'none busy now'})`);
+  if (s.outdated) {
+    const n = `${s.outdated} session${s.outdated > 1 ? 's' : ''}`;
+    parts.push(`Claude Code${s.installed ? ` ${s.installed}` : ''}: ${n} out of date, ${s.autoRestart === false ? `restart each with ${keys.restart}` : `each restarts on its own when idle`}`);
+  }
+  if (!parts.length) return null;
+  const how = [applies.length && `${keys.apply} applies${holder ? ' all but the holder' : ''}`, holder && `${keys.holder}: the holder`].filter(Boolean);
+  const files = [...(p.window ?? []), ...(p.page ?? []), ...(p.server ?? []), ...(holder ? p.holder : [])];
+  return {
+    apply: applies.length > 0,
+    holder,
+    applies,
+    line: [...parts, ...how].join(' · '),
+    title: [p.deps, files.length ? `changed: ${[...new Set(files)].join(', ')}` : null].filter(Boolean).join('\n'),
+  };
 }

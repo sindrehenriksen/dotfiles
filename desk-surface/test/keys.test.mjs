@@ -143,3 +143,13 @@ test('Cmd + r and Cmd + u arm a restart and an update by the letter typed; the l
   assert.deepEqual(action(down('Escape', { key: 'Escape' }), { armed: 'update' }), { type: 'cancel' });
   assert.equal(action(down('ShiftLeft', { shift: true, key: 'Shift' }), { armed: 'restart' }), null);
 });
+
+test('the holder restarts only by its own letter, confirmed: Cmd + u, h, then h', () => {
+  assert.deepEqual(action(down('KeyJ', { key: 'h' }), { armed: 'update' }), { type: 'arm', what: 'holder' });
+  assert.deepEqual(action(down('KeyJ', { key: 'h' }), { armed: 'holder' }), { type: 'holder' });
+  // The update's own letter never reaches the holder.
+  assert.deepEqual(action(down('KeyF', { key: 'u' }), { armed: 'holder' }), { type: 'cancel', pass: true });
+  assert.deepEqual(action(down('KeyJ', { key: 'h' }), { armed: 'restart' }), { type: 'cancel', pass: true });
+  assert.equal(action(down('KeyJ', { key: 'h' })), null);
+  assert.deepEqual(action(down('Escape', { key: 'Escape' }), { armed: 'holder' }), { type: 'cancel' });
+});

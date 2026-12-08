@@ -23,8 +23,12 @@
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the staged session in place; the first
 //                            press shows why it is worth it, Esc cancels
-//   Cmd + u, then u          take in new desk code (cli.mjs update); the
+//   Cmd + u, then u          take in new desk code (cli.mjs update): the
+//                            window and the server, never the holder; the
 //                            first press shows what it would restart
+//   Cmd + u, then h, then h  restart the holder too (update --holder), which
+//                            restarts every session; the second h confirms,
+//                            and with a session mid-turn a third is asked
 
 export const SLOTS = [
   { slot: 1, symbol: '(', code: 'Digit5' },
@@ -50,6 +54,9 @@ export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
 // with Cmd held is the layout's own letter (Cmd + KeyX logs "q" on
 // Dvorak), so the label holds on any layout.
 export const ARM_KEYS = { r: 'restart', u: 'update' };
+// Within an armed update, the holder's own letter: it arms a confirmation,
+// and the same letter again confirms.
+export const HOLDER_KEY = 'h';
 
 const BY_CODE = new Map(SLOTS.map((s) => [s.code, s.slot]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -75,6 +82,8 @@ function bound(input, moving, armed) {
   }
   if (armed) {
     if (plain && ARM_KEYS[letter(input)] === armed) return { type: armed };
+    if (plain && letter(input) === HOLDER_KEY && armed === 'update') return { type: 'arm', what: 'holder' };
+    if (plain && letter(input) === HOLDER_KEY && armed === 'holder') return { type: 'holder' };
     if (code === 'Escape' && plain) return { type: 'cancel' };
   }
   if (meta && !ctrl && !opt && !shift && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };

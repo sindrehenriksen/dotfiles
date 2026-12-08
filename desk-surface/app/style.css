@@ -58,7 +58,7 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 
 /* What a move waits for or did, at the right of the stage's head. */
 #stage-head { white-space: nowrap; }
-#stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+#stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-size: 12px; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
 
 /* The last restore's account: one line, until clicked away. */
@@ -76,3 +76,9 @@ footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; c
 .kc { display: inline-flex; gap: 3px; align-items: center; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
 .kc .sym { font: 600 12px var(--font); color: var(--fg); }
 #status { margin-left: auto; color: var(--stopped); white-space: nowrap; }
+/* The update line leads the footer and the strip gives way to it. */
+#update { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); cursor: default; }
+#update[hidden] { display: none; }
+#update .k { color: var(--dim); }
+#update.updating { color: var(--ask); }
+#strip { flex: 1 1 0; }

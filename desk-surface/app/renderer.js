@@ -117,11 +117,29 @@ $('account').addEventListener('click', () => {
   terms.get(d.stage)?.term.focus();
 });
 
+// The update line, in the footer so that showing it moves nothing: what new
+// code would cost and its key, the update's progress, then what it did
+// until clicked away.
+let updateShown = null;
+window.desk.on('update', (u) => {
+  updateShown = u;
+  $('update').hidden = !u;
+  $('update').className = u ? u.kind : '';
+  if (!u) return;
+  $('update').innerHTML =
+    u.kind === 'done' ? `<span class="k">Updated ${esc(hhmm(u.at))}:</span> ${esc(u.text)} <span class="k">· click to hide</span>` : u.kind === 'updating' ? `<span class="k">Updating:</span> ${esc(u.text)}` : esc(u.text);
+  $('update').title = u.title || u.text;
+});
+$('update').addEventListener('click', () => {
+  if (updateShown?.kind === 'done') window.desk.click(null, 'update', updateShown.at);
+  terms.get(d.stage)?.term.focus();
+});
+
 // The notes' place number, shown where a session shows its slot.
 let notesPlace = '0';
 // One line, each kind of key named once: N stands for every place's number
 // key. The hide key leads, so a window too narrow for the rest still shows it.
-window.desk.on('legend', ({ notes, strip, move, arm }) => {
+window.desk.on('legend', ({ notes, strip, move, arm, holder }) => {
   notesPlace = String(notes.slot);
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
@@ -131,7 +149,7 @@ window.desk.on('legend', ({ notes, strip, move, arm }) => {
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
     `<span>Ctrl + Tab: next, with Shift: previous</span>`,
-    ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}</span>`),
+    ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: the holder` : ''}</span>`),
     `<span>${N}: a place's number, ${kbd(notesPlace)} the notes</span>`,
   ].join('<span class="sep">·</span>');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
@@ -157,7 +175,8 @@ function moveLine() {
     const c = cards.get(d.stage);
     return `<span class="say asking">Restart <b>${esc(c?.name || d.stage)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
   }
-  if (d.armed === 'update') return `<span class="say asking">Update (${esc(d.armedText || '')}): u updates · Esc cancels</span>`;
+  // The main process words an update and the holder's confirmation whole.
+  if (d.armed === 'update' || d.armed === 'holder') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);

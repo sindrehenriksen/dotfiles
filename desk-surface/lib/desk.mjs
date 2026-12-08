@@ -14,8 +14,11 @@
 //                               in no slot
 //     back:  id | null          what was staged before the notes
 //     strip: bool               the key strip shown
-//     armed: 'restart' | 'update' | null
-//                               a restart or update waits for its letter
+//     armed: 'restart' | 'update' | 'holder' | null
+//                               a restart, an update or the holder's
+//                               confirmation waits for its letter
+//     armedAgain: bool          the holder's confirmation was refused for a
+//                               session mid-turn and asks once more
 //     said:  text | null }      what the last step did, for a moment
 //
 // A session gone with the holder keeps its place until it is restored,
@@ -125,9 +128,10 @@ export function apply(d, a) {
   const next = (() => {
     switch (a.type) {
       case 'arm':
-        return { ...was, armed: a.what };
+        return { ...was, armed: a.what, armedAgain: false };
       case 'restart':
       case 'update':
+      case 'holder':
         return was;
       case 'focus':
         return focus(was, a.slot);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, ROOT } from '../lib/update.mjs';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, ROOT } from '../lib/update.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -89,6 +89,26 @@ test('node_modules is current only when it holds what the lockfile pins', () => 
 test('changed: what differs, or null when one side is unknown', () => {
   assert.deepEqual(changed({ a: '1', b: '2' }, { a: '1', b: '3', c: '4' }), ['b', 'c']);
   assert.equal(changed(null, { a: '1' }), null);
+});
+
+test('the update line names each part and what taking it in costs; the holder never applies with the rest', () => {
+  const none = { deps: null, server: null, window: null, page: null, holder: null };
+  assert.equal(notice(none, {}), null);
+  const page = notice({ ...none, page: ['app/renderer.js'] }, {});
+  assert.match(page.line, /window: reloads · Cmd \+ u, u applies$/);
+  assert.deepEqual([page.apply, page.holder], [true, false]);
+  assert.match(notice({ ...none, server: ['lib/claude.mjs'] }, {}).line, /server: restarts, sessions keep running/);
+  assert.match(notice({ ...none, deps: 'node_modules differs' }, {}).line, /npm ci/);
+  const holder = notice({ ...none, holder: ['lib/wire.mjs'] }, { sessions: 5, busy: 2 });
+  assert.deepEqual([holder.apply, holder.holder, holder.applies], [false, true, []]);
+  assert.match(holder.line, /every session restarts.*2 busy now/);
+  assert.match(holder.line, /Cmd \+ u, h/);
+  assert.doesNotMatch(holder.line, /u, u applies/);
+  assert.match(holderCost({ sessions: 5, busy: 2 }), /every session \(5\) restarts through restore, 2 busy now: history and drafts kept, a turn in progress or a pending prompt lost/);
+  const cc = notice(none, { outdated: 3, installed: '2.1.330' });
+  assert.match(cc.line, /Claude Code 2\.1\.330: 3 sessions out of date, each restarts on its own when idle/);
+  assert.equal(cc.apply, false);
+  assert.match(notice(none, { outdated: 1, autoRestart: false }).line, /Cmd \+ r, r/);
 });
 
 test('this checkout installed with npm ci counts as current', { skip: !fs.existsSync(path.join(ROOT, 'node_modules', '.package-lock.json')) }, () => {

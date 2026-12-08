@@ -34,7 +34,7 @@ import { startServer, defaultDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS } from '../lib/keys.mjs';
+import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 import { logger, logFile } from '../lib/log.mjs';
@@ -83,6 +83,76 @@ const startedAt = Date.now();
 let lastAskAt = startedAt;
 let ownCode = { window: updates.code(updates.ROOT, 'window'), page: updates.code(updates.ROOT, 'page') };
 
+// The update line: every few seconds the code on disk is compared with what
+// the window, the server and the holder run (lib/update.mjs), and the line
+// says what differs, what taking it in costs and the key. Nothing applies
+// on its own. After an update it says what was done (update-done.json,
+// written by `cli.mjs update`) until clicked away.
+const CODE_EVERY_MS = 5000;
+const BUSY = new Set(['working', 'permission', 'choice']);
+const armKey = (what) => Object.keys(ARM_KEYS).find((k) => ARM_KEYS[k] === what);
+const KEY_LABELS = { apply: `Cmd + ${armKey('update')}, ${armKey('update')}`, holder: `Cmd + ${armKey('update')}, ${HOLDER_KEY}`, restart: `Cmd + ${armKey('restart')}, ${armKey('restart')}` };
+let codePlan = null;
+let updateDone = null;
+let autoRestart = true;
+let updating = null;
+let shownLine = null;
+const readJson = (f) => {
+  try {
+    return JSON.parse(fs.readFileSync(f, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+async function checkCode() {
+  updateDone = readJson(path.join(dir, 'update-done.json'));
+  autoRestart = readJson(path.join(dir, 'settings.json'))?.autoRestart !== false;
+  const ping = server && (await server.request({ op: 'ping' }).catch(() => null));
+  if (ping?.ok) {
+    // A desk run from another checkout is `cli.mjs update`'s to explain.
+    codePlan =
+      ping.root === updates.ROOT
+        ? updates.plan(updates.ROOT, { server: ping.code ?? {}, holder: ping.holder?.code ?? null, window: ownCode.window, page: ownCode.page })
+        : null;
+  }
+  updateLine();
+}
+
+// What the cards say an update would touch: the Claude Code sessions, those
+// mid-turn or asking (what a holder restart loses), and those on an older
+// Claude Code than the one installed.
+function counts() {
+  const live = lastCards.filter((c) => c.kind === 'claude' && c.state !== 'exited' && c.state !== 'gone');
+  const busy = live.filter((c) => BUSY.has(c.state));
+  const versions = live.map((c) => c.stale?.find((r) => r.startsWith('version:'))).filter(Boolean);
+  return {
+    sessions: live.length,
+    busy: busy.length,
+    busyNames: busy.map((c) => c.name || c.id),
+    outdated: versions.length,
+    installed: versions[0]?.match(/, (\S+) installed$/)?.[1] ?? null,
+    autoRestart,
+  };
+}
+
+const pendingNotice = () => codePlan && updates.notice(codePlan, counts(), KEY_LABELS);
+
+function updateLine() {
+  const n = pendingNotice();
+  const doneUnseen = updateDone && updateDone.at !== d.updateSeen ? updateDone : null;
+  let line = null;
+  if (updating) line = { kind: 'updating', text: updating };
+  else if (n && (n.apply || n.holder)) line = { kind: 'pending', text: n.line, title: n.title };
+  else if (doneUnseen)
+    line = { kind: 'done', at: doneUnseen.at, text: doneUnseen.failed ? `failed: ${doneUnseen.failed}` : doneUnseen.did.length ? doneUnseen.did.join(' · ') : 'nothing new to take in' };
+  else if (n) line = { kind: 'pending', text: n.line, title: n.title };
+  const json = JSON.stringify(line);
+  if (json === shownLine) return;
+  shownLine = json;
+  toPage('update', line);
+}
+
 // Comes forward and takes focus: the owner asked for it (the launcher, a
 // jump from the notes). A screenshot run only logs it.
 function front(why) {
@@ -109,7 +179,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen }), { mode: 0o600 });
 }
 
 function placement() {
@@ -135,7 +205,7 @@ const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.se
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
-  d = next.armed ? next : { ...next, armedText: null };
+  d = next.armed ? next : { ...next, armedText: null, armedAgain: false };
   save();
   toPage('desk', d);
   if (d.stage !== was.stage || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
@@ -218,6 +288,7 @@ async function poll() {
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   lastCards = r.cards;
   toPage('cards', r.cards);
+  updateLine();
   if (!poll.first) {
     poll.first = true;
     log('window-cards', { ms: ms(), cards: r.cards.length });
@@ -243,13 +314,15 @@ function onInput(event, input) {
   const a = action(input, { moving: d.moving, armed: d.armed });
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') {
+    const again = d.armedAgain;
     const next = desk.apply(d, a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
     log('key', { action: a.type, what: a.what, slot: a.slot, dir: a.dir, stage: d.stage });
-    if (a.type === 'arm') armed(a.what);
+    if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
     if (a.type === 'restart') restartStaged();
-    if (a.type === 'update') runUpdate(false);
+    if (a.type === 'update') runUpdate();
+    if (a.type === 'holder') holderConfirmed(again);
   }
   logKey(input, a);
 }
@@ -259,15 +332,44 @@ function onInput(event, input) {
 const say = (text) => update({ ...d, said: text, saidAt: Date.now() });
 const hold = (text) => update({ ...d, armedText: text });
 
-// The first press of a restart or update: what the second would do.
-function armed(what) {
+// The first press of a restart or update: what the second would do. An
+// armed update offers the holder on its own letter, whose confirmation
+// repeats what it costs.
+async function armed(what) {
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === d.stage);
     if (!c || c.kind !== 'claude') return hold('only a Claude Code session restarts');
     return hold(c.stale ? `why: ${c.stale.join('; ')}` : 'nothing stale; it would restart anyway');
   }
-  hold('checking what changed…');
-  runUpdate(true);
+  if (what === 'holder') {
+    const s = counts();
+    const same = codePlan && !codePlan.holder ? 'The holder is unchanged. ' : '';
+    // The key leads, so a narrow head never cuts it off.
+    return hold(`${same}${HOLDER_KEY} restarts the holder: ${updates.holderCost(s)}`);
+  }
+  hold('Update: checking what changed…');
+  await checkCode();
+  if (d.armed !== 'update') return;
+  const n = pendingNotice();
+  const parts = n?.applies.length ? `${n.applies.join(' · ')}: ${armKey('update')} applies` : `nothing to apply on ${armKey('update')}`;
+  hold(`Update: ${parts}${n?.holder ? ` · ${HOLDER_KEY}: the holder too, which restarts every session` : ''} · Esc cancels`);
+}
+
+// The holder's confirmation: refused while a session is mid-turn or asking,
+// unless confirmed once more.
+function holderConfirmed(again) {
+  const s = counts();
+  if (s.busy && !again) {
+    log('holder-refused', { busy: s.busy });
+    const one = s.busy === 1;
+    return update({
+      ...d,
+      armed: 'holder',
+      armedAgain: true,
+      armedText: `Refused, ${s.busyNames.join(', ')} ${one ? 'is' : 'are'} mid-turn or asking: ${HOLDER_KEY} again restarts the holder anyway, losing ${one ? 'it' : 'those'} · Esc cancels`,
+    });
+  }
+  runUpdate({ holder: true });
 }
 
 async function restartStaged() {
@@ -284,32 +386,31 @@ async function restartStaged() {
   }
 }
 
-// `cli.mjs update` under node, as a terminal would run it; its lines go to
-// the status line. A dry run fills the armed head instead.
+// `cli.mjs update` under node, as a terminal would run it, detached, so it
+// goes on when the window closes part way; its lines show on the update
+// line while it runs, and what it did once it ends (update-done.json).
 let nodePath = null;
-function runUpdate(dry) {
+function runUpdate({ holder = false } = {}) {
   try {
     nodePath ??= nodeBinary();
   } catch (e) {
-    return dry ? hold(e.message) : say(e.message);
+    return say(e.message);
   }
-  const p = spawn(nodePath, [path.join(updates.ROOT, 'cli.mjs'), 'update', '--dir', dir, ...(dry ? ['--dry-run'] : [])], { detached: !dry, stdio: ['ignore', 'pipe', 'pipe'] });
-  const lines = [];
+  const p = spawn(nodePath, [path.join(updates.ROOT, 'cli.mjs'), 'update', '--dir', dir, ...(holder ? ['--holder'] : [])], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const progress = (l) => {
+    updating = l;
+    updateLine();
+  };
+  progress(holder ? 'restarting the holder…' : 'updating…');
   p.stdout.setEncoding('utf8');
   p.stdout.on('data', (chunk) => {
-    for (const l of chunk.split('\n').filter(Boolean)) {
-      lines.push(l);
-      if (!dry) toPage('status', `update: ${l}`);
-    }
+    for (const l of chunk.split('\n').filter(Boolean)) progress(l);
   });
-  p.stderr.on('data', (chunk) => lines.push(String(chunk).trim()));
+  p.stderr.on('data', (chunk) => log('update-stderr', { line: String(chunk).trim().split('\n').pop() }));
   p.on('close', () => {
-    if (!dry) return say(lines.at(-1) ?? 'update ended');
-    // Only what would change; "unchanged" parts are left out.
-    const what = lines.filter((l) => !/: unchanged$|: not open$/.test(l));
-    if (d.armed === 'update') hold(what.length ? what.join(' · ') : 'nothing changed');
+    updating = null;
+    checkCode().catch((e) => logError('code-check-error', e));
   });
-  if (!dry) say('updating…');
 }
 
 // An ask from the server (lib/update.mjs, cli.mjs): take in new code, show
@@ -382,6 +483,12 @@ ipcMain.on('click', (_e, { slot, kind, at }) => {
     save();
     toPage('account', null);
   }
+  // So does what the last update did.
+  if (kind === 'update' && at) {
+    d = { ...d, updateSeen: at };
+    save();
+    updateLine();
+  }
 });
 
 let placed = null;
@@ -411,8 +518,10 @@ function createWindow() {
   win.on('resize', windowMoved);
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
-    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS });
+    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY });
     toPage('desk', d);
+    shownLine = null;
+    updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a
     // fresh connection, so none is streamed twice.
     if (loads++ && server) {
@@ -537,6 +646,8 @@ app.whenReady().then(async () => {
     if (noServer && !server) toPage('status', `no server: ${noServer}`);
     await poll();
     setInterval(() => poll().catch((e) => logError('poll-error', e)), 700);
+    await checkCode().catch((e) => logError('code-check-error', e));
+    setInterval(() => checkCode().catch((e) => logError('code-check-error', e)), CODE_EVERY_MS);
     if (shot) takeShot();
   });
   if (opt['pid-file']) fs.writeFileSync(path.resolve(opt['pid-file']), String(process.pid));

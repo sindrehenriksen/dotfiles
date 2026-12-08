@@ -1,7 +1,7 @@
 // The page's only way to the main process: named channels in, three sends out.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account']);
+const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account', 'update']);
 
 contextBridge.exposeInMainWorld('desk', {
   on(channel, fn) {

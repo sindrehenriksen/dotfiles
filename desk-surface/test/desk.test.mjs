@@ -188,6 +188,10 @@ test('a restart or update waits armed until its letter, any other action, or Esc
   assert.equal(cancelled.armed, null);
   assert.equal(cancelled.said, 'restart cancelled');
   assert.equal(apply(apply(d, { type: 'move' }), { type: 'arm', what: 'update' }).moving, false);
+  // The holder's confirmation, armed again after a refusal, starts over on a new arm.
+  const holder = apply({ ...apply(d, { type: 'arm', what: 'update' }), armedAgain: true }, { type: 'arm', what: 'holder' });
+  assert.deepEqual([holder.armed, holder.armedAgain], ['holder', false]);
+  assert.equal(apply(holder, { type: 'holder' }).armed, null);
 });
 
 test('a session is staged by id only when it holds a place', () => {

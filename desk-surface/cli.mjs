@@ -181,17 +181,26 @@ if (cmd === 'update') {
     page: windowCode?.page ?? null,
   });
   const windowUp = !!ping?.window;
-  for (const l of update.describe(p, { serverUp: !!ping, windowUp })) say(l);
+  for (const l of update.describe(p, { serverUp: !!ping, windowUp, holderToo: !!opt.holder })) say(l);
   if (opt['dry-run']) process.exit(0);
   const t0 = Date.now();
+  // What was done, for the window's update line (update-done.json).
+  const did = [];
+  const done = (failed = null) => fs.writeFileSync(path.join(opt.dir, 'update-done.json'), JSON.stringify({ at: Date.now(), did, failed }) + '\n', { mode: 0o600 });
+  const windowDid = () => {
+    if (windowUp && (p.deps || p.window)) did.push('window started again');
+    else if (windowUp && p.page) did.push('window reloaded');
+  };
   const npmCi = () => {
     say('deps: running npm ci');
     const x = spawnSync('npm', ['ci'], { cwd: update.ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
     if (x.status !== 0) {
       say(`deps: npm ci failed (${(x.stderr || x.error?.message || '').trim().split('\n').pop()}); nothing restarted`);
+      done('npm ci failed; nothing restarted');
       process.exit(1);
     }
     say(`deps: installed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    did.push('npm ci ran');
   };
   const serverGone = async (pid) => {
     for (let i = 0; i < 700 && alive(pid); i++) await sleep(100);
@@ -209,9 +218,13 @@ if (cmd === 'update') {
     const c = await client(opt.dir);
     const back = await c.call({ op: 'restore' }, 180000);
     say(`restore: ${back.account.line}`);
+    // What came back and what was lost is the restore's own line.
+    did.push('holder and server restarted, every session restored');
     if (windowUp && p.deps) launchWindow();
     else if (windowUp) await c.call({ op: 'ask', kind: 'update' });
+    windowDid();
     say(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    done();
     process.exit(0);
   }
   if (p.deps) {
@@ -225,16 +238,21 @@ if (cmd === 'update') {
     await c.call({ op: 'exit', why: 'update' }).catch(() => {});
     if (!(await serverGone(ping.pid))) {
       say(`server: pid ${ping.pid} did not end in 70 s; nothing more done`);
+      done(`the server (pid ${ping.pid}) did not end in 70 s; nothing more done`);
       process.exit(1);
     }
     const ts = Date.now();
     const up = await startServer(opt.dir);
-    say(`server: back in ${((Date.now() - ts) / 1000).toFixed(1)} s on the new code, ${up.attached} sessions attached`);
+    const secs = ((Date.now() - ts) / 1000).toFixed(1);
+    say(`server: back in ${secs} s on the new code, ${up.attached} sessions attached`);
+    did.push(`server restarted in ${secs} s, ${up.attached} sessions kept running`);
     c = await client(opt.dir);
   }
   if (windowUp && p.deps) launchWindow();
   else if (windowUp && (p.window || p.page)) await c.call({ op: 'ask', kind: 'update' });
+  windowDid();
   say(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  done();
   process.exit(0);
 }
 // After a crash or a restart nothing may be running; restore and open

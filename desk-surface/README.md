@@ -32,7 +32,15 @@ The notes file is `$DESK_SURFACE_NOTES`, else `file` in `<dir>/notes.json`. The 
 
 **Taking one back out.** End it in the desk (`/exit` on the stage, or `node cli.mjs kill --id <desk id>`), then in a terminal, in its `cwd` with `CLAUDE_CONFIG_DIR` at its `seat`: `claude --resume <sessionId>`, all three from `<dir>/restore.json`. A session closed this way stays closed on a restore.
 
-**Taking in new code.** After a pull, `node cli.mjs update` (or Cmd + u, u in the window) does the least that takes it in: the page reloads, the server restarts in place while every session keeps running, and `npm ci` runs first when the lockfile moved. A change to the holder is said, never acted on: `update --holder`, at a quiet moment, stops everything and restores it with unsent text, losing any turn in progress. `--dry-run` says what it would do.
+**Taking in new code.** The window compares the checkout with what runs every five seconds, and when they differ one line ahead of the key strip says what changed, what taking it in costs, and the key:
+
+- *window* (page, main code, xterm.js): reloads, no session restarts;
+- *server*: restarts in place, every session keeps running;
+- *dependencies* (the lockfile moved): `npm ci` first, then both of the above;
+- *holder* (and node-pty): every session restarts through restore, history and drafts kept, a turn in progress or a pending prompt lost; the line counts the sessions busy now;
+- *Claude Code* (a newer version installed): the sessions still on the old one, each restarting on its own when idle (below).
+
+Cmd + u, u applies the window, server and dependencies, as `node cli.mjs update` does from a shell (`--dry-run` says what it would do). The holder never comes with them: Cmd + u, h shows what it costs and h again confirms; with a session mid-turn or asking that is refused, naming them, and a third h restarts it anyway (`update --holder` from a shell). Nothing applies on its own. Afterwards the line says what was done until clicked away.
 
 **Restarting a session** onto a new Claude Code: Cmd + r, r on the staged one, or `node cli.mjs restart --id <desk id>`. It keeps its place, seat, flags and unsent text, and is refused while the session works or asks. A card names what a restart would bring in (`restart: <reason>`, from `claude/session-stale.sh`). A session with a reason that has sat at its prompt for an hour, off the stage, untyped in, with nothing asked or running in the background, is restarted on its own, one at a time, logged with its reason; its card says so until its next turn. In `<dir>/settings.json`, `{"autoRestart": false}` turns that off and `autoRestartIdleMinutes` sets the hour.
 
@@ -82,9 +90,11 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A restore scrubs the caller's Claude Code and API variables from what it starts (it may run inside a session); what the saved environment set comes back.
 - A screen rebuilt from a trimmed ring is redrawn with a resize there and back, when the server attaches and when a window starts watching.
 - The log records what happened, never what was typed: a reply by its length, a dropped key by its count.
-- New code comes in part by part, each part known by the files it loads and the package versions pinned (`lib/update.mjs`). The holder is never restarted by an update, since every session goes with it.
+- New code comes in part by part, each part known by the files it loads and the package versions pinned (`lib/update.mjs`). The holder is never restarted with the rest, since every session goes with it: only on its own confirmation, which repeats the cost and asks once more while a session is mid-turn or asking.
+- New code is noticed by hashing what each part loads against the checkout every five seconds, not by a file watch: one poll covers every part and the package versions, and a pull that lands many files is seen once. Nothing applies on its own.
+- The update line sits ahead of the key strip, in the footer's one row, so showing it resizes no terminal; the strip gives way to it.
 - A hook's line only gains fields, so a server one version older or newer reads it.
-- Restart and update are armed keys: Cmd + r, then r; Cmd + u, then u. Anything else cancels, as a move does.
+- Restart and update are armed keys: Cmd + r, then r; Cmd + u, then u, or h for the holder's confirmation. Anything else cancels, as a move does.
 - A session restarts on its own only with a reason from `session-stale.sh`, after an hour idle at its prompt, off the stage, untyped in and with nothing asked or running behind it; one at a time, at most once in six hours, never for the desk's own code.
 - One window per state dir; opening it again brings the open one forward.
 
