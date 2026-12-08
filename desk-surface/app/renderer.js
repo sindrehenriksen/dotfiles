@@ -4,12 +4,6 @@
 // and keys the window binds never reach this page.
 'use strict';
 
-const THEME = {
-  background: '#1d2021', foreground: '#ebdbb2', cursor: '#ebdbb2', selectionBackground: '#504945',
-  black: '#1d2021', red: '#cc241d', green: '#98971a', yellow: '#d79921', blue: '#458588', magenta: '#b16286', cyan: '#689d6a', white: '#a89984',
-  brightBlack: '#928374', brightRed: '#fb4934', brightGreen: '#b8bb26', brightYellow: '#fabd2f', brightBlue: '#83a598', brightMagenta: '#d3869b', brightCyan: '#8ec07c', brightWhite: '#ebdbb2',
-};
-
 const $ = (id) => document.getElementById(id);
 const terms = new Map();
 let d = { slots: [], stage: null, moving: false, open: [] };
@@ -17,15 +11,55 @@ let cards = new Map();
 let grid = null;
 const seenNow = new Map();
 
+// The look comes from the Ghostty config (lib/ghostty.mjs), sent by the main
+// process as the page loads; until then, nothing is drawn with it.
+let look = null;
+const fontCss = () => [...(look?.fontFamily ?? ['Fira Code']).map((f) => `"${f.replace(/"/g, '')}"`), 'Menlo', 'monospace'].join(', ');
+const termOptions = () => ({
+  fontFamily: fontCss(),
+  fontSize: look?.fontSize ?? 13,
+  theme: look?.theme,
+  cursorStyle: look?.cursorStyle ?? 'block',
+  cursorBlink: !!look?.cursorBlink,
+});
+
+// The ligatures add-on, an ES module, loaded once when the config keeps
+// ligatures on. It joins the cells a ligature spans (a character joiner,
+// which xterm.js counts as proposed API), so a ligature stays whole beside
+// the cursor or a colour change; the font features decide which glyph is
+// drawn, and apply with or without it.
+let ligatures = null;
+function withLigatures(term) {
+  if (look?.fontFeatureSettings) term.element.style.fontFeatureSettings = look.fontFeatureSettings;
+  if (!look?.ligatures) return;
+  ligatures ??= import('../node_modules/@xterm/addon-ligatures/lib/addon-ligatures.mjs');
+  ligatures
+    .then(({ LigaturesAddon }) => term.loadAddon(new LigaturesAddon(look.fontFeatureSettings ? { fontFeatureSettings: look.fontFeatureSettings } : {})))
+    .catch((e) => $('status').textContent = `ligatures: ${e.message}`);
+}
+
+window.desk.on('look', (l) => {
+  look = l;
+  const root = document.documentElement.style;
+  root.setProperty('--term', l.theme.background);
+  root.setProperty('--font', fontCss());
+  for (const [k, v] of Object.entries(l.padding)) root.setProperty(`--pad-${k}`, `${v}px`);
+  for (const { term } of terms.values()) Object.assign(term.options, termOptions());
+  measure();
+});
+
 function termFor(id) {
   let t = terms.get(id);
   if (t) return t;
   const el = document.createElement('div');
   el.className = 'term';
   $('stage').appendChild(el);
-  const term = new Terminal({ fontFamily: '"Fira Code", Menlo, monospace', fontSize: 13, theme: THEME, scrollback: 5000, cursorBlink: false, macOptionIsMeta: false });
+  const term = new Terminal({ ...termOptions(), scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
   term.open(el);
+  withLigatures(term);
   term.onData((data) => window.desk.input(id, data));
+  // Copy-on-select, as Ghostty's copy-on-select says.
+  term.onSelectionChange(() => look?.copyOnSelect && term.hasSelection() && window.desk.copy(term.getSelection()));
   t = { term, el };
   terms.set(id, t);
   if (id === d.stage) show();
@@ -39,7 +73,7 @@ function cellSize(term) {
   const c = term._core?._renderService?.dimensions?.css?.cell;
   if (c && c.width && c.height) return { width: c.width, height: c.height };
   const probe = document.createElement('span');
-  probe.style.cssText = 'position:absolute;visibility:hidden;font:13px "Fira Code",Menlo,monospace;white-space:pre';
+  probe.style.cssText = `position:absolute;visibility:hidden;font:${look?.fontSize ?? 13}px ${fontCss()};white-space:pre`;
   probe.textContent = 'W'.repeat(100);
   document.body.appendChild(probe);
   const r = probe.getBoundingClientRect();

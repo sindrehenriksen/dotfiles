@@ -30,7 +30,7 @@ const ENTRIES = {
   page: ['app/index.html', 'app/renderer.js', 'app/style.css'],
 };
 // The packages each part loads, by the version the lockfile pins.
-const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless'], window: ['electron'], page: ['@xterm/xterm'] };
+const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures'] };
 
 const IMPORT = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s+['"](\.{1,2}\/[^'"]+)['"]/g;
 

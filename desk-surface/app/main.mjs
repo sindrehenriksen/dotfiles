@@ -24,7 +24,7 @@
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus.
-import { app, BrowserWindow, ipcMain, Menu, screen } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -38,6 +38,7 @@ import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY } f
 import * as desk from '../lib/desk.mjs';
 import { isReport, fit } from '../lib/stage.mjs';
 import { logger, logFile } from '../lib/log.mjs';
+import * as ghostty from '../lib/ghostty.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = {};
@@ -491,6 +492,26 @@ ipcMain.on('click', (_e, { slot, kind, at }) => {
   }
 });
 
+// The stage's look, read from the Ghostty config each time the page loads
+// (lib/ghostty.mjs), with where it came from in the log.
+function sendLook() {
+  let r;
+  try {
+    r = ghostty.read({ dark: nativeTheme.shouldUseDarkColors });
+  } catch (e) {
+    logError('look-failed', e);
+    r = { look: ghostty.look({}), files: [], missing: [], theme: null, themeFile: null };
+  }
+  log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect });
+  toPage('look', r.look);
+}
+
+// Copy-on-select, when the Ghostty config asks for it: the page sends the
+// selection, which goes to the system clipboard.
+ipcMain.on('copy', (_e, text) => {
+  if (typeof text === 'string' && text) clipboard.writeText(text);
+});
+
 let placed = null;
 function createWindow() {
   const [w, h] = (opt.size || '1512x982').split('x').map(Number);
@@ -518,6 +539,7 @@ function createWindow() {
   win.on('resize', windowMoved);
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
+    sendLook();
     toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY });
     toPage('desk', d);
     shownLine = null;

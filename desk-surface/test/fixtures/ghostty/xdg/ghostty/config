@@ -1,0 +1,3 @@
+# Read first: the Application Support config sets this again, later.
+copy-on-select = false
+cursor-style-blink = true

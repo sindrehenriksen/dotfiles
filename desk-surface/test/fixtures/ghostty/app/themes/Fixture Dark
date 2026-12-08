@@ -1,0 +1,9 @@
+palette = 0=#101010
+palette = 1=#aa0000
+palette = 15=#fefefe
+background = #202020
+foreground = #d0d0d0
+cursor-color = #e0e0e0
+cursor-text = #101010
+selection-background = #404040
+selection-foreground = #f0f0f0

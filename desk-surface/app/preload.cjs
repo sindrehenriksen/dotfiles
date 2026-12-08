@@ -1,7 +1,7 @@
-// The page's only way to the main process: named channels in, three sends out.
+// The page's only way to the main process: named channels in, four sends out.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account', 'update']);
+const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account', 'update', 'look']);
 
 contextBridge.exposeInMainWorld('desk', {
   on(channel, fn) {
@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld('desk', {
   input: (id, data) => ipcRenderer.send('input', { id, data }),
   size: (box, cell) => ipcRenderer.send('size', { box, cell }),
   click: (slot, kind, at) => ipcRenderer.send('click', { slot, kind, at }),
+  copy: (text) => ipcRenderer.send('copy', text),
 });

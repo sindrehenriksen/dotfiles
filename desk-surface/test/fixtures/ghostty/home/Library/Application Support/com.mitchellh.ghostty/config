@@ -1,0 +1,23 @@
+# A config shaped like the owner's: the keys the stage reads, and others.
+font-family = Fira Code
+font-size = 13
+font-feature = liga
+font-feature = calt
+
+# Theme
+theme = Fixture Dark
+
+window-width = 100
+window-padding-x = 4
+window-padding-y = 3,5
+
+cursor-style = bar
+cursor-style-blink = false
+
+keybind = super+c=copy_to_clipboard
+config-file = ?not-here
+# Read after this whole file, so its font-size wins over the one above.
+config-file = "extra"
+
+copy-on-select = clipboard
+foreground = c0ffee
