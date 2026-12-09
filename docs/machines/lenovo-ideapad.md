@@ -11,38 +11,23 @@ desktop is in `system/README.md`. The laptop-only files in `system/` are
 Dates and triggers live inside the sections below, where the reasoning is, and
 go stale quietly there. The list is here so opening this file surfaces them.
 
-- **2026-11-05** — reassess whether the self-built kernel is still worth
-  carrying, and take `pm_trace` back out if no freeze has been captured by
-  then. "Display freeze on resume".
-- **Monthly-ish** — check kernel.org for a newer 7.2.x and rebuild. Last
-  checked 2026-10-07. "Mainline kernel (self-built)".
-- **About 2026-10-17** — 7.2.0 is still installed as a second fallback behind
-  7.2.9. After a quiet week on 7.2.9, remove it:
-  `sudo apt remove linux-image-7.2.0 linux-headers-7.2.0`, then free its 40 GB
-  build tree: `rm -rf ~/src/kernel-mainline/linux-7.2 ~/src/kernel-mainline/*7.2.0*`.
-- **On trigger** — Ubuntu ships >=7.1, or 7.2 goes EOL: drop the self-built
-  kernel. Both triggers and the teardown are in that same section.
+- **About 2026-12-16** — the laptop runs Ubuntu's own 7.3 kernel
+  (`linux-oem-7.3`, booted 2026-12-09) and the self-built 7.2.9 is only a
+  boot-menu fallback. After a quiet week of suspends, do the teardown in
+  "Mainline kernel (self-built)", "Leaving the self-built kernel".
 - **Next time the TV flickers over HDMI** — run the three checks before
   replugging. "External display flicker over HDMI".
 - **First time a suspended laptop runs low on battery** — confirm it hibernated
   at 5% rather than dying; untested until then. "Hibernation" in
   `system/README.md`.
 
-## The self-built kernel, for agents
+## The kernel, for agents
 
-`AGENTS.md` sends agents here. The kernel is not Ubuntu's, and nothing updates
-it — no security patches — because the fix for an s2idle display bug never
-reached the 7.0.y branch Ubuntu is stuck on. When working in `system/`, or
-whenever kernels, suspend or updates come up, offer to check kernel.org for a
-newer release, rebuild with `system/kernel-mainline-build.sh`, and move the
-"Last checked" date in "Mainline kernel (self-built)". That section also holds
-the two triggers for abandoning the arrangement — take them when they fire
-rather than carrying this indefinitely.
-
-The display bug it was built for is still open, and `pm_trace` is switched on to
-catch the next occurrence at the cost of a wrong clock after every resume. That
-is time-boxed, so check "Display freeze on resume" for whether its removal date
-has passed.
+`AGENTS.md` sends agents here. Since 2026-12-09 the laptop runs Ubuntu's
+`linux-oem-7.3`, which apt and the automatic security updater keep patched,
+so nothing here needs rebuilding. The self-built mainline kernel it replaced
+is still installed as a fallback until the teardown in "Mainline kernel
+(self-built)"; the sections below describe that arrangement as history.
 
 ## Quirks and history
 
@@ -306,7 +291,32 @@ self-built kernel comes from no repository and is on that list. Third-party PPAs
 come back disabled and need re-enabling. The root-owned files in `system/` are
 not package-owned, so they survive.
 
-**Stop doing this when either trigger fires:**
+**Leaving the self-built kernel (both triggers fired by 2026-12-09).** 7.2
+reached end of life, with two flaws fixed in 7.3.6 and 7.3.8 it would never
+get, and Ubuntu ships 7.3 on its OEM track (`linux-oem-7.3`, from the
+archive's updates and security pockets, signed by Ubuntu). That kernel has
+AMD's display fix and the in-tree `amd_pmc`, and was booted 2026-12-09 with a
+clean suspend and working Fn keys. The out-of-tree `amd_pmc` DKMS module is
+limited to 7.0 kernels (`BUILD_EXCLUSIVE_KERNEL` in its `dkms.conf`), since
+apt would otherwise build it over the in-tree driver on every 7.3 update.
+
+Teardown, after a quiet week (about 2026-12-16), each step the owner's to
+run:
+- `sudo apt remove linux-image-7.2.9 linux-headers-7.2.9`, then
+  `rm -rf ~/src/kernel-mainline` (about 40 GB a tree).
+- Switch `pm_trace` off as "Display freeze on resume" describes; it was
+  time-boxed to 2026-11-05 and makes the clock wrong after each resume.
+- Keep `linux-image-generic-hwe-26.04` (7.0) as the second boot entry: it is
+  the supported fallback, and what the `amd_pmc` module is still for.
+- The MOK key files (`~/mok.key`, `.crt`, `.der`) signed the self-built
+  kernels; with those gone only the DKMS module needs a key, and DKMS uses
+  its own under `/var/lib/shim-signed/mok/`. Remove them then.
+- `system/kernel-mainline-build.sh` and the "Auto-Approved Commands" or
+  `AGENTS.md` lines about the self-built kernel go in the same change.
+- Whether the OEM kernel already carries the two 7 December fixes was not
+  established; Ubuntu's tracker pages for them say when.
+
+**The triggers, as they were written:**
 - **Ubuntu ships ≥7.1** in the HWE stack or a release upgrade. Then drop back:
   `sudo apt remove 'linux-image-7.2.*' 'linux-headers-7.2.*'`, reboot, confirm the
   display bug stays away on the stock kernel. This is the preferred exit —
