@@ -31,9 +31,9 @@ The keyboard and window setups exist twice — `hammerspoon/` and `macos/` on on
 
 A change to one side should be mirrored on the other. Where it should not be, say why in `docs/keyboard.md` under "Parity" rather than leaving the two to drift silently.
 
-## The Linux laptop runs a self-built kernel
+## The Linux laptop's open items
 
-Nothing updates it and it gets no security patches, so when working in `system/`, or whenever kernels, suspend or updates come up, read "Open items" in `docs/machines/lenovo-ideapad.md` and offer whatever has come due there (a rebuild, a trigger for dropping the kernel, a time-boxed removal).
+The laptop runs Ubuntu's `linux-oem-7.3` since 2026-12-09, which apt keeps patched; the self-built kernel it replaced is a fallback awaiting removal. When working in `system/`, or whenever kernels, suspend or updates come up, read "Open items" in `docs/machines/lenovo-ideapad.md` and offer whatever has come due there.
 
 ## Auto-Approved Commands
 
