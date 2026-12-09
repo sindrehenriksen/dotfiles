@@ -11,6 +11,10 @@ Pushed to a public GitHub repo. Never commit work-internal or employer-confident
 
 Anything tied to an employer, a client, or an internal project — machine setup, tooling, config, skills, agent instructions — stays out of this repo entirely. If unsure whether something is publishable, treat it as private and ask.
 
+## What waits before a push
+
+Load-bearing prose waits for the owner; the rest is pushed to `main` when it is committed. Load-bearing here means a change of substance to what every session is told: `agents/AGENTS.md`, `agents/principles.md`, the skills that govern how work runs (`team`, `execution`, `central-session`, `handoff`), and the permission rules in `claude/settings.json`. Such a change is committed, shown as the changed passages, and pushed on the owner's word. A typo, a stale reference or a fact corrected to match the code is not a change of substance.
+
 ## Key entry points
 
 - `setup.sh` — general machine setup; nothing work-specific

@@ -257,7 +257,7 @@ When the system framework suggests saving a memory, route the content to the rig
 - Don't reference temporary artifacts (TODO.md, implementation plans, step numbers) in commit messages; describe the change itself
 - Defer to any repo-specific commit conventions
 - Don't hand-roll the attribution trailer. Each session is handed the exact text to end a commit message with: use it verbatim, since nothing appends it for you (`attribution` in `~/.claude/settings.json` sets it).
-- Pushing your own unmerged ticket/feature branch is fine, `--force-with-lease` after a rebase included, when the workflow you're following calls for it. Everything else needs an explicit ask: pushing to `main` or any protected or shared branch, force-pushing a branch someone else may have based work on, pushing tags, and pushing in a repo you weren't asked to touch.
+- Pushing your own unmerged ticket/feature branch is fine, `--force-with-lease` after a rebase included, when the workflow you're following calls for it. Everything else needs an explicit ask: pushing to `main` or any protected or shared branch, force-pushing a branch someone else may have based work on, pushing tags, and pushing in a repo you weren't asked to touch. A repo's own instructions may say what goes to its `main` without one: `~/dotfiles` does (its `AGENTS.md`, "What waits before a push"), which is worth reading when editing it from outside, where that file does not load.
 - A push is not finished until CI for that commit is green. Check it (`gh run list` / `gh run watch`) and treat a red run as the next task, not as someone else's news.
 
 ## Output Formatting
