@@ -5,8 +5,8 @@
 #   pre   (PreCompact)  When the compaction has no instructions of its own,
 #         prints the handoff skill's "Prompt 1" and "Prompt 2" sections with
 #         a request to end the summary with a `## Suggested kick-off`
-#         section. Claude Code appends a successful PreCompact hook's stdout
-#         to the compaction instructions (read from 2.1.296, undocumented).
+#         section. Claude Code uses a successful PreCompact hook's stdout as
+#         compaction instructions (the hooks reference, "PreCompact output").
 #         Keyed on the missing instructions rather than the `auto` trigger,
 #         because an idle compaction does not reliably report as `auto`. A
 #         `/compact` given a handoff prompt gets nothing added.
