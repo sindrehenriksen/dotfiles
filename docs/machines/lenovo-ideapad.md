@@ -83,7 +83,7 @@ modinfo -k <version> amd_pmc | grep filename   # updates/dkms = out-of-tree
 cat /proc/sys/kernel/tainted                   # 0 = nothing out-of-tree loaded
 ```
 
-**Retire it when the 7.0 fallback goes** — not before, and note the MOK keys are
+**Retire it with the self-built kernel** ("Leaving the self-built kernel"); the older plan was to keep it while 7.0 stayed, and note the MOK keys are
 now load-bearing for signing mainline kernels, so they stay regardless:
 - `sudo dkms remove amd_pmc/0.0.3 --all`, then `rm -rf ~/src/amd_pmc-ideapad`
 - Keep `~/mok.key` / `~/mok.crt` / `~/mok.der` unless self-built kernels are
@@ -307,7 +307,12 @@ run:
 - Switch `pm_trace` off as "Display freeze on resume" describes; it was
   time-boxed to 2026-11-05 and makes the clock wrong after each resume.
 - Keep `linux-image-generic-hwe-26.04` (7.0) as the second boot entry: it is
-  the supported fallback, and what the `amd_pmc` module is still for.
+  the supported fallback.
+- Drop the out-of-tree `amd_pmc` module in the same sitting:
+  `sudo dkms remove amd_pmc/0.0.3 --all`, `sudo rm -rf /usr/src/amd_pmc-0.0.3`,
+  `rm -rf ~/src/amd_pmc-ideapad`. It only serves the 7.0 fallback, where
+  losing it means the Fn media keys can stop after a long suspend until a
+  reboot: acceptable for a kernel booted only when 7.3 will not.
 - The MOK key files (`~/mok.key`, `.crt`, `.der`) signed the self-built
   kernels; with those gone only the DKMS module needs a key, and DKMS uses
   its own under `/var/lib/shim-signed/mok/`. Remove them then.
