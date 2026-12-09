@@ -52,6 +52,15 @@ changes what gets decided.
   (`execution`, "Fold friction into the setup"); make a call, or a
   recommendation, on the rest. An open question is for what is
   genuinely theirs and blocks the work.
+- While work is running, write to the owner only when a decision is
+  theirs, a result changes what they were told, or they asked. A
+  subagent starting or reporting, a check passing, a step landing on
+  the way: none of that is a message, and neither is what was built,
+  reviewed or fixed along the way.
+- When nothing is running any more, say so, with a short close: what
+  was done, and what is still open or waiting on them.
+- The owner is asked to check something by hand only when no check an
+  agent can run covers it, and the ask says what that is.
 - Report this conversation's scope only. Another session's branches,
   worktrees and uncommitted work are theirs; the owner has other work
   running and does not need it narrated. Mention it solely where it
