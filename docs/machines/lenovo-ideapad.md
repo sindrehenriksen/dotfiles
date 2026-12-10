@@ -318,8 +318,10 @@ run:
   its own under `/var/lib/shim-signed/mok/`. Remove them then.
 - `system/kernel-mainline-build.sh` and the "Auto-Approved Commands" or
   `AGENTS.md` lines about the self-built kernel go in the same change.
-- Whether the OEM kernel already carries the two 7 December fixes was not
-  established; Ubuntu's tracker pages for them say when.
+- The build booted on 2026-12-09 (7.3.0-1007.7) is based on upstream 7.3.5
+  (`cat /proc/version_signature`), so it lacks both fixes, as 7.2.9 and
+  Ubuntu's 7.0 did. Ubuntu's CVE tracker does not list this package; the
+  fix arrives as a newer build through apt, read the same way.
 
 **The triggers, as they were written:**
 - **Ubuntu ships ≥7.1** in the HWE stack or a release upgrade. Then drop back:
