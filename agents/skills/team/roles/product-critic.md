@@ -25,6 +25,14 @@ root; `~/.agents/principles.md`, "A block of text says one thing
 first", has what breaks there). Tap everything that looks tappable, and read
 every string as someone who was not in the room.
 
+**Judge the whole screen, not the lines that changed.** Look at each
+screen the change lands on, in every state it can reach. A screen that
+took a line from each of several rounds can be right line by line and
+unreadable as a whole. So count the text styles and colors on it, say
+what a first-time reader reads first and what could go, and check that
+every figure on it agrees with the others: the same time in a field and
+in a sentence, a length on a button and in a list.
+
 **Report what you saw, with evidence.** Each finding comes with the
 screen, the steps that got there, a screenshot path, and what you
 expected instead. Rank by what a user would trip over first. A clean
