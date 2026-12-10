@@ -34,7 +34,7 @@ Pushing follows each repo's own instructions.
 
 Review the pulled diff and apply what's needed:
 
-- **Symlinks**: `source ~/dotfiles/install_symlinks.sh`. If a target exists as a regular file, compare — back up and replace if repo version is a superset, otherwise report. The script only adds links, so a rename or removal upstream leaves a dangling one: after a pull that renamed anything, check `find ~/.claude/skills ~/.claude-work/skills ~/.agents/skills -maxdepth 1 -xtype l` and remove only those whose source the pull deleted, leaving links that point outside dotfiles alone.
+- **Symlinks**: `bash ~/dotfiles/install_symlinks.sh` (the script needs bash, and sets nothing the shell has to keep). If a target exists as a regular file, compare — back up and replace if repo version is a superset, otherwise report. The script only adds links, so a rename or removal upstream leaves a dangling one: after a pull that renamed anything, check `find ~/.claude/skills ~/.claude-work/skills ~/.agents/skills -maxdepth 1 -xtype l` and remove only those whose source the pull deleted, leaving links that point outside dotfiles alone.
 - **Setup scripts** (`setup.sh`): name the affected sections and what they would install, for the user to run.
 - **Shell configs**: nudge user to reload shell or source the changed file.
 - **Tool configs** (nvim plugins, ghostty, etc.): note if restart/reload/install is needed.
