@@ -98,6 +98,34 @@ five rounds interleave in one thread. Queue what arrives while rounds are runnin
 (a TODO line is enough) and start it when one lands. Independent
 read-only lookups are not rounds and may run alongside.
 
+**Every session the owner works in is long-lived, one per area (an
+epic, a topic), plus the central session the owner steers from
+(`central-session`).** Each keeps its state in a file of its own
+beside the owner's notes, at the path the workspace names: what it
+holds, what is open and waiting on whom, what the owner decided
+there, where each branch, PR and ticket stands, and what it would
+tell a successor. It owns the file, keeps it current and committed,
+and reads it first after a compaction or restart; the owner does not
+review it. The owner's high-level notes (a pointer line per session,
+and what needs the owner) are the central session's to keep: when a
+session's work changes what they should say (its line is stale,
+something now needs the owner, a listed thing is done or decided),
+it queues the central session a short message saying which line and
+what changed, and leaves the notes alone.
+
+**Sessions talk by queue** (`desk-queue put`, with seats and when to
+send directly in `~/dotfiles/docs/desk.md`, "The session queue"), and directly
+only when the message is urgent or its answer is needed now. A
+message says who it is from, whether it needs a reply, and what to
+do with it, with facts and decisions kept apart from suggestions.
+
+**A session that takes over another's work lists it in its state
+file** (name, id, transcript path, what it held) and searches that
+transcript (`rg` or `jq` for a key or phrase, never read whole)
+before concluding something was not decided or known, or asking the
+owner again. It starts from the old session's state file, handoffs
+and queue, without waking a cold session just to ask.
+
 **Say which tier and effort you are running at, chosen before the
 job starts.** The choice is the owner's. How to pick, and which
 model is the strong tier (Fable 5.2, paced by its own weekly
