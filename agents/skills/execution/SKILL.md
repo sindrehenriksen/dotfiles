@@ -117,7 +117,7 @@ Whenever a model sits inside the product's contract — not the agent building i
 
 ## What reaches the user
 
-What reaches the user is in the global instructions, "Calibrating what surfaces". The delegation-specific half: **anything an agent writes for a third party** — PR descriptions and comments, ticket bodies, chat drafts — tends to narrate the work it just did, so several agents turn a PR into a changelog of the session whose later entries contradict the earlier ones. Don't have agents post their own summaries; have them report to you, and own the end-state framing yourself. If you do delegate the writing, brief the end state rather than the story (the `pr-description` skill carries the rules for that surface).
+What reaches the user is in the `session` skill, "Writing to the owner". The delegation-specific half: **anything an agent writes for a third party** — PR descriptions and comments, ticket bodies, chat drafts — tends to narrate the work it just did, so several agents turn a PR into a changelog of the session whose later entries contradict the earlier ones. Don't have agents post their own summaries; have them report to you, and own the end-state framing yourself. If you do delegate the writing, brief the end state rather than the story (the `pr-description` skill carries the rules for that surface).
 
 ## Commits across a long session
 

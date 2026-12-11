@@ -6,7 +6,7 @@ allowed-tools: Read, Grep, Glob, Bash
 
 # Catch up
 
-The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the global "Calibrating what surfaces": outcomes before mechanics, plain words before identifiers.
+The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the `session` skill, "Writing to the owner": outcomes before mechanics, plain words before identifiers.
 
 ## Gather first, then write
 

@@ -49,7 +49,7 @@ The lead holds scope, briefs, decides what reaches the owner, and
 carries context nobody else has.
 
 **The lead does not run things** (the rule and its why are in the
-user-level instructions, "How work runs"). Devs write and test code;
+`session` skill, "Leading work"). Devs write and test code;
 the trio may sketch something light. Running gates is not lead work —
 and re-running someone else's suite is not verification anyway (see
 Reviews). Reading state to know where work stands is different and
@@ -125,7 +125,7 @@ reports also drowns in work it did not ask for.
 to the facilitator, the facilitator handing back to the lead: the
 decision, the trade-off, what came out differently than expected,
 what is still open — not the transcript of how it was reached. The
-reasoning is the global instructions, "Calibrating what surfaces"; the
+reasoning is the `session` skill, "Writing to the owner"; the
 mechanical half is that the lead's main loop is what a human reads
 along, so a round reporting upward in full detail buries it one hop at
 a time.
@@ -349,7 +349,7 @@ calls compulsory.
 
 ## What reaches the owner
 
-As the global instructions say, "Calibrating what surfaces". What a
+As the `session` skill says, "Writing to the owner". What a
 round adds:
 
 - **Progress is not news.** Say something when a decision is theirs,
