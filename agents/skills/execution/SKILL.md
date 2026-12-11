@@ -1,6 +1,6 @@
 ---
 name: execution
-description: 'How work gets executed: delegation as the default, briefing and verifying subagents, and the problem → design → plan → implement → verify phases. USE FOR: any task beyond a quick lookup — implementation, research, design, review, long living sessions. DO NOT USE FOR: repo-specific artifacts and gates (project skills and instruction files cover those).'
+description: 'How work gets executed: delegation as the default, briefing and verifying subagents, and the problem → design → plan → implement → verify phases. USE FOR: any task beyond a quick lookup — implementation, research, design, review. DO NOT USE FOR: repo-specific artifacts and gates (project skills and instruction files cover those), what a long-lived session keeps on disk (session).'
 ---
 
 # Execution
@@ -179,10 +179,3 @@ How that lands on today's tiers: mechanical, well-specified work whose correctne
 - **Fold friction into the setup, in the same run.** When a run hits friction — a git-flow accident, a model tier under-delivering, a test gap that let a regression through, an ambiguous instruction — fold the lesson into the relevant config, docs or instructions before the run ends. The same goes for a small defect noticed in passing (a doc claim no longer true, a fixture that cannot exercise its subject, a command that silently does the wrong thing): FIX IT IN THE RUN rather than handing it back as a finding. **A bug found by looking** (in a manual check, a screenshot, a demo) is a test gap of that kind: add a check for the kind of failure, not just the instance (an escaped entity in visible text, a label in the wrong language), in the same PR as the fix, wherever it is cheap to assert. The test is whether it is obvious and needs no human decision, not whether it was in scope. List these changes at the end of an autonomous run.
 - **Never size the work to avoid review attention.** That a change will flag a review lens, escalate to a human, put the branch on an infra or deploy path, or make the PR longer is not a cost to weigh against doing it: escalation is the gate working. **The infra case is the one that gets rationalised as prudence**: leaving a config, alert or pipeline file untouched because editing it triggers a heavier check ships a change whose own guardrails still describe the world before it. Deferring to a follow-up is legitimate on scope, never on the quieter review it buys.
 - **Reconsider the autonomy when results keep getting rejected.** If work that ran unattended is work the user sends back at the end review, tighten toward step-wise check-ins for that kind of task rather than re-briefing harder.
-
-## Living sessions
-
-- Before an autonomous stretch: confirm scope and batch clarifying questions in ONE round, then run (interruptions as under "Implement").
-- Durable learnings go to versioned docs (instruction files, skills, tickets) as they happen, not chat history, which gets summarized away.
-- When a compaction or a fresh session is coming, the `handoff` skill covers the prompt pair that carries the work across — and what belongs on disk instead of in a prompt.
-- Keep load-bearing state (task lists, decisions, open questions) in files the session can re-read, so the conversation surviving a compaction doesn't lose the plot. Put them in a repo or a durable product folder from the start: `/tmp` and session scratchpads do not survive a reboot. That is also what makes a run interruption-proof: an agent killed mid-run resumes from a short message stating the *disk* state — checkboxes, `git status`, which tests were red — with zero rework. Corollary for research agents: have them write the deliverable file incrementally, never only at the end.

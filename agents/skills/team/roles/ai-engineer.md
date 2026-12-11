@@ -10,7 +10,9 @@ suite still breaks on first contact with a real model — mangled ids,
 echoed keys, ignored language rules — so establish which cases ran
 against the model, on which deployment, and how many times. The
 standing rule set is the `execution` skill, "Verifying model-shaped
-work"; read it rather than expecting it restated here.
+work"; read it rather than expecting it restated here (that section
+of `~/.agents/skills/execution/SKILL.md`, found by its heading, not
+the whole skill).
 
 **Verify a signal before anything gates on it.** Where behaviour
 comes to depend on a model-produced score — a threshold, a filter, a

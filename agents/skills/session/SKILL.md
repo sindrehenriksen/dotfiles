@@ -1,6 +1,6 @@
 ---
 name: session
-description: 'What a session the owner works in directly does that an agent it launches does not: leading and delegating work, how many rounds run at once, the state file a long-lived session keeps, the queue between sessions, taking over another session''s work, and what reaches the owner and when. USE FOR: every session the owner types to, loaded at its start and again after a compaction or restart, before `team`; a session the central session or a scheduled pass started. DO NOT USE FOR: an agent launched by another agent (it works from its brief and reports to its caller), running the central session (central-session, on top of this), delegation mechanics (execution), the prompts that carry work across /compact (handoff).'
+description: 'What only a session the owner types to acts on: leading and delegating work, the state it keeps on disk, the queue between sessions, taking over another session, and what reaches the owner. USE FOR: every such session, at its start and again after a compaction or restart, before `team`. DO NOT USE FOR: an agent launched by another agent (it works from its brief), running the central session (central-session, on top of this), delegation mechanics (execution).'
 ---
 
 # Session
@@ -76,6 +76,13 @@ one-hour prompt cache expires, as well as when its context fills;
 a hook gives it the handoff guidance and adds current state after.
 The details are in the `handoff` skill, "A compaction nobody
 prompted".
+
+## Living sessions
+
+- Before an autonomous stretch: confirm scope and batch clarifying questions in ONE round, then run (interruptions as under `execution`, "Phases", Implement).
+- Durable learnings go to versioned docs (instruction files, skills, tickets) as they happen, not chat history, which gets summarized away.
+- When a compaction or a fresh session is coming, the `handoff` skill covers the prompt pair that carries the work across — and what belongs on disk instead of in a prompt.
+- Keep load-bearing state (task lists, decisions, open questions) in files the session can re-read, so the conversation surviving a compaction doesn't lose the plot. Put them in a repo or a durable product folder from the start: `/tmp` and session scratchpads do not survive a reboot. That is also what makes a run interruption-proof: an agent killed mid-run resumes from a short message stating the *disk* state — checkboxes, `git status`, which tests were red — with zero rework. Corollary for research agents: have them write the deliverable file incrementally, never only at the end.
 
 ## Writing to the owner
 

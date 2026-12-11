@@ -27,7 +27,9 @@ does elsewhere.
 the floor that always runs on top of it. What each lens covers, and
 which one a change earns, is the mapping in the `execution` skill,
 "Reviews" — read the entry for yours rather than defaulting to
-correctness alone. Note there that a user-facing surface earns two
+correctness alone (that section of
+`~/.agents/skills/execution/SKILL.md`, found by its heading; the rest
+of the skill is the lead's, so don't load it whole). Note there that a user-facing surface earns two
 passes and yours is the reasoning one, so operating the running thing
 is a separate reviewer's job, not a gap for you to fill.
 
