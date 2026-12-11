@@ -18,6 +18,8 @@ Covers *how* to drive a browser. Whether to drive one at all — local vs deploy
 
 Pick for the target, not by default. Desktop Chromium at desktop size is a claim about what the check is evidence for; mobile-first work wants a phone viewport, and an iOS target wants WebKit (every iOS browser, installed PWAs included, runs it). A project can pin this in its own `.mcp.json`. Say what the chosen engine still can't show, so a green run isn't read as more than it is.
 
+**WebKit is one install away, so "no WebKit here" is not a result.** Install the WebKit build for the Playwright the MCP is pinned to (the version is in `~/dotfiles/setup.sh`): `npx -y playwright@<version> install webkit`. The MCP itself is pinned to Chrome for Testing, so select WebKit from a node script: import `webkit` and `devices` from that Playwright's `index.mjs` in the npx cache (`npx -y -p playwright@<version> -c "which playwright"` finds it), then `webkit.launch()`, `browser.newContext({ ...devices["iPhone 14"] })`, and `locator.tap()` for touch. This is macOS WebKit with a phone viewport and touch, not iOS Safari: a tap on a real phone is still the last word. Plain Tab skips links in WebKit, as in Safari; use Alt+Tab.
+
 ## When to Use
 
 - Open a webpage and interact with it (click, fill forms, scrape text)
