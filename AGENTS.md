@@ -13,7 +13,7 @@ Anything tied to an employer, a client, or an internal project — machine setup
 
 ## What waits before a push
 
-Load-bearing prose waits for the owner; the rest is pushed to `main` when it is committed. Load-bearing here means a change of substance to what every session is told: `agents/AGENTS.md`, `agents/principles.md`, the skills that govern how work runs (`team`, `execution`, `central-session`, `handoff`), and the permission rules in `claude/settings.json`. Such a change is committed, shown as the changed passages, and pushed on the owner's word. A typo, a stale reference or a fact corrected to match the code is not a change of substance.
+Load-bearing prose waits for the owner; the rest is pushed to `main` when it is committed. Load-bearing here means a change of substance to what every session is told: `agents/AGENTS.md`, `agents/principles.md`, the skills that govern how work runs (`session`, `team`, `execution`, `central-session`, `handoff`), and the permission rules in `claude/settings.json`. Such a change is committed, shown as the changed passages, and pushed on the owner's word. A typo, a stale reference or a fact corrected to match the code is not a change of substance.
 
 ## Key entry points
 
@@ -48,6 +48,7 @@ The `git -C * <subcommand>` rules print a warning on every launch (anthropics/cl
 
 Every session and every subagent starts with the tool definitions, the instruction files, the skill listing and the connectors' own text in context, before its task, and reads them again on each turn. So an addition to `claude/settings.json`, `agents/AGENTS.md` or `agents/skills/` is paid for in all of them, a subagent's included:
 
+- **What only a session the owner types to acts on lives in the `session` skill**, which such a session loads at its start, and not in `agents/AGENTS.md`, which every general-purpose subagent loads whole (Explore and Plan load no instruction file at all). The reverse, what only a subagent needs to be told, is the few lines `claude/hooks/subagent-start.sh` adds on `SubagentStart`. The test for a paragraph in `agents/AGENTS.md`: would an agent doing a delegated job act wrongly without it?
 - **A skill used day to day keeps its description**, since the description is what makes it load at the right moment. One wanted only occasionally is listed by name (`skillOverrides`, `"name-only"`): still loadable, without the description. That holds for bundled and account skills as well as ours.
 - **A built-in tool or connector nothing here uses is switched off** (`enableArtifact`, `deniedMcpServers`) rather than carried. A built-in tool cannot be deferred, only on or off.
 - **The settings file is shared with the work account**, so a switch here applies there too.
