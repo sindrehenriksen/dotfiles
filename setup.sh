@@ -134,8 +134,14 @@ command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 # Pinned: an unpinned npx fetches whatever the registry serves at each
 # launch. The dependency-updates sweep moves it, in every registration.
 
+# Runs Playwright's own Chrome for Testing, never Google Chrome (a left-over
+# Google Chrome window would receive the user's links), and closes it after
+# 10 idle minutes. The path pins the browser revision that this MCP version's
+# playwright expects (revision 1255 for 0.0.86): bump both together, and
+# install the browser with the playwright the MCP ships:
+#   npx -y playwright@1.66.0-alpha-2026-11-18 install chromium
 # User-scoped, so available in all projects:
-claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.86
+claude mcp add -s user playwright -- npx -y @playwright/mcp@0.0.86 --executable-path "$HOME/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" --idle-timeout 600000
 
 #### Claude Code per-machine settings (the account's --settings overlay)
 # Add this machine's resolved $TMPDIR to permissions.additionalDirectories so

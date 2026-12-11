@@ -11,7 +11,7 @@ Covers *how* to drive a browser. Whether to drive one at all — local vs deploy
 
 ## Choosing a tool
 
-- **Playwright MCP is the default for attended work.** More reliable click targeting, cleaner JS evaluation, inline screenshots, ~30% fewer round-trips. It opens a real Chrome window visible to the user; always close the browser when done.
+- **Playwright MCP is the default for attended work.** More reliable click targeting, cleaner JS evaluation, inline screenshots, ~30% fewer round-trips. It opens a browser window visible to the user; always close the browser when done. The MCP is registered to run Playwright's own Chrome for Testing with a 10 minute idle timeout, so a forgotten window closes itself. Never point it at Google Chrome (`--browser chrome`, or the Google Chrome app as `--executable-path`): while the user's own Chrome is not running, macOS takes the agents' copy for it and sends links and Dock clicks to it.
 - **Use the `agent-browser` CLI where Playwright's session model doesn't fit**: parallel subagents (one MCP browser session can't serve several), or unattended runs — scheduled agents, `claude -p` — where MCP may be unavailable and a window popping up is disruptive.
 
 ## Choosing engine and viewport
