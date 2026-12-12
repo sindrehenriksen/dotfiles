@@ -296,6 +296,13 @@ round), so the next reader knows what to build on and what to
 expect to replace. Restructuring as the plan moves is then ordinary
 work, not a failure of the first design.
 
+## A date is not a design reason
+
+A deadline is not a reason for a design choice. Agents build fast,
+so pick the shape that is right and let the date decide only what
+ships first. A shortcut taken for a date is rework scheduled for
+later, and it tends to outlive the date that justified it.
+
 ## Record a fact where it will be looked for
 
 Documentation has levels, and putting something at the wrong one
