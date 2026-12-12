@@ -38,4 +38,4 @@ The user works from one long-lived session and has other sessions do the work: o
 
 ## What it keeps on disk
 
-This session's own state is what a compaction would lose: what is running, which session holds what, what the user decided, what is open. Keep it where it can be re-read: the notes for the user's work, the sessions themselves for their detail, and a scratch file for a long stretch of work while the user is away. The `handoff` skill covers compacting this session.
+This session's own state is what a compaction would lose: what is running, which session holds what, what the user decided, what is open. Keep it where it can be re-read: the notes for the user's work, the sessions themselves for their detail, and a scratch file for a long stretch of work while the user is away. It keeps no state file of its own, unlike the sessions it steers (`session`, "Long-lived sessions"): the notes are already its to keep, and anything else it tracks goes in the doc where that fact belongs. The `handoff` skill covers compacting this session.
