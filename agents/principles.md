@@ -183,6 +183,15 @@ works to protect. The corollary is about coherence, not safety —
 one class of message, one place. Three status messages in three
 different corners is accretion, not design.
 
+## Sideways scrolling is deliberate, and shows itself
+
+A row scrolls sideways only on purpose, for a short run of like
+things, and its content shows it: the last item runs off the edge.
+That cut is the cue, so the row draws no scroll bar, which appears
+only once the finger is moving and reports a length that should not
+matter on a row that short. A row long enough to need one is an
+exception, argued for where it is built.
+
 ## A block of text says one thing first
 
 Decide what the reader opens a block of facts for (a card, a header)
