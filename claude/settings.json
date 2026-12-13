@@ -4,6 +4,7 @@
     "allow": [
       "Bash(gh search *)",
       "Bash(op --version)",
+      "Edit(~/dev/**)",
       "Artifact",
       "Bash(gh issue *)",
       "Bash(gh release *)",
