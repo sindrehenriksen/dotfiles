@@ -263,3 +263,13 @@ for how fast a subscription limit drains, not as a bill.
 
 Run it when usage is running out too fast, and before changing a tier or a
 cache setting, so the change is judged on the numbers.
+
+**Prompt suggestions are off** (`"promptSuggestionEnabled": false` in
+`claude/settings.json`, which is JSON and takes no comment, hence the note
+here). The greyed next-prompt suggestion in the input box is a background
+request to the session's own model each time a turn ends, re-reading the
+whole cached conversation, and they went unused. Estimated from the main
+sessions' turn ends in the week of 2026-12-07 it cost at most 2.5% of total
+list-price cost and 10% of the main sessions' own, about 90% of it on the
+strong tier; the tally cannot see it, since the requests are not recorded
+in transcripts.
