@@ -338,11 +338,11 @@ check "skills: nothing is added when all are current" '[[ $out != *"Of the skill
 
 # idle-prompt: the same check on a prompt after a long idle. The fixtures
 # above were last active in February, so they are idle; the same transcript
-# with an assistant record from an hour ago is not.
+# with an assistant record from half an hour ago is not.
 idle() { jq -n --arg cwd "$1" --arg t "$2" '{hook_event_name:"UserPromptSubmit",prompt:"go on",cwd:$cwd,transcript_path:$t}' | HOME=$R CLAUDE_CONFIG_DIR="$S/cfg" "$HOOK" idle-prompt; }
 ago() { jq -nr --argjson s "$1" '(now - $s) | todate'; }
 assistant() { jq -nc --arg ts "$1" '{type:"assistant",timestamp:$ts,message:{content:[{type:"text",text:"done"}]}}'; }
-{ cat "$S/t.jsonl"; assistant "$(ago 3600)"; } >"$S/recent.jsonl"
+{ cat "$S/t.jsonl"; assistant "$(ago 1800)"; } >"$S/recent.jsonl"
 out=$(idle "$S/repo/sub" "$S/recent.jsonl")
 check "idle-prompt: below the threshold, silent even with changes" '[ -z "$out" ]'
 { cat "$S/t.jsonl"; assistant "$(ago $((5 * 3600)))"; } >"$S/five.jsonl"
