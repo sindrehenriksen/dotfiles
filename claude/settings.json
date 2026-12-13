@@ -60,7 +60,6 @@
       "Bash(git fetch --all --prune)",
       "Bash(git fetch origin)",
       "Bash(git fetch origin --prune)",
-      "Bash(git --no-pager *)",
       "Bash(gh run view *)",
       "Bash(gh run list *)",
       "Bash(gh pr view *)",
@@ -187,7 +186,6 @@
       "Bash(git -C * fetch)",
       "Bash(git -C * fetch *)",
       "Bash(git -C * add *)",
-      "Bash(git -C * --no-pager *)",
       "Bash(python3 -c *)",
       "Bash(python3 - *)",
       "Bash(python3 -m *)",
@@ -234,6 +232,8 @@
     "deny": [
       "Bash(mise env)",
       "Bash(mise env *)",
+      "Bash(mise -C * env)",
+      "Bash(mise -C * env *)",
       "Bash(curl * -X DELETE *)",
       "Bash(curl * --request DELETE *)",
       "Bash(git push --force)",
@@ -243,7 +243,15 @@
       "Bash(git push -f)",
       "Bash(git push -f *)",
       "Bash(git push * -f)",
-      "Bash(git push * -f *)"
+      "Bash(git push * -f *)",
+      "Bash(git -C * push --force)",
+      "Bash(git -C * push --force *)",
+      "Bash(git -C * push * --force)",
+      "Bash(git -C * push * --force *)",
+      "Bash(git -C * push -f)",
+      "Bash(git -C * push -f *)",
+      "Bash(git -C * push * -f)",
+      "Bash(git -C * push * -f *)"
     ],
     "ask": [
       "Bash(find * -delete *)",
