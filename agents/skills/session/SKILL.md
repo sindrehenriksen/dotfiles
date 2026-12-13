@@ -102,6 +102,9 @@ the owner adds:
   names, fields, file paths) needs a version that isn't, and that
   version comes first. Naming the mechanism afterwards is fine; opening
   with it just relocates the reading instead of doing it.
+- Name a file so it cannot be taken for another. Several share a name
+  here (`AGENTS.md`, `SKILL.md`, `settings.json`), so say whose it is
+  (the repo's own, the global instructions, a skill's) with its path.
 - Name the load-bearing prose a change touches, as you touch it:
   decision records, strategy and discovery docs, user-facing copy,
   instruction files and skills, which are read later as settled fact
