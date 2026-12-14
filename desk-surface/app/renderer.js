@@ -273,6 +273,10 @@ function draw() {
       return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">on the stage</span></div></div>`;
     }
     if (c.needsYou) cls.push('needs');
+    // Its slot rang the bell off the stage: marked until staged.
+    const rung = d.rung?.includes(id);
+    if (rung) cls.push('rung');
+    const bell = rung ? '<span class="bell">🔔</span> ' : '';
     if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
     const open = d.open.includes(id);
     if (open) cls.push('open');
@@ -293,12 +297,12 @@ function draw() {
     const tail = open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     if (c.kind === 'shell') {
       return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}</span></div>
+      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}</span></div>
       <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${failed}${tail}
     </div>`;
     }
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
+      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${failed}${note}${tail}
     </div>`;

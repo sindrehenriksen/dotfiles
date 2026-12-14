@@ -1,6 +1,6 @@
 // The stage terminal's look, read from the owner's Ghostty config rather
 // than copied from it: font, size, font features, theme colours, cursor,
-// padding and copy-on-select. Read when the window's page loads, so a
+// padding, copy-on-select and what the bell does. Read when the window's page loads, so a
 // changed config shows on the next window start or reload.
 //
 // Config files, in the order Ghostty reads them on macOS: the XDG one, then
@@ -32,6 +32,8 @@ export const FALLBACK = {
   cursorBlink: false,
   padding: { top: 6, right: 4, bottom: 4, left: 10 },
   copyOnSelect: false,
+  // Ghostty's own default bell-features.
+  bell: { system: false, audio: false, attention: true, title: true, border: false },
 };
 
 const PALETTE = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'];
@@ -186,7 +188,20 @@ export function look(state, themeState = null) {
     padding: { top: y?.[0] ?? FALLBACK.padding.top, bottom: y?.[1] ?? FALLBACK.padding.bottom, left: x?.[0] ?? FALLBACK.padding.left, right: x?.[1] ?? FALLBACK.padding.right },
     // On macOS `true` is the system clipboard; `primary` is Linux's alone.
     copyOnSelect: copy === 'clipboard' || copy === 'both' || copy === 'true',
+    bell: bellFeatures(state['bell-features']),
   };
+}
+
+// Ghostty's `bell-features`: a feature left out keeps its default, `no-`
+// turns one off, `true` and `false` set them all.
+export function bellFeatures(value) {
+  const out = { ...FALLBACK.bell };
+  for (const f of String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (f === 'true' || f === 'false') for (const k of Object.keys(out)) out[k] = f === 'true';
+    else if (f.startsWith('no-') && f.slice(3) in out) out[f.slice(3)] = false;
+    else if (f in out) out[f] = true;
+  }
+  return out;
 }
 
 // Everything above against this machine: the look, and what it came from

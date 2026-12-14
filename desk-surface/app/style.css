@@ -34,6 +34,7 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }
+.card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
 .card.fresh .now { animation: catch 1.2s ease-out 2; }
 @keyframes catch { from { background: var(--ask); color: #000; } to { background: transparent; } }

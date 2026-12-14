@@ -26,7 +26,7 @@
 // before-input-event sees them as typed), which needs no focus. --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -183,7 +183,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung }), { mode: 0o600 });
 }
 
 function placement() {
@@ -209,10 +209,44 @@ const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.se
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
-  d = next.armed ? next : { ...next, armedText: null, armedAgain: false };
+  d = desk.unmark(next.armed ? next : { ...next, armedText: null, armedAgain: false });
   save();
   toPage('desk', d);
+  marks();
   if (d.stage !== was.stage || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
+}
+
+// The bell, from the server's count on each card, does what Ghostty's
+// bell-features says (README, Decisions). What is unseen: the marked cards,
+// and the staged session when it rang while the window was not focused,
+// until it is. Nothing comes forward or takes focus.
+let bell = ghostty.FALLBACK.bell;
+let bellCounts = null;
+let stageUnseen = false;
+let shownBadge = '';
+
+function onBells(ids) {
+  const focused = !!win && !win.isDestroyed() && win.isFocused();
+  const staged = ids.includes(d.stage);
+  if (staged && !focused) stageUnseen = true;
+  update(desk.rang(d, ids));
+  const sound = bell.system && !shot;
+  if (sound) shell.beep();
+  const bounce = bell.attention && !focused && !shot;
+  if (bounce) app.dock?.bounce('informational');
+  log('bell', { ids, staged, focused, marked: d.rung.length, sound, bounce });
+}
+
+function marks() {
+  const n = (d.rung?.length ?? 0) + (stageUnseen ? 1 : 0);
+  const badge = n ? String(n) : '';
+  if (badge !== shownBadge) {
+    shownBadge = badge;
+    app.dock?.setBadge(badge);
+    log('bell-badge', { badge, dock: app.dock?.getBadge() });
+  }
+  const title = bell.title && n ? '🔔 Desk' : 'Desk';
+  if (win && !win.isDestroyed() && win.getTitle() !== title) win.setTitle(title);
 }
 
 const tellServer = () => server?.request({ op: 'stage', id: d.stage, slots: d.slots }).catch(() => {});
@@ -296,6 +330,9 @@ async function poll() {
     stageNext = null;
   }
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
+  const rung = desk.bellsRung(bellCounts, r.cards);
+  bellCounts = rung.counts;
+  if (rung.ids.length) onBells(rung.ids);
   lastCards = r.cards;
   toPage('cards', r.cards);
   updateLine();
@@ -566,7 +603,9 @@ function sendLook() {
     logError('look-failed', e);
     r = { look: ghostty.look({}), files: [], missing: [], theme: null, themeFile: null };
   }
-  log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect });
+  log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect, bell: r.look.bell });
+  bell = r.look.bell;
+  marks();
   toPage('look', r.look);
 }
 
@@ -601,6 +640,13 @@ function createWindow() {
   win.webContents.on('before-input-event', onInput);
   win.on('move', windowMoved);
   win.on('resize', windowMoved);
+  // The title is the window's (marks), not the page's.
+  win.on('page-title-updated', (e) => e.preventDefault());
+  win.on('focus', () => {
+    if (!stageUnseen) return;
+    stageUnseen = false;
+    marks();
+  });
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
     sendLook();

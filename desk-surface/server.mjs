@@ -361,7 +361,7 @@ async function recipe(s, kind, params) {
 }
 
 function sessionInfo(s) {
-  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt };
+  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells };
 }
 
 // The transcript's last message, re-read only when the file has changed.

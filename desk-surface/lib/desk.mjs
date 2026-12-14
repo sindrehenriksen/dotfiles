@@ -20,13 +20,42 @@
 //                               for its chord again
 //     armedAgain: bool          the holder's confirmation was refused for a
 //                               session mid-turn and asks once more
-//     said:  text | null }      what the last step did, for a moment
+//     said:  text | null        what the last step did, for a moment
+//     rung:  [id, ...] }        cards whose slot rang the bell off the
+//                               stage, marked until staged
 //
 // A session gone with the holder keeps its place until it is restored,
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], notes: null, back: null, strip: true, said: null };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], notes: null, back: null, strip: true, said: null, rung: [] };
+}
+
+// Which sessions rang since the last poll, from the server's bell count on
+// each card (`counts` as the last call returned it). The first poll only
+// takes the counts in; a count lower than before is a server that started
+// again, and a session not seen before counts from nothing.
+export function bellsRung(counts, cards) {
+  const next = {};
+  const ids = [];
+  for (const c of cards) {
+    const n = c.bells ?? 0;
+    next[c.id] = n;
+    if (counts && n > (counts[c.id] ?? 0)) ids.push(c.id);
+  }
+  return { counts: next, ids };
+}
+
+// Marks the cards of the sessions that rang, except the staged one.
+export function rang(d, ids) {
+  const rung = d.rung ?? [];
+  return { ...d, rung: [...rung, ...ids.filter((id) => id !== d.stage && !rung.includes(id))] };
+}
+
+// A mark lasts until its session is staged or leaves its place.
+export function unmark(d) {
+  const rung = (d.rung ?? []).filter((id) => id !== d.stage && d.slots.includes(id));
+  return rung.length === (d.rung ?? []).length ? d : { ...d, rung };
 }
 
 function trim(slots) {

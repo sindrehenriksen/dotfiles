@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -203,6 +203,26 @@ test('a close waits armed for its chord again; the close and a new slot leave th
   assert.equal(apply(armed, { type: 'cancel' }).said, 'close cancelled');
   assert.equal(apply(armed, { type: 'new' }).armed, null);
   assert.deepEqual(apply(d, { type: 'new' }).slots, ['a', 'b']);
+});
+
+test('a bell counts from what the window first saw; a count that fell (a server restart) is a new start, not a bell', () => {
+  const cards = (a, b) => [{ id: 'a', bells: a }, { id: 'b', bells: b }];
+  let r = bellsRung(null, cards(2, 0));
+  assert.deepEqual(r.ids, []);
+  r = bellsRung(r.counts, cards(3, 0));
+  assert.deepEqual(r.ids, ['a']);
+  r = bellsRung(r.counts, cards(0, 1));
+  assert.deepEqual(r.ids, ['b']);
+  assert.deepEqual(bellsRung(r.counts, [...cards(0, 1), { id: 'c', bells: 1 }]).ids, ['c']);
+});
+
+test('a bell marks a card off the stage until it is staged, and a closed slot takes its mark with it', () => {
+  let d = rang(desk(['a', 'b', 'c'], 'a'), ['a', 'b', 'c']);
+  assert.deepEqual(d.rung, ['b', 'c']);
+  d = unmark(focus(d, 2));
+  assert.deepEqual(d.rung, ['c']);
+  d = unmark(place(d, ['a', 'b']));
+  assert.deepEqual(d.rung, []);
 });
 
 test('a session is staged by id only when it holds a place', () => {

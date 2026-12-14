@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { read, parse, featureSettings, themeFile, FALLBACK } from '../lib/ghostty.mjs';
+import { read, parse, featureSettings, themeFile, bellFeatures, FALLBACK } from '../lib/ghostty.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'ghostty');
 // The fixture stands in for the machine: nothing outside it is looked at.
@@ -77,6 +77,13 @@ test('font features in Ghostty\'s forms become CSS, and turning calt and liga of
   assert.equal(featureSettings(['-calt, -liga']), '"calt" off, "liga" off');
   const readFile = (f) => fs.readFileSync(f, 'utf8').replace('font-feature = liga\nfont-feature = calt', 'font-feature = -calt\nfont-feature = -liga');
   assert.equal(read({ env, exists, readFile }).look.ligatures, false);
+});
+
+test('the bell does what Ghostty\'s bell-features says, on top of its defaults', () => {
+  assert.deepEqual(bellFeatures(undefined), { system: false, audio: false, attention: true, title: true, border: false });
+  assert.deepEqual(bellFeatures('system,no-title'), { system: true, audio: false, attention: true, title: false, border: false });
+  assert.deepEqual(bellFeatures('false'), { system: false, audio: false, attention: false, title: false, border: false });
+  assert.equal(read({ env, exists }).look.bell.attention, true);
 });
 
 test('a light and dark theme pair picks by the system\'s appearance; a name with a slash is no theme', () => {
