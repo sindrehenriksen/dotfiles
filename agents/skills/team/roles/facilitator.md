@@ -46,6 +46,12 @@ question's shape and route are `execution`, "Delegation prompts").
 Answer by continuing it by the agentId its spawn returned, and pass
 up only what you cannot answer.
 
+**A role ends its turn only to report or ask, with nothing of its own
+still running** (its role file says so). A turn ended on a background
+command (a test run, a build, a dev server) reads to you as finished:
+your own turn end is forced into a hand-back, the role's later reports
+go to the lead, and each extra resume rewrites your context to cache.
+
 The same applies between roles. They cannot consult each other here,
 so you relay — and relaying ages: a specialist answers what it saw,
 the work moves, and its advice arrives stale. Verify the current state

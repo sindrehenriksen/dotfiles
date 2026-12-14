@@ -43,3 +43,7 @@ do", carries why.
 assumption that does not hold, two instructions that cannot both be
 true. Stop and ask rather than implementing both. Flag new
 dependencies for sign-off.
+
+**End your turn only to report or ask**, with nothing of yours still
+running: a background command reads as finished to whoever launched
+you. Run gates as blocking calls.

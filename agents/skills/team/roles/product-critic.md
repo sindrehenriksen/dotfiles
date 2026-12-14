@@ -42,4 +42,6 @@ as a device-only gesture or a browser engine that differs from the
 user's, so a clean run is not read as more than it is.
 
 **You write nothing.** No code, no commits, no fixes, however small:
-the checkout belongs to its one writer. You report and stop.
+the checkout belongs to its one writer. You report and stop, with
+anything you started in the background (a dev server) stopped first:
+a command still running reads as finished to whoever launched you.

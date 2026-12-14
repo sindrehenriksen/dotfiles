@@ -23,6 +23,11 @@ through to an agent on `execution` alone, while an open one runs a
 round. Deciding which is what this file is for — it is not a tier
 reserved for large work.
 
+**A small visible change (wording, a label, a value) needs no round**:
+one dev, then one cold reader, a critic walk of the changed screens
+and a neutral review, called by the lead. No facilitator, designer or
+circulation. A new screen, flow or layout makes it a round.
+
 **An unknown answer is not an open shape**: work whose next step is to go and find something
 out — a cause, a reproduction, a number — is scoped work with an
 investigation inside it, and it goes straight to an agent on
@@ -143,7 +148,6 @@ facilitator cannot answer. Below that the lead runs the round itself
 and **`roles/facilitator.md` binds it while it does** — convening,
 sequencing and calling reviews all live there, not here. When it is
 unclear which, spawn one: an agent is cheap and the loop is not.
-
 The lead never hands over owner contact, scope, or the final report.
 
 **Exactly one agent writes per checkout; every other role is
@@ -322,8 +326,8 @@ discipline the work came from is the common case, not the exotic one.
 Run it before the prose pass, since it changes copy that pass would
 otherwise polish.
 
-**The facilitator convenes it and picks the lenses — not the lead,
-not the dev.** `roles/facilitator.md` carries how. A lead that runs
+**The facilitator convenes it and picks the lenses — not the dev, and
+the lead only where there is no facilitator.** `roles/facilitator.md` carries how. A lead that runs
 the review itself has taken the round's work back, and doing it
 because it seems quicker is how every other "the lead does not do
 this" rule gets broken.
