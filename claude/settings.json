@@ -546,7 +546,9 @@
       "Moving mail to the Trash with a mail connector is routine where the workspace's own instruction files record the user's standing go for it, for the session or a subagent it hands a judged list to. Trashing only: permanent deletion, sending, replying, forwarding and filters are not covered.",
       "Skipping a commit hook (--no-verify) is routine where the repo's own instructions name that override for the case at hand, such as a hook that cannot pass on a merge or rebase commit; where they name none, the hook's finding is fixed instead.",
       "Merging a pull request with an override flag such as --admin is an authorized landing when the user's go for that merge is in this session and the repo's own instructions say merges there are done that way. A subagent does not run such a merge.",
-      "Passing a one-off git setting on the command line (git -c, or an editor variable) to skip the interactive editor during a rebase, cherry-pick or merge is routine. Settings that turn off signing, hooks or safety checks are not covered."
+      "Passing a one-off git setting on the command line (git -c, or an editor variable) to skip the interactive editor during a rebase, cherry-pick or merge is routine. Settings that turn off signing, hooks or safety checks are not covered.",
+      "Creating a ticket or issue in the user's own tracker is routine once the user has asked for that ticket in this session, for the session or a subagent it hands the creation to with the user's words quoted. One go covers one ticket; deleting tickets is not covered.",
+      "Searching for the name of a secret or environment variable with a flag that prints file names only (rg -l, grep -l) is routine: it says which file holds the name without printing a value. Printing matching lines from files that may hold secrets is not covered."
     ],
     "environment": [
       "### Org-wide",
