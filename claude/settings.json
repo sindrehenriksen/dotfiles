@@ -1,5 +1,8 @@
 {
   "cleanupPeriodDays": 120,
+  "env": {
+    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "150000"
+  },
   "permissions": {
     "allow": [
       "Bash(gh search *)",
@@ -342,12 +345,6 @@
     ]
   },
   "model": "claude-fable-5-2",
-  "autoCompactWindow": 400000,
-  "promptCacheTtl": "1h",
-  "promptSuggestionEnabled": false,
-  "env": {
-    "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "150000"
-  },
   "skillOverrides": {
     "dataviz": "name-only",
     "artifact-design": "name-only",
@@ -522,6 +519,7 @@
       }
     }
   },
+  "promptCacheTtl": "1h",
   "modelSettings": {
     "claude-opus-5-5": {
       "effortLevel": "high"
@@ -530,6 +528,8 @@
       "effortLevel": "medium"
     }
   },
+  "autoCompactWindow": 400000,
+  "promptSuggestionEnabled": false,
   "voice": {
     "enabled": true,
     "mode": "hold"
