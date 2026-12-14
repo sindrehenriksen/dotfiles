@@ -142,3 +142,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A session restarts on its own only with a reason from `session-stale.sh`, after an hour idle at its prompt, off the stage, untyped in and with nothing asked or running behind it, looked at again just before the signal; one at a time, at most once in six hours, never for the desk's own code.
 - A restart ends only claude and leaves the slot's shell, which resumes it from a marker (the `claude` function's own, `lib/restart.mjs`): a slot's shell is the owner's, with what was typed into it. So a changed shell file is no reason for a restart in the desk, offered or automatic: the resume runs in a shell that does not read its files again. A new slot (Cmd+T) takes the change in.
 - One window per state dir; opening it again brings the open one forward.
+
+## Later
+
+- Images and HTML shown in the window (screenshots at least), as Claude Code on mobile shows them. An option, not a plan: HTML in Chrome beside the window is usually better.
