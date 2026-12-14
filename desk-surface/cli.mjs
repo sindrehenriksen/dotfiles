@@ -3,8 +3,8 @@
 // ~/.local/state/desk-surface (under $XDG_STATE_HOME when set).
 //
 //   cli.mjs serve  --dir D                      start the server (and holder)
-//   cli.mjs open   --dir D --cwd C [--seat S] [--resume ID] [--name N] [--id X]
-//                                               a Claude Code session, started as
+//   cli.mjs open   --dir D --cwd C [--seat S] [--resume ID] [--name N]
+//                  [--prompt P] [--id X]        a Claude Code session, started as
 //                                               a terminal on this seat starts one,
 //                                               in a slot whose shell stays; the
 //                                               seat defaults to $CLAUDE_CONFIG_DIR
@@ -72,7 +72,7 @@ for (let i = 0; i < rest.length; i++) {
   if (!rest[i].startsWith('--')) continue;
   // A flag with no value after it (--force, --dry-run) is true; these
   // always take the next word, which may itself start with --.
-  const always = ['text', 'data', 'window-args'].includes(rest[i].slice(2));
+  const always = ['text', 'prompt', 'data', 'window-args'].includes(rest[i].slice(2));
   if (rest[i + 1] === undefined || (!always && rest[i + 1].startsWith('--'))) opt[rest[i].slice(2)] = true;
   else opt[rest[i].slice(2)] = rest[i + 1], i++;
 }
@@ -287,7 +287,7 @@ switch (cmd) {
     break;
   }
   case 'open':
-    r = await c.call({ op: 'open', id: opt.id, seat: opt.seat || process.env.CLAUDE_CONFIG_DIR, cwd: path.resolve(opt.cwd || '.'), resume: opt.resume, name: opt.name }, 30000);
+    r = await c.call({ op: 'open', id: opt.id, seat: opt.seat || process.env.CLAUDE_CONFIG_DIR, cwd: path.resolve(opt.cwd || '.'), resume: opt.resume, name: opt.name, prompt: opt.prompt }, 30000);
     console.log(JSON.stringify(r.session));
     break;
   case 'shell':

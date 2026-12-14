@@ -18,7 +18,7 @@ For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surf
 
 ```
 node cli.mjs window --focus
-node cli.mjs open --cwd <dir> --seat <config dir> [--resume <session id>]   # a Claude Code session in a new slot
+node cli.mjs open --cwd <dir> --seat <config dir> [--name <n>] [--prompt <p>] [--resume <session id>]  # a Claude Code session in a new slot
 node cli.mjs shell --cwd <dir>                                              # a new slot, starting nothing
 node cli.mjs kill --id <desk id>                                            # close a slot (Cmd+W, Cmd+W)
 node cli.mjs list                                                           # what runs, by desk id
@@ -75,7 +75,7 @@ Exiting Claude Code in any way (`/exit`, Ctrl+C twice) leaves the shell prompt, 
 
 All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 
-- **Start a session in the desk:** `open --cwd <dir> --seat <config dir>`; `list` gives its desk id. Or `shell --cwd <dir>` for a slot, where `claude` typed at its prompt is the desk's like any other.
+- **Start a session in the desk:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`, as `claude -n <name> <prompt>` on that seat; `list` gives its desk id. A restore resumes it without sending the prompt again. Or `shell --cwd <dir>` for a slot, where `claude` typed at its prompt is the desk's like any other.
 - **Close a slot:** `kill --id <desk id>`, which ends what runs there; it comes back on a restore only when asked for by id.
 - **Move one in:** `/exit` it where it runs, then `open --cwd <its dir> --seat <its config dir> --resume <session id>`. Out: "Taking one back out" above.
 - **Is it here:** `where --session <session id>`; `show --session <session id>` stages it and brings the window forward.

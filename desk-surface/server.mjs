@@ -703,7 +703,7 @@ function startedRecord(id, launch, meta) {
     unsent: records[id]?.unsent ?? '',
     unsentAt: records[id]?.unsentAt ?? null,
     file: launch.file,
-    args: records[id]?.args ?? launch.args,
+    args: records[id]?.args ?? launch.kept ?? launch.args,
     terminal: launches.isTerminal(launch),
     env: records[id]?.env ?? restore.envDelta(env, launches.loginBase(process.env)),
     cols: launch.cols,
@@ -1253,7 +1253,7 @@ async function handle(sock, msg) {
         if (!msg.seat) throw new Error('a seat (config dir) is needed');
         const id = msg.id || `c${Date.now().toString(36)}`;
         const cfg = launches.config(dir);
-        const launch = { ...launches.claudeLaunch({ id, seat: msg.seat, cwd: msg.cwd, shell: cfg.shell, args: cfg.args, setEnv: cfg.env, sessionId: msg.resume ? null : randomUUID(), resume: msg.resume, name: msg.name }), cols: msg.cols || 120, rows: msg.rows || 40 };
+        const launch = { ...launches.claudeLaunch({ id, seat: msg.seat, cwd: msg.cwd, shell: cfg.shell, args: cfg.args, setEnv: cfg.env, sessionId: msg.resume ? null : randomUUID(), resume: msg.resume, name: msg.name, prompt: msg.prompt }), cols: msg.cols || 120, rows: msg.rows || 40 };
         const running = msg.resume ? claude.runningOn(msg.seat, msg.resume) : [];
         if (running.length) {
           log('open-refused', { id, sessionId: msg.resume, pids: running });

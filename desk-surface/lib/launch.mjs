@@ -80,12 +80,15 @@ export function relaunch(rec, hasTranscript) {
 }
 
 // A Claude Code session on `seat` in `cwd`: resumed by `resume`, else
-// started as `sessionId`.
-export function claudeLaunch({ id, seat, cwd, shell, sessionId, resume, name, args = [], env = process.env, setEnv = {} }) {
+// started as `sessionId`. `prompt`, its first message, is in the args that
+// start it but not in `kept`, the args a restore record keeps, since a
+// resume from those would send it again.
+export function claudeLaunch({ id, seat, cwd, shell, sessionId, resume, name, prompt, args = [], env = process.env, setEnv = {} }) {
   const own = [...args];
   if (name) own.push('-n', name);
   own.push(...(resume ? ['--resume', resume] : ['--session-id', sessionId]));
-  return { id, kind: 'claude', ...viaShell(shell, own), cwd, env: { ...baseEnv(env), ...setEnv, CLAUDE_CONFIG_DIR: seat } };
+  const l = { id, kind: 'claude', ...viaShell(shell, own), cwd, env: { ...baseEnv(env), ...setEnv, CLAUDE_CONFIG_DIR: seat } };
+  return prompt ? { ...l, args: [...l.args, prompt], kept: l.args } : l;
 }
 
 export function shellLaunch({ id, cwd, shell, env = process.env, setEnv = {} }) {
