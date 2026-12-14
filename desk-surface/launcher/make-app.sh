@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
 # Builds "Desk Surface.app", so the window opens like any other app: Cmd +
-# Space, its name, Enter. The bundle is a plist and a shell script, no
-# packages: the script runs `node cli.mjs window --focus` from this
-# checkout through the login shell, as a terminal would, which opens the
-# window, or brings the open one forward. The app takes no Dock place of its
-# own (LSUIElement); the window does.
+# Space, its name, Enter. The bundle runs `node cli.mjs window --focus` from
+# this checkout through the login shell, as a terminal would, which opens
+# the window, or brings the open one forward. The app takes no Dock place of
+# its own (LSUIElement); the window does.
 #
-#   launcher/make-app.sh [--out DIR] [--dir STATE_DIR] [--window-args 'ARGS']
+#   launcher/make-app.sh [--out DIR] [--dir STATE_DIR] [--window-args 'ARGS'] [--checkout DIR]
 #
 #   --out          where the .app goes (default ~/Applications, where
 #                  Spotlight finds it)
 #   --dir          a state dir baked in (default: the desk's own)
 #   --window-args  more arguments for the window (a test's off-screen run)
+#   --checkout     the desk-surface folder the app runs (default the one
+#                  this script is in), so a worktree can build the main
+#                  checkout's launcher
 #
-# The checkout is the one this script is in, by its path: build it again
-# after moving the checkout. Its log is launcher.log in the state dir.
+# The executable is a small compiled stub (cc, from the Command Line Tools)
+# that runs Contents/Resources/launch.sh. A bundle whose executable is the
+# script itself is registered with no platform, and Spotlight drops such an
+# app from its results a moment after showing it. The icon is Electron's
+# own, from this checkout's node_modules (npm ci first), the one the
+# window's Dock icon shows. The bundle is signed ad hoc and registered with
+# Launch Services and Spotlight, so it is found at once.
+#
+# The checkout is baked in by its path: build it again after moving it. Its
+# log is launcher.log in the state dir.
 set -euo pipefail
 
 root="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,29 +36,61 @@ while [ $# -gt 0 ]; do
 		--out) out="$2"; shift 2 ;;
 		--dir) state="$2"; shift 2 ;;
 		--window-args) window_args="$2"; shift 2 ;;
-		*) echo "usage: make-app.sh [--out DIR] [--dir STATE_DIR] [--window-args 'ARGS']" >&2; exit 2 ;;
+		--checkout) root="$(cd -P "$2" && pwd)"; shift 2 ;;
+		*) echo "usage: make-app.sh [--out DIR] [--dir STATE_DIR] [--window-args 'ARGS'] [--checkout DIR]" >&2; exit 2 ;;
 	esac
 done
 
+icon="$root/node_modules/electron/dist/Electron.app/Contents/Resources/electron.icns"
+[ -f "$icon" ] || { echo "make-app.sh: no $icon; run npm ci in $root first" >&2; exit 1; }
+command -v cc > /dev/null || { echo "make-app.sh: no cc; install the Command Line Tools (xcode-select --install)" >&2; exit 1; }
+
 app="$out/Desk Surface.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$icon" "$app/Contents/Resources/desk-surface.icns"
 
 cat > "$app/Contents/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>Desk Surface</string>
 	<key>CFBundleDisplayName</key><string>Desk Surface</string>
 	<key>CFBundleIdentifier</key><string>local.desk-surface.launcher</string>
 	<key>CFBundleExecutable</key><string>desk-surface</string>
+	<key>CFBundleIconFile</key><string>desk-surface</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>LSUIElement</key><true/>
 </dict>
 </plist>
 PLIST
+
+# The stub: Contents/MacOS/desk-surface execs bash on ../Resources/launch.sh.
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+cat > "$build/stub.c" << 'C'
+#include <libgen.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+	char exe[PATH_MAX], real[PATH_MAX], script[PATH_MAX];
+	uint32_t size = sizeof exe;
+	if (_NSGetExecutablePath(exe, &size) != 0 || !realpath(exe, real)) return 1;
+	snprintf(script, sizeof script, "%s/../Resources/launch.sh", dirname(real));
+	execl("/bin/bash", "bash", script, (char *)NULL);
+	perror("desk-surface: exec /bin/bash");
+	return 1;
+}
+C
+cc -O2 -o "$app/Contents/MacOS/desk-surface" "$build/stub.c"
 
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 dir_arg=""
@@ -56,12 +98,16 @@ dir_arg=""
 log_dir="${state:-\${XDG_STATE_HOME:-\$HOME/.local/state}/desk-surface}"
 [ -z "$state" ] || log_dir="$(q "$state")"
 
-cat > "$app/Contents/MacOS/desk-surface" << SCRIPT
+cat > "$app/Contents/Resources/launch.sh" << SCRIPT
 #!/bin/bash
 # Made by desk-surface/launcher/make-app.sh: build it again rather than edit it.
 log_dir=$log_dir
 mkdir -p "\$log_dir"
 exec "\${SHELL:-/bin/zsh}" -l -i -c 'cd "\$1" && shift && exec node cli.mjs window --focus "\$@"' desk-surface $(q "$root") $dir_arg ${window_args:+--window-args $(q "$window_args")} >> "\$log_dir/launcher.log" 2>&1 < /dev/null
 SCRIPT
-chmod +x "$app/Contents/MacOS/desk-surface"
+chmod +x "$app/Contents/Resources/launch.sh"
+
+codesign --force --sign - "$app" 2> /dev/null || echo "make-app.sh: ad hoc signing failed; the app still runs" >&2
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+mdimport "$app" 2> /dev/null || true
 echo "$app"
