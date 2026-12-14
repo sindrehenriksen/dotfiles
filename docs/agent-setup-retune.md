@@ -3,7 +3,8 @@
 The delegation and model-tier rules in `agents/AGENTS.md` and the `execution`
 and `team` skills were written against one model. When a new one arrives they
 are hypotheses again. This is the method used the last time, so the next pass
-starts from it rather than from scratch.
+starts from it rather than from scratch. What the set-up does to use
+fewer tokens, one practice at a time, is in [`token-use.md`](token-use.md).
 
 ## Method
 

@@ -15,6 +15,7 @@ Personal dev environment: zsh, Neovim, Ghostty, Git, AI agent configs. Cross-pla
 | `hammerspoon/init.lua` | macOS window layout (picker on `Opt+Cmd+T`, three-column + one-off placement) — see `docs/window-layout.md` |
 | `claude/` | Claude Code global config (`settings.json`, `statusline.sh`, `keybindings.json`), symlinked into `~/.claude/` |
 | `claude/desk-run`, `claude/desk-lib/`, `nvim/lua/desk/` | Desk: a notes file with suggestions staged beside it and reviewed in nvim, scheduled passes that hand a brief to a central session, and a ticket follower — see `docs/desk.md` |
+| `docs/token-use.md` | What the agent set-up does to use fewer tokens: one entry per practice, with the setting or file, why it saves and the trade-off |
 | `claude/claude-usage-baseline` | Delegation and token baseline from transcript metadata, split at a date; the measurement step in `docs/agent-setup-retune.md`, on re-tuning the agent setup for a new model |
 | `claude/claude-usage-tally` | Where token usage went over a window, priced at API list price as a proxy for subscription drain: strong-tier share, subagent share, cold wakes, a one-hour-cache what-if; see `docs/agent-setup-retune.md`, "Where the usage went" |
 | `agents/skills/` | Agent skills — single source, symlinked to `~/.agents/skills/` and `~/.claude/skills/` (global) plus `~/dotfiles/.claude/skills/` for repo-only skills |
