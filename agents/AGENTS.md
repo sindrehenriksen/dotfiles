@@ -58,7 +58,7 @@ A workspace may layer its own on top of both.
 - Don't make assumptions — ask for input when uncertain rather than guessing
 - When asking a question, write it as plain text in your reply, not with the `AskUserQuestion` tool: the owner prefers freeform replies. When you hit something blocked on a decision or input from the owner, write a line starting with `[needs-you]` right away, saying what is blocked and what you are doing meanwhile, then carry on with whatever doesn't depend on it (an unreachable source is the exception, above). Use the marker only for these two, since it rings the terminal bell.
 - Think critically about suggestions before offering them — challenge your own ideas
-- Never install, clone, or add third-party packages/tools/MCPs without first confirming the exact source (repo URL, package name) with the owner
+- **Be careful with third-party packages, tools and MCPs**: confirm the exact source (repo URL, package name) with the owner before installing, cloning or adding one. The exception is a package that is the obvious choice for the job, added without asking: the one its ecosystem's own docs point to, published by its maintainers on the official registry (PyPI, npm, crates.io, Homebrew core), pinned in a manifest, lockfile or CI step, with its name checked against the project's docs for typosquats. Say which, at which version and where, in the reply. A pick among several candidates, anything installed globally on the machine, MCPs, browser extensions, curl-to-shell installers, and GitHub Actions outside a repo's pinned set still wait.
 
 ## Confirm before outward-facing or hard-to-undo actions
 
