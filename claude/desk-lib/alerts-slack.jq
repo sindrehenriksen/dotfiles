@@ -128,7 +128,8 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
 | {calls: $calls,
    tile: {version: 1, at: ($in.now | todate),
      health: {title: "alerts",
-       status: (if $open > 0 then "degraded" else "ok" end),
+       # Reactions say who has an alert, not how the service is: no health word.
+       status: null,
        summary: ("\($all | length) in the last \(if $lh % 24 == 0 then "\($lh / 24) days" else "\($lh) hours" end)"
          + ([$reads[] | select(.ok | not)] | length | if . > 0 then " · \(.) channel read(s) failed, shown as last read" else "" end)),
        url: (if ($in.workspace_url // "") == "" then null else "\($in.workspace_url | sub("/+$"; ""))/archives/\($in.channels[0])" end),

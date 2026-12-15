@@ -140,7 +140,7 @@ assert_eq "the impact is the ops bot's headline, links as their text" \
 	"the database was failing over; requests queued for four minutes|null|null" "$(newest '[.[].impact | tostring] | join("|")')"
 assert_eq "each links to its post" "https://team.example.test/archives/$CH/p${A1/./}" "$(newest '.[0].url')"
 assert_eq "open counts what is not done" "2" "$(jq '.health.alerts.open' "$DIR/alerts.json")"
-assert_eq "health is degraded while one is open" "degraded" "$(jq -r '.health.status' "$DIR/alerts.json")"
+assert_eq "health claims no service state from reactions" "null" "$(jq -r '.health.status' "$DIR/alerts.json")"
 assert_eq "no usage" "false" "$(jq 'has("usage")' "$DIR/alerts.json")"
 assert_eq "the summary says how far back, and that a read failed" \
 	"3 in the last 7 days · 1 channel read(s) failed, shown as last read" "$(jq -r '.health.summary' "$DIR/alerts.json")"
