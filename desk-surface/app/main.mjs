@@ -29,7 +29,7 @@
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
-import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -59,6 +59,20 @@ for (let i = 0; i < argv.length; i++) {
 const dir = path.resolve(opt.dir || defaultDir());
 const deskFile = path.join(dir, 'desk.json');
 const shot = opt.shot ? path.resolve(opt.shot) : null;
+// A screenshot run is a test: a failure in it ends it with the error on
+// stderr and a non-zero exit, never with Electron's error dialog on the
+// owner's screen.
+if (shot) {
+  dialog.showErrorBox = (title, content) => console.error(`${title}: ${content}`);
+  process.on('uncaughtException', (e) => {
+    console.error(`shot run failed: ${e?.stack ?? e}`);
+    app.exit(1);
+  });
+  process.on('unhandledRejection', (e) => {
+    console.error(`shot run failed: ${e?.stack ?? e}`);
+    app.exit(1);
+  });
+}
 fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 // The window's part of the event log (lib/log.mjs): its start-up, the keys
 // it acts on by name, keys it drops and why, and failures. Errors that
