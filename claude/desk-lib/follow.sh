@@ -402,29 +402,6 @@ _desk_follow_known_children() { # entries state
 		| ([$k[] as $p | ($c[$p] // [])[]] | unique) - $k' <<< "$2"
 }
 
-# A tool result past Claude Code's output limit arrives as a pointer ("...
-# Output has been saved to <path>", or for a large result Claude Code
-# persists itself, "<persisted-output> … Full output saved to: <path>");
-# the call's --spill-dir copied the
-# file out. Rewrites each such result's content to the saved text (a
-# content-block array is joined), leaving every other result as it was.
-_desk_follow_resolve_spills() { # results.jsonl spill-dir
-	local line text file saved
-	while IFS= read -r line; do
-		text="$(jq -r "$_DESK_JQ_RESULT_TEXT" <<< "$line" 2> /dev/null)"
-		file="$(grep -oE 'saved to:? [^ ]+' <<< "$text" | head -n1 | sed -E 's/^saved to:? //; s/[.,;:)]*$//')"
-		if [ -n "$file" ] && [ -f "$2/$(basename "$file")" ]; then
-			saved="$(jq -r 'if type == "array" then [.[] | select(.type? == "text") | .text] | join("\n") else tojson end' \
-				"$2/$(basename "$file")" 2> /dev/null)" || saved=""
-			[ -n "$saved" ] || saved="$(cat "$2/$(basename "$file")")"
-			# From a file, not --arg: a saved result can be past the argument limit.
-			jq -c --rawfile t <(printf '%s' "$saved") '.content = $t | .is_error = false' <<< "$line"
-		else
-			printf '%s\n' "$line"
-		fi
-	done < "$1"
-}
-
 # desk_search_remaining_pages <pass> <label> <tool> <jql> <tool-uses.jsonl>
 #   <tool-results.jsonl> <spill dir> <out prefix> <mcp config or ""> <timeout>
 #   <costs file> [<model>]
@@ -453,7 +430,7 @@ desk_search_remaining_pages() {
 		return 0
 	fi
 	while :; do
-		_desk_follow_resolve_spills "$results" "$spill" > "$resolved" 2> /dev/null
+		desk_resolve_spills "$results" "$spill" > "$resolved" 2> /dev/null
 		last="$(desk_tool_call_pairs "$uses" "$resolved" "$tool" | jq -c --arg q "$jql" '[.[] | select(.input.jql == $q)] | last // empty')"
 		rm -f "$resolved"
 		[ -n "$last" ] || return 0
@@ -629,7 +606,7 @@ desk_follow_fetch_jira() {
 				"$out_dir/jira" "$page_mcp" "$timeout" "${DESK_FOLLOW_COSTS:-/dev/null}" "$model"
 		)
 	done
-	_desk_follow_resolve_spills "$out_dir/jira-results-raw.jsonl" "$out_dir/spill" > "$out_dir/jira-results.jsonl"
+	desk_resolve_spills "$out_dir/jira-results-raw.jsonl" "$out_dir/spill" > "$out_dir/jira-results.jsonl"
 	local got ok="true" failed="false"
 	if [ "$scope_jql" != "none" ]; then
 		got="$(_desk_follow_issues_for "$out_dir/jira-uses.jsonl" "$out_dir/jira-results.jsonl" "$scope_jql" "$tool")"
@@ -719,7 +696,7 @@ desk_follow_own_field_moves() {
 	desk_follow_note_cost "$out"
 	desk_extract_tool_uses "$out" > "$out_dir/changelog-uses.jsonl"
 	desk_extract_tool_results "$out" > "$out_dir/changelog-results-raw.jsonl"
-	_desk_follow_resolve_spills "$out_dir/changelog-results-raw.jsonl" "$out_dir/changelog-spill" > "$out_dir/changelog-results.jsonl"
+	desk_resolve_spills "$out_dir/changelog-results-raw.jsonl" "$out_dir/changelog-spill" > "$out_dir/changelog-results.jsonl"
 	local pairs result
 	pairs="$(desk_tool_call_pairs "$out_dir/changelog-uses.jsonl" "$out_dir/changelog-results.jsonl" "$tool")"
 	result="$(jq -c --argjson keys "$keys" --arg me "$account" --argjson since "$since" '

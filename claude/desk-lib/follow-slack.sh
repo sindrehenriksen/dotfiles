@@ -4,13 +4,12 @@
 # by follow.sh; follow-slack.jq decides the reads and parses their results.
 #
 # Read-only, and only through the two read tools the pass config names
-# (`slack.channel_tool`, `slack.thread_tool`), every call pinned by the deny
-# hook to arguments the runner built. The tools come from the account's own
-# Slack connector, so this is the one desk call without --strict-mcp-config:
-# `slack.connector_url` is instead the only MCP server its settings admit
-# (`allowedMcpServers`), and the connectors are waited for before the first
-# turn, which a headless call otherwise starts without.
+# (`slack.channel_tool`, `slack.thread_tool`), each read a restricted call
+# pinned by the deny hook (slack-read.sh).
 set -u
+
+# shellcheck source=slack-read.sh
+source "$DESK_LIB_DIR/slack-read.sh"
 
 DESK_FOLLOW_SLACK_JQ="$DESK_LIB_DIR/follow-slack.jq"
 
@@ -36,55 +35,20 @@ desk_follow_slack_ref() {
 }
 
 # _desk_follow_slack_call <pass> <slack config> <calls json> <out_dir> <n>
-# One restricted call making exactly the reads in <calls> ([{tool: "channel"
-# | "thread", args}]), its tool uses and raw results appended to
-# <out_dir>/slack-uses.jsonl and slack-results-raw.jsonl.
+# One restricted call making exactly the reads in <calls> (slack-read.sh),
+# its cost noted for the run.
 _desk_follow_slack_call() {
-	local pass="$1" cfg="$2" calls="$3" out_dir="$4" n="$5"
-	local channel_tool thread_tool url scratch pinned settings hook out model
-	channel_tool="$(jq -r '.channel_tool' <<< "$cfg")"
-	thread_tool="$(jq -r '.thread_tool' <<< "$cfg")"
-	url="$(jq -r '.connector_url' <<< "$cfg")"
-	hook="${DESK_DENY_HOOK_SCRIPT:-$DESK_LIB_DIR/deny-unlisted-tool.sh}"
-	scratch="$(desk_scratch_dir "$pass-slack")"
-	pinned="$scratch/pinned-args.json"
-	jq -c --arg ct "$channel_tool" --arg tt "$thread_tool" \
-		'{($ct): [.[] | select(.tool == "channel") | .args], ($tt): [.[] | select(.tool == "thread") | .args]}' <<< "$calls" > "$pinned"
-	settings="$scratch/deny-hook-settings.json"
-	jq -n --arg url "$url" \
-		--arg cmd "$(desk_shq "$hook") --pinned $(desk_shq "$pinned") -- $(desk_shq "$channel_tool") $(desk_shq "$thread_tool")" \
-		'{allowedMcpServers: [{serverUrl: $url}],
-		  hooks: {PreToolUse: [{hooks: [{type: "command", command: $cmd, timeout: 10}]}]}}' > "$settings"
-	desk_render_prompt "$(desk_prompt_path "$(jq -r '.prompt' <<< "$cfg")")" \
-		"$(jq -c --arg ct "$channel_tool" --arg tt "$thread_tool" \
-			'{calls: (map((if .tool == "channel" then $ct else $tt end) + " " + (.args | tojson)) | join("\n"))}' <<< "$calls")" > "$scratch/prompt.txt"
-	model="$(jq -r '.model // empty' <<< "$cfg")"
-	out="$out_dir/slack-$n-stream.jsonl"
-	(
-		# A low limit, as for the ticket fetch: a long result is saved to a
-		# file the runner reads and stays out of the call's context.
-		export MAX_MCP_OUTPUT_TOKENS="$(jq -r '.max_output_tokens // 2000' <<< "$cfg")"
-		export MCP_CONNECTION_NONBLOCKING=false
-		desk_call_model --scratch "$scratch" --prompt-file "$scratch/prompt.txt" \
-			--allowed-tools "$channel_tool,$thread_tool" --tools "" --restricted true \
-			--settings "$settings" --max-budget-usd "$(desk_max_budget_usd)" \
-			${model:+--model "$model"} --spill-dir "$out_dir/slack-spill" \
-			--timeout "$(jq -r '.timeout // 300' <<< "$cfg")" \
-			--config-dir "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" --out "$out"
-	) > /dev/null
-	rm -rf "$scratch"
-	desk_follow_note_cost "$out"
-	desk_extract_tool_uses "$out" >> "$out_dir/slack-uses.jsonl"
-	desk_extract_tool_results "$out" >> "$out_dir/slack-results-raw.jsonl"
+	desk_slack_read "$@"
+	desk_follow_note_cost "$4/slack-$5-stream.jsonl"
 }
 
 # _desk_follow_slack_digest <slack config> <out_dir> <final true|false>
 # follow-slack.jq's reading of every result so far; "" when it failed.
 _desk_follow_slack_digest() {
 	local cfg="$1" out_dir="$2" final="$3"
-	_desk_follow_resolve_spills "$out_dir/slack-results-raw.jsonl" "$out_dir/slack-spill" > "$out_dir/slack-results.jsonl"
-	desk_tool_call_pairs "$out_dir/slack-uses.jsonl" "$out_dir/slack-results.jsonl" "$(jq -r '.channel_tool' <<< "$cfg")" > "$out_dir/slack-channel-pairs.json"
-	desk_tool_call_pairs "$out_dir/slack-uses.jsonl" "$out_dir/slack-results.jsonl" "$(jq -r '.thread_tool' <<< "$cfg")" > "$out_dir/slack-thread-pairs.json"
+	desk_slack_resolve "$out_dir"
+	desk_slack_pairs "$cfg" "$out_dir" channel > "$out_dir/slack-channel-pairs.json"
+	desk_slack_pairs "$cfg" "$out_dir" thread > "$out_dir/slack-thread-pairs.json"
 	jq -c --slurpfile cp "$out_dir/slack-channel-pairs.json" --slurpfile tp "$out_dir/slack-thread-pairs.json" --argjson final "$final" \
 		'. + {channel_pairs: $cp[0], thread_pairs: $tp[0], final: $final}' "$out_dir/slack-input.json" \
 		| jq -c --arg mode digest -f "$DESK_FOLLOW_SLACK_JQ" 2> "$out_dir/slack.err"

@@ -249,7 +249,7 @@ $(git -C "$repo" show "HEAD:$f" 2> /dev/null)"
 	[ "$result" = "ok" ] && [ "$id" = "$ticket_status_step_id" ] || return 0
 	# The search over every key is often past the output limit, so its
 	# result is read from the saved file.
-	_desk_follow_resolve_spills "$PASS_SCRATCH/$id-tool-results.jsonl" "$PASS_SCRATCH/$id-spill" \
+	desk_resolve_spills "$PASS_SCRATCH/$id-tool-results.jsonl" "$PASS_SCRATCH/$id-spill" \
 		> "$PASS_SCRATCH/$id-tool-results.resolved" \
 		&& mv -f "$PASS_SCRATCH/$id-tool-results.resolved" "$PASS_SCRATCH/$id-tool-results.jsonl"
 	desk_build_ticket_cache "$PASS_SCRATCH/${id}-tool-uses.jsonl" "$PASS_SCRATCH/${id}-tool-results.jsonl" \
