@@ -141,7 +141,8 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; color: var(--dim); font-size: 12px; overflow: hidden; }
 #strip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
 #strip > span { white-space: nowrap; }
-#strip .sep { color: var(--line); }
+#strip > span[hidden] { display: none; }
+#strip .sep { color: var(--line); margin-right: 8px; }
 #strip[hidden], #strip-off[hidden] { display: none; }
 .kc { display: inline-flex; gap: 3px; align-items: center; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
 .kc .sym { font: 600 12px var(--font); color: var(--fg); }

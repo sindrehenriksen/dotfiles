@@ -455,26 +455,47 @@ $('update').addEventListener('click', () => {
 });
 
 // One line, each kind of key named once: N stands for every place's number
-// key. The hide key leads, so a window too narrow for the rest still shows it.
+// key. Entries are listed most needed first; where the line has no room for
+// them all, the least needed go whole, never cut mid-word. The hide key
+// leads and always stays. Shown in the order of the row, by `at`.
 window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
-  $('strip').innerHTML = [
-    `<span>Ctrl + ${kbd(strip.symbol)}: hide</span>`,
-    `<span>Ctrl + ${N}: stage</span>`,
-    `<span>${esc(move.label)}, ${N}: move</span>`,
-    `<span>Opt + ${N}: card</span>`,
-    `<span>click a card: type there</span>`,
-    `<span>${esc(stageKey)}: to the stage, again: back</span>`,
-    `<span>Ctrl + Tab: type into the next, with Shift: previous</span>`,
-    `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
-    `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
-    ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: the holder` : ''}</span>`),
-    `<span>${N}: the key whose Shift gives a place's number</span>`,
-  ].join('<span class="sep">·</span>');
+  const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
+  const entries = [
+    `Ctrl + ${kbd(strip.symbol)}: hide`,
+    `Ctrl + ${N}: stage`,
+    `click a card: type there`,
+    `${esc(stageKey)}: to the stage, again: back`,
+    `Ctrl + (Shift +) Tab: next / previous`,
+    `${esc(move.label)}, ${N}: move`,
+    `Cmd + ${esc(closeKey)} twice: close`,
+    `Cmd + ${esc(newKey)}: new terminal`,
+    `Opt + ${N}: card`,
+    ...armed,
+    `${N}: the key whose Shift gives a place's number`,
+  ];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, ...armed.map((_, i) => 9 + i), 9 + armed.length];
+  $('strip').innerHTML = entries
+    .map((html, need) => ({ html, need }))
+    .sort((x, y) => at[x.need] - at[y.need])
+    .map(({ html, need }, i) => `<span class="e" data-need="${need}">${i ? '<span class="sep">·</span>' : ''}${html}</span>`)
+    .join('');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
   draw();
+  fitStrip();
 });
+function fitStrip() {
+  const el = $('strip');
+  const all = [...el.querySelectorAll('.e')];
+  for (const e of all) e.hidden = false;
+  const byNeed = all.sort((a, b) => b.dataset.need - a.dataset.need);
+  for (const e of byNeed) {
+    if (el.scrollWidth <= el.clientWidth || e.dataset.need === '0') break;
+    e.hidden = true;
+  }
+}
+new ResizeObserver(fitStrip).observe($('strip'));
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

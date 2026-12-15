@@ -174,7 +174,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 
 - The notes are a terminal like any other: an editor on the notes file, opened on a state dir's first start, in the first free place, and moved, closed and restored as any terminal is. Quitting the editor leaves its shell, as quitting Claude Code does, rather than starting it again: an editor started again on its own hid a quit typed twice behind a blank card.
 - A move is Cmd + m, then a plain place key: the staged terminal trades places with that place's, as in the Hammerspoon layout picker. While it waits, the stage's head says what to press; Esc cancels, any other key cancels and does what it always does; no timeout.
-- The key strip is one line naming each kind of key once (N for any place's number key), shown until hidden, toggled by one key; a narrow window clips it.
+- The key strip is one line naming each kind of key once (N for any place's number key), shown until hidden, toggled by one key. Where it has no room, it drops whole entries, the least needed first (what N is, update, restart, Opt's card, a new terminal, close, move, Ctrl + Tab, Ctrl + Return, a click, staging), never cutting one mid-word; the hide key always stays.
 - The key log (`--log-keys`) is a test aid and goes to its file only, named as the strip names keys.
 - Nothing moves on its own: guidance sits in the stage's head, nothing pulses, and an unchanged poll draws nothing. The one exception is a card changing group, which is what grouping by warmth is for; it waits until the new group has held and nobody is typing into a card or reaching for one, and it jumps rather than slides.
 - Restore saves enough state to bring sessions back by command or with Claude's help.
