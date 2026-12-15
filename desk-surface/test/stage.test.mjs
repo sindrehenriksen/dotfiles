@@ -71,6 +71,16 @@ test('one resize per pty per change: an unchanged size sends nothing', () => {
   assert.deepEqual(resizes(['x'], new Map(), () => null), []);
 });
 
+test("on what the window does, a pty is compared with its size on the server, not the window's cache", () => {
+  const applied = new Map([['a', { cols: 140, rows: 60 }], ['n', { cols: 140, rows: 60 }]]);
+  const actual = new Map([['a', { cols: 71, rows: 53 }], ['n', { cols: 140, rows: 60 }]]);
+  const want = () => ({ cols: 140, rows: 60 });
+  assert.deepEqual(resizes(['a', 'n'], applied, want), []);
+  assert.deepEqual(resizes(['a', 'n'], applied, want, actual), [['a', { cols: 140, rows: 60 }]]);
+  // One the server has not said a size for yet is compared with the cache.
+  assert.deepEqual(resizes(['a', 'x'], new Map([['x', { cols: 1, rows: 1 }]]), want, new Map([['a', { cols: 140, rows: 60 }]])), [['x', { cols: 140, rows: 60 }]]);
+});
+
 test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {
   const known = [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }];
   // The ring holds output 300 to 1000: it starts at 120x40, then two changes.

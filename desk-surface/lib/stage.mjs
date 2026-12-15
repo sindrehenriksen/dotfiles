@@ -46,11 +46,11 @@ export function ptySize({ id, kind, stage, typing, grid, card }) {
 
 // What changed since `applied`: the ptys to resize, as [id, size], one each.
 // `applied` is a Map of the sizes last sent, which the caller updates.
-export function resizes(ids, applied, sizeOf) {
+export function resizes(ids, applied, sizeOf, actual = null) {
   const out = [];
   for (const id of ids) {
     const want = sizeOf(id);
-    const had = applied.get(id);
+    const had = actual?.get(id) ?? applied.get(id);
     if (!want || (had && had.cols === want.cols && had.rows === want.rows)) continue;
     out.push([id, want]);
   }

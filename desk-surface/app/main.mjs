@@ -246,6 +246,7 @@ function windowMoved() {
   winTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return;
     sendScreen();
+    applySizes('window');
     const bounds = win.getBounds();
     d = { ...d, win: { bounds, display: screen.getDisplayMatching(bounds).id } };
     save();
@@ -285,7 +286,9 @@ function update(next) {
 // the stage's, or its card's. Only what changed is resized, once, and the
 // page told the sizes its own terminals take.
 // A pty found at a size other than the one this window gave it is given it
-// again (lib/stage.mjs, strayed).
+// again: at once on anything the window does (a resize, a reload, focus),
+// against each pty's size as the server last said; on a poll, once it has
+// held for two (lib/stage.mjs, strayed).
 let differs = new Map();
 function healSizes(list) {
   const r = strayed(list, applied, differs);
@@ -317,7 +320,8 @@ async function sizeNow(why) {
     if (!c || c.state === 'gone' || c.state === 'exited') return null;
     return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, grid, card: cardGrids[id] ?? null });
   };
-  const todo = resizes([...watched.keys()], applied, sizeOf);
+  const actual = why === 'poll' ? null : new Map(lastCards.filter((c) => Number.isInteger(c.cols) && Number.isInteger(c.rows)).map((c) => [c.id, { cols: c.cols, rows: c.rows }]));
+  const todo = resizes([...watched.keys()], applied, sizeOf, actual);
   for (const [id, size] of todo) {
     applied.set(id, size);
     await server.request({ op: 'resize', id, ...size }).catch((e) => logError('resize-failed', e, { id }));
@@ -721,9 +725,7 @@ ipcMain.on('input', (_e, { id, data }) => {
 // The stage's size: every pty not shown in its card takes it, so a session
 // comes on the stage without a redraw at a new width.
 ipcMain.on('size', (_e, { box, cell }) => {
-  const next = fit(box, cell);
-  if (grid && next.cols === grid.cols && next.rows === grid.rows) return;
-  grid = next;
+  grid = fit(box, cell);
   applySoon('stage');
 });
 
@@ -875,6 +877,7 @@ function createWindow() {
   // The title is the window's (marks), not the page's.
   win.on('page-title-updated', (e) => e.preventDefault());
   win.on('focus', () => {
+    applySizes('focus');
     if (!stageUnseen) return;
     stageUnseen = false;
     marks();
