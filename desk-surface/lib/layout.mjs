@@ -5,22 +5,32 @@
 //   width, height   the page's size
 //   screen          the width of the screen the window is on
 //
-// The stage is at most half the screen, not the window: a window over the
-// whole screen gives the cards the rest rather than a stage of 200 columns,
-// while a window of half the screen or less keeps the stage it had, with
-// the cards at 30% of the window. Under 760 px the cards take a narrow
-// column, and under 520 px none, the stage the whole width. The tile area
-// takes 18% of the height under the stage (140 to 220 px), and none in a
-// window under 600 px high, where every row goes to the stage.
+// The stage takes at most a third of the screen and the cards the rest;
+// once the cards have as much as the stage, any width further is shared
+// evenly. The window is meant to sit on two thirds of the screen, which so
+// gives the stage and the cards a third each, and a window over the whole
+// screen is split down the middle. The third is half of what a window on
+// two thirds of the screen leaves the two columns, after the window
+// manager's margins around it (EDGE, as hammerspoon/init.lua's GAP places
+// it) and the page's own padding, so that there the two come out equal.
+//
+// A narrower window keeps the stage at its third and gives the cards what
+// is left, down to a card column of 30% of the window (320 to 620 px);
+// under 760 px wide the cards take a narrow column, and under 520 px none,
+// the stage the whole width. The tile area takes 18% of the height under
+// the stage (140 to 220 px), and none in a window under 600 px high, where
+// every row goes to the stage.
 
 const PAD = 10; // main's padding left and right, and the gap between
+const EDGE = 15; // the margins left and right of a window placed on two thirds of a screen
 
 const tilesFor = (height) => (height < 600 ? 0 : Math.min(220, Math.max(140, Math.round(height * 0.18))));
 
 export function layout({ width, height, screen }) {
   if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles: tilesFor(height) };
   const room = width - 3 * PAD;
+  const third = (((screen || width) * 2) / 3 - EDGE - 3 * PAD) / 2;
   const cardsMin = width < 760 ? 200 : Math.min(620, Math.max(320, Math.round(width * 0.3)));
-  const stage = Math.max(0, Math.min(Math.round((screen || width) / 2), room - cardsMin));
+  const stage = Math.max(0, Math.round(Math.min(Math.max(third, room / 2), room - cardsMin)));
   return { stage, cards: room - stage, tiles: tilesFor(height) };
 }

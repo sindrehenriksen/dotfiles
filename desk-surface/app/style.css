@@ -17,7 +17,7 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.35 -apple-system, system-ui, sans-serif; overflow: hidden; }
 body { display: flex; flex-direction: column; }
 /* The stage's width and the tile area's height are the page's to set
-   (lib/layout.mjs): the stage at most half the screen, the cards the rest,
+   (lib/layout.mjs): the stage at most a third of the screen, the cards the rest,
    the tiles under the stage. */
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--stage-w, minmax(0, 1fr)) var(--cards-w, clamp(320px, 30%, 620px)); grid-template-rows: minmax(0, 1fr) var(--tiles-h, 0px); gap: 10px; padding: 10px 10px 0; }
 main.no-tiles { grid-template-rows: minmax(0, 1fr); }
