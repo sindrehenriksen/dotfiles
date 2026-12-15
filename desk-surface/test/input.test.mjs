@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -93,4 +93,17 @@ test('a link opens only for http, https and mailto, and the log keeps its scheme
   assert.deepEqual(openable('http://localhost:5173/x'), { scheme: 'http', host: 'localhost' });
   assert.deepEqual(openable('mailto:Someone@Example.org?subject=hi'), { scheme: 'mailto', host: 'example.org' });
   for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'vscode://file/x', 'slack://open', 'ssh://host', 'data:text/html,x', 'https://', 'not a url', '']) assert.equal(openable(bad), null, bad);
+});
+
+test('what the wheel may send a card it scrolls: wheel reports and up and down arrows, nothing else', () => {
+  assert.ok(isWheelData('\x1b[<64;10;5M\x1b[<64;10;5M'));
+  assert.ok(isWheelData('\x1b[<65;1;1M'));
+  assert.ok(isWheelData('\x1b[<80;3;4M'));
+  assert.ok(isWheelData('\x1b[M`!!'));
+  assert.ok(isWheelData('\x1b[A\x1b[A\x1bOB'));
+  assert.ok(!isWheelData('\x1b[<0;10;5M'));
+  assert.ok(!isWheelData('\x1b[<64;10;5Mrm -rf ~\r'));
+  assert.ok(!isWheelData('\r'));
+  assert.ok(!isWheelData('\x1b[C'));
+  assert.ok(!isWheelData(''));
 });

@@ -76,6 +76,14 @@ export function wheelAction(rows, { mouse, alternate, appCursor }) {
   return { scroll: rows };
 }
 
+// Whether `data` is only what wheelAction makes of the wheel: wheel reports
+// (buttons 64 and 65, any modifiers, in the SGR, urxvt or X10 encoding) or
+// up and down arrow keys. What the wheel sends a terminal that is neither
+// staged nor typed into (a card scrolled) is held to this, so the wheel
+// there can type nothing else.
+const WHEEL = /^(?:\x1b\[<(?:6[4-9]|[78]\d|9[0-5]);\d+;\d+M|\x1b\[(?:9[6-9]|1[01]\d|12[0-7]);\d+;\d+M|\x1b\[M[\x60-\x7f][\x21-\uffff][\x21-\uffff]|\x1b[[O][AB])+$/;
+export const isWheelData = (data) => typeof data === 'string' && WHEEL.test(data);
+
 // A drop, as Ghostty 1.4 takes one (NSPasteboard.getOpinionatedStringContents
 // and Ghostty.Shell.escape): each file as its path with a backslash before
 // every character a shell reads specially, several joined by one space and

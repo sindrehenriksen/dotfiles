@@ -61,6 +61,7 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | Ctrl + Return | the card typed into goes on the stage, and the typing with it; pressed on the stage, the terminal staged before comes back, so a second press undoes the first. It never reaches the terminal: xterm.js sent it as a plain Return, and Claude Code's send-now is still Ctrl + x, Ctrl + s |
 | Opt + N | open or close that card's last lines, or give a shell's or an editor's card more room |
 | Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
+| Wheel, trackpad over a card | a card drawn as its terminal's screen (a shell's, an editor's, a Claude Code session's typed into) scrolls as the stage does: wheel reports to a program that asked for the mouse (Claude Code's own scroll), arrow keys to one on the alternate screen that did not, else the scrollback, which the card shows until it is at the bottom again. A session's summary card has no screen to scroll and takes no wheel: click it, or stage it. The typing and the stage stay where they were |
 | Cmd + click a link | open it in the default browser (http, https, mailto), as in Ghostty; in Claude Code's fullscreen mode, and in a Claude Code card typed into, a plain click opens it too, as Claude Code does in Ghostty |
 | Drop files | their paths typed into the terminal dropped on, as Ghostty types them: on the stage, the staged one; on a card, its terminal, the card saying so when not typed into |
 | Ctrl + & | show or hide the key strip |

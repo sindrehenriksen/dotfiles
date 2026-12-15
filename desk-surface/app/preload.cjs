@@ -1,4 +1,4 @@
-// The page's only way to the main process: named channels in, nine sends out,
+// The page's only way to the main process: named channels in, ten sends out,
 // and a dropped file's path, which the sandboxed page cannot read itself.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('desk', {
     if (CHANNELS.has(channel)) ipcRenderer.on(channel, (_e, msg) => fn(msg));
   },
   input: (id, data) => ipcRenderer.send('input', { id, data }),
+  wheelInput: (id, data) => ipcRenderer.send('wheel-input', { id, data }),
   size: (box, cell) => ipcRenderer.send('size', { box, cell }),
   cardSizes: (sizes) => ipcRenderer.send('card-sizes', sizes),
   click: (place, kind, at) => ipcRenderer.send('click', { place, kind, at }),

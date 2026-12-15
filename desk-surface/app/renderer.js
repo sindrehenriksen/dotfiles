@@ -103,7 +103,8 @@ function termFor(id) {
   term.open(el);
   withLigatures(term);
   if (window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(e, uri, 'text')));
-  term.onData((data) => window.desk.input(id, data));
+  // What the wheel sends a card's terminal goes its own way (cardWheel).
+  term.onData((data) => (wheeling === id ? window.desk.wheelInput(id, data) : window.desk.input(id, data)));
   term.attachCustomKeyEventHandler((e) => {
     const data = input?.keyData(e, cards.get(id)?.kind);
     if (data == null) return true;
@@ -134,35 +135,79 @@ function termFor(id) {
 // encoder, for the encoding the program asked for; that and the pointer's
 // cell are internal API, as cellSize's cell is, and without them the event
 // stays xterm.js's. Sideways and Shift scrolling stay xterm.js's too.
+// A card drawn as its terminal's screen (a shell's, an editor's, a Claude
+// Code session's typed into) scrolls the same way (`card`: its live view),
+// the pointer's cell read off the view; what that sends its program goes by
+// `wheeling`, which the main process takes for any terminal running, held
+// to wheel reports and arrow keys (lib/input.mjs, isWheelData). Typing and
+// the stage stay where they were.
 const wheelLeft = new Map();
-function wheel(id, term, e) {
+let wheeling = null;
+const scrolledBack = new Set();
+function wheel(id, term, e, card = null) {
   if (!input || e.shiftKey || !e.deltaY) return;
   const core = term._core;
   const mouse = term.modes.mouseTrackingMode !== 'none';
-  if (mouse && !(core?.coreMouseService?.triggerMouseEvent && core._mouseService?.getMouseReportCoords)) return;
+  if (mouse && !(core?.coreMouseService?.triggerMouseEvent && (card || core._mouseService?.getMouseReportCoords))) return;
+  const cell = card ? cardCell?.height : cellSize(term).height;
+  if (!(cell > 0)) return;
   e.preventDefault();
   e.stopPropagation();
-  const cell = cellSize(term).height;
-  const r = input.wheelRows(wheelLeft.get(id) ?? 0, e, { cell, dpr: window.devicePixelRatio || 1, scroll: look?.scroll, rows: term.rows });
+  const rows = card ? Math.min(term.rows, cardFits.get(id)?.rows ?? term.rows) : term.rows;
+  const r = input.wheelRows(wheelLeft.get(id) ?? 0, e, { cell, dpr: window.devicePixelRatio || 1, scroll: look?.scroll, rows });
   wheelLeft.set(id, r.pending);
   const a = input.wheelAction(r.rows, { mouse, alternate: term.buffer.active.type === 'alternate', appCursor: term.modes.applicationCursorKeysMode });
-  gesture(e, r.rows, mouse ? 'reports' : a?.keys ? 'keys' : 'scrollback', cell);
+  gesture(e, r.rows, mouse ? 'reports' : a?.keys ? 'keys' : 'scrollback', cell, card ? 'card' : 'stage');
   if (!a) return;
-  if (a.scroll) term.scrollLines(a.scroll);
-  else if (a.keys) term.input(a.keys, true);
-  else {
-    const at = core._mouseService.getMouseReportCoords(e, core.screenElement);
-    if (!at) return;
-    for (let i = 0; i < a.reports; i++) core.coreMouseService.triggerMouseEvent({ col: at.col, row: at.row, x: at.x, y: at.y, button: 4, action: a.up ? 0 : 1, ctrl: e.ctrlKey, alt: e.altKey, shift: false });
+  wheeling = card ? id : null;
+  try {
+    if (a.scroll) {
+      term.scrollLines(a.scroll);
+      if (card) scrolledBack.add(id);
+    } else if (a.keys) term.input(a.keys, true);
+    else {
+      const at = card ? cardCellAt(id, term, card, e) : core._mouseService.getMouseReportCoords(e, core.screenElement);
+      if (!at) return;
+      for (let i = 0; i < a.reports; i++) core.coreMouseService.triggerMouseEvent({ col: at.col, row: at.row, x: at.x, y: at.y, button: 4, action: a.up ? 0 : 1, ctrl: e.ctrlKey, alt: e.altKey, shift: false });
+    }
+  } finally {
+    wheeling = null;
   }
+  if (card) fillLiveSoon();
 }
+
+// The terminal cell under the pointer in a card's live view, as
+// getMouseReportCoords gives it on the stage: 0-based, with its px.
+function cardCellAt(id, term, el, e) {
+  if (!cardCell) return null;
+  const box = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const x = Math.max(0, e.clientX - box.left - parseFloat(cs.paddingLeft));
+  const y = Math.max(0, e.clientY - box.top - parseFloat(cs.paddingTop));
+  const col = Math.min(term.cols - 1, Math.floor(x / cardCell.width));
+  const row = Math.min(term.rows - 1, Math.floor(y / cardCell.height) + (liveStart.get(id) ?? 0));
+  return { col, row, x, y };
+}
+
+// The wheel over a card. A Claude Code session's summary card, not typed
+// into, shows no screen to scroll: the wheel does nothing there (click it,
+// or stage it, for its screen).
+$('places').addEventListener(
+  'wheel',
+  (e) => {
+    const live = e.target.closest?.('[data-live]');
+    const t = live && terms.get(live.dataset.live);
+    if (t) wheel(live.dataset.live, t.term, e, live);
+  },
+  { capture: true, passive: false },
+);
 
 // One log line per scroll gesture (events less than half a second apart):
 // what the device sent and the rows it made, so a scroll that feels wrong
 // can be checked against the numbers.
 let scrolled = null;
-function gesture(e, rows, as, cell) {
-  const g = (scrolled ??= { events: 0, ticks: 0, deltaY: 0, rows: 0, maxDeltaY: 0, wheelDeltaY: e.wheelDeltaY, deltaMode: e.deltaMode, as, cell, dpr: window.devicePixelRatio || 1 });
+function gesture(e, rows, as, cell, on) {
+  const g = (scrolled ??= { events: 0, ticks: 0, deltaY: 0, rows: 0, maxDeltaY: 0, wheelDeltaY: e.wheelDeltaY, deltaMode: e.deltaMode, as, cell, on, dpr: window.devicePixelRatio || 1 });
   g.events++;
   if (input.isTick(e)) g.ticks++;
   g.deltaY += e.deltaY;
@@ -548,6 +593,8 @@ function moveLine() {
 // by fillLive, apart from the card's own drawing, so that a keystroke
 // redraws only this.
 const live = new Set();
+// The screen row each live view starts at, for the wheel's cell.
+const liveStart = new Map();
 const liveTail = (id) => (live.add(id), `<div class="tail live" data-live="${esc(id)}"></div>`);
 
 function liveHtml(id, fits) {
@@ -558,11 +605,25 @@ function liveHtml(id, fits) {
   const cy = b.cursorY;
   const fmt = d.typing === id && cards.get(id)?.kind === 'claude' ? linked : esc;
   const shown = Math.max(1, Math.min(term.rows, fits?.rows ?? term.rows));
+  // Scrolled back by the wheel over the card (a shell's scrollback): the
+  // viewport's last rows, without the cursor, until it is at the bottom
+  // again; typing brings it there.
+  if (b.viewportY >= b.baseY) scrolledBack.delete(id);
+  else if (scrolledBack.has(id)) {
+    liveStart.set(id, term.rows - shown);
+    const rows = [];
+    for (let k = 0; k < shown; k++) {
+      const t = b.getLine(b.viewportY + term.rows - shown + k)?.translateToString(true) ?? '';
+      rows.push(`<div>${t ? fmt(t) : ' '}</div>`);
+    }
+    return rows.join('');
+  }
   // As low on the screen as still shows the cursor: the whole screen when
   // it fits the card.
   let last = term.rows - 1;
   while (last > cy && !line(last)?.translateToString(true).trim()) last--;
   const start = Math.max(0, Math.min(cy, last - shown + 1));
+  liveStart.set(id, start);
   const out = [];
   for (let y = start; y < start + shown; y++) {
     const l = line(y);

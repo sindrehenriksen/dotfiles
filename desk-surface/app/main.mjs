@@ -46,7 +46,7 @@ import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
-import { openable } from '../lib/input.mjs';
+import { openable, isWheelData } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -717,6 +717,19 @@ ipcMain.on('column', (_e, ids) => {
   if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) column = ids;
 });
 
+// The wheel over a card drawn as its terminal (app/renderer.js, wheel): to
+// any terminal running, staged, typed into or not, but only wheel reports
+// and up and down arrows (lib/input.mjs, isWheelData), so a card scrolled
+// takes nothing typed.
+ipcMain.on('wheel-input', (_e, { id, data } = {}) => {
+  if (!isWheelData(data)) return dropped(id, String(data ?? ''), 'not wheel input');
+  if (!server) return dropped(id, data, 'no server');
+  if (!watched.has(id)) return dropped(id, data, 'session not shown');
+  const c = lastCards.find((x) => x.id === id);
+  if (c?.state === 'exited' || c?.state === 'gone') return dropped(id, data, c.state);
+  send(id, data);
+});
+
 // The stage's size: every pty not shown in its card takes it, so a session
 // comes on the stage without a redraw at a new width.
 ipcMain.on('size', (_e, { box, cell }) => {
@@ -802,11 +815,11 @@ ipcMain.on('drop', (_e, m) => {
 
 // What the page notes for the log: a scroll gesture's numbers, and nothing
 // it was not asked for.
-const NOTE_FIELDS = { wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'cell', 'dpr'] };
+const NOTE_FIELDS = { wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'on', 'cell', 'dpr'] };
 ipcMain.on('note', (_e, { event, fields }) => {
   const keys = NOTE_FIELDS[event];
   if (!keys || !fields) return;
-  log(event, Object.fromEntries(keys.filter((k) => typeof fields[k] === 'number' || (k === 'as' && typeof fields[k] === 'string')).map((k) => [k, fields[k]])));
+  log(event, Object.fromEntries(keys.filter((k) => typeof fields[k] === 'number' || ((k === 'as' || k === 'on') && typeof fields[k] === 'string')).map((k) => [k, fields[k]])));
 });
 
 // The stage's look, read from the Ghostty config each time the page loads
