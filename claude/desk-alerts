@@ -19,8 +19,8 @@
 # and writes <dir>/alerts.json, in the tile contract (desk-surface/lib/
 # tiles.mjs) with health only, and its own state, <dir>/alerts-state.json.
 # Prints one line of JSON for the server's log: how many alerts, how many
-# open, what else the channels held by kind, the reads that failed and the
-# cost. Never a message's text. Exits 1 when a read failed (what it would
+# unmarked, how many advisories, what else the channels held by kind, the
+# reads that failed and the cost. Never a message's text. Exits 1 when a read failed (what it would
 # have said is kept from the last run), 2 when it cannot run.
 #
 # Read-only: one restricted call reads the channels, a second, when needed,

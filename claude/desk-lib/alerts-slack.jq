@@ -14,9 +14,15 @@
 # application's error alert). Everything else in the channels is counted by
 # kind for the log and left out: a Slackbot copy of a mail, a broadcast
 # (escalations tag the channel), a Service Health notice, anything else.
+# An alert whose rule is an advisory (its name says "advisory", or the post
+# says "Severity: sev4") is only counted, as one to read: it asks nobody to
+# act, so it is never one left unmarked.
 #
 # Its status is the furthest reaction on it: :eyes: looking,
-# :hammer_and_wrench: in progress, a check done; none, open. Who claimed it
+# :hammer_and_wrench: in progress, a check done; none, unmarked: nobody
+# recorded a close, which says nothing of whether one is due. A "resolved"
+# post that follows says the metric dropped, not that anyone checked, so it
+# closes nothing; only the lookback takes an alert off. Who claimed it
 # is whoever added that reaction, which only a reactions read names, so one
 # is made when the reactions the channel read shows have changed. Its
 # impact is the ops bot's read, the headline of the last thread reply that
@@ -43,10 +49,16 @@ def kind:
 	  elif (.body | test("Service Health"; "i")) then "service health"
 	  else "other" end;
 
-def title: first_line | sub("^:[a-z0-9_+-]+:\\s*"; "") | gsub("\\*"; "") | oneline(120);
+# A monitor rule's resource is often a subscription id, which says nothing
+# on the tile.
+def title: first_line | sub("^:[a-z0-9_+-]+:\\s*"; "") | gsub("\\*"; "")
+	| sub("\\s*\\([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\\)\\s*$"; "") | oneline(120);
+
+def severity: (capture("(?i)severity\\W*sev\\s*(?<n>[0-9])") | .n | tonumber) // null;
+def advisory: (.body | first_line | test("advisory"; "i")) or ((.body | severity) == 4);
 
 def rank: . as $n | {check: 3, white_check_mark: 3, heavy_check_mark: 3, hammer_and_wrench: 2, eyes: 1} | .[$n] // 0;
-def status_of($rank): ["open", "looking", "in progress", "done"][$rank];
+def status_of($rank): ["unmarked", "looking", "in progress", "done"][$rank];
 
 # A reactions read: [{name, users: [<name>]}], or null when it is not one.
 def reactions_read:
@@ -70,14 +82,16 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
 | ($in.thread_pairs // []) as $tp
 | ($in.reactions_pairs // []) as $rp
 
-# Each channel's read: its alert posts, or null when the read failed.
+# Each channel's read: its alert posts and how many advisories, or not ok
+# when the read failed.
 | [$in.channels[] as $c
    | (result_of($cp; chan_args($c)) | if . == null then null else (.text | blob) end) as $b
    | if $b == null or ($b.messages | test("^Channel: ") | not) then {channel: $c, ok: false}
      else ($b.messages | channel_msgs) as $r
+     | [$r.msgs[] | select((.ts | epoch) >= $from and (.ts | epoch) <= $in.now + 60) | select(kind == "alert")] as $p
      | {channel: $c, ok: true, name: $r.name,
         kinds: ($r.msgs | map(select((.ts | epoch) >= $from) | kind) | group_by(.) | map({(.[0]): length}) | add // {}),
-        posts: [$r.msgs[] | select((.ts | epoch) >= $from and (.ts | epoch) <= $in.now + 60) | select(kind == "alert")]}
+        posts: [$p[] | select(advisory | not)], advisories: ([$p[] | select(advisory)] | length)}
      end] as $reads
 
 | [$reads[] | select(.ok) | .channel as $c | .posts[]
@@ -107,9 +121,10 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
       claim: $cl.claim, rsig: $cl.rsig, impact: $im.impact, tsig: $im.tsig,
       want_reactions: $cl.want, want_thread: $im.want}] as $alerts
 
-# A channel whose read failed keeps its alerts from the last run.
+# A channel whose read failed keeps its alerts and advisories from the last run.
 | ([$reads[] | select(.ok | not) | .channel] as $failed
    | [$prev | to_entries[] | .value as $v | select(($failed | index($v.channel)) != null and ($v.ts | epoch) >= $from) | $v]) as $kept
+| ([$reads[] | {(.channel): (if .ok then .advisories else ($in.state.advisories[.channel] // 0) end)}] | add // {}) as $adv
 
 # The channels first: what else to read depends on them.
 # A channel read that failed is asked for once more with them.
@@ -123,7 +138,9 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
 | (if $in.final then [] else $more end) as $calls
 
 | ($alerts + $kept | map(del(.want_reactions, .want_thread, .key)) | sort_by(.ts) | reverse) as $all
-| ($all | map(select(.status != "done")) | length) as $open
+| [$all[] | select(.status != "done")] as $notdone
+| ($notdone | length) as $open
+| ([$adv[]] | add // 0) as $advisories
 | ($in.lookback_hours // 168) as $lh
 | {calls: $calls,
    tile: {version: 1, at: ($in.now | todate),
@@ -133,12 +150,15 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
        summary: ("\($all | length) in the last \(if $lh % 24 == 0 then "\($lh / 24) days" else "\($lh) hours" end)"
          + ([$reads[] | select(.ok | not)] | length | if . > 0 then " · \(.) channel read(s) failed, shown as last read" else "" end)),
        url: (if ($in.workspace_url // "") == "" then null else "\($in.workspace_url | sub("/+$"; ""))/archives/\($in.channels[0])" end),
-       alerts: {open: $open,
-         # Open ones first, so a done one never hides one still open.
-         newest: ([$all[] | select(.status != "done")] + [$all[] | select(.status == "done")]
+       # Not "open": a post without a check says only that nobody recorded a close.
+       alerts: {open: $open, openLabel: "unmarked",
+         oldestOpenAt: ($notdone | map(.ts | epoch) | min | if . == null then null else todate end),
+         advisories: $advisories,
+         # Those not done first, so a done one never hides one that is not.
+         newest: ($notdone + [$all[] | select(.status == "done")]
            | map({at: (.ts | epoch | todate), title, claimedBy: .claim, status, impact, url: link($in.workspace_url; .channel; .ts)}))}}},
-   state: {items: ($all | map({key: "\(.channel):\(.ts)", value: .}) | from_entries)},
-   log: {alerts: ($all | length), open: $open,
+   state: {items: ($all | map({key: "\(.channel):\(.ts)", value: .}) | from_entries), advisories: $adv},
+   log: {alerts: ($all | length), unmarked: $open, advisories: $advisories,
      skipped: ([$reads[] | select(.ok) | .kinds | del(.alert) | to_entries[]] | group_by(.key) | map({(.[0].key): (map(.value) | add)}) | add // {}),
      failed: {channels: ([$reads[] | select(.ok | not)] | length),
        reactions: ([$alerts[] | select(.want_reactions)] | length), threads: ([$alerts[] | select(.want_thread)] | length)}}}

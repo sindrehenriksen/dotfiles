@@ -1072,7 +1072,7 @@ async function readTiles(force = false) {
     }
     // The alerts' health stands in for the dashboard's.
     if (set.alerts) {
-      let health = { title: 'alerts', status: null, summary: 'not read yet', url: null, open: 0, newest: [] };
+      let health = { title: 'alerts', status: null, summary: 'not read yet', url: null, open: 0, openLabel: 'unmarked', oldest: null, advisories: 0, newest: [] };
       try {
         const a = tiles.parse(await fs.promises.readFile(alertsFile, 'utf8'));
         if (a.error) throw new Error(a.error);

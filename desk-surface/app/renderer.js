@@ -233,7 +233,8 @@ function healthTile(h) {
   const alerts = h.newest
     .map((a) => {
       // What is done about it first, the title last, where a narrow tile cuts.
-      const bits = [esc(a.status), a.claimedBy ? esc(a.claimedBy) : 'unclaimed'].join(' · ');
+      // Unmarked says there is no reaction, so no "unclaimed" beside it.
+      const bits = [esc(a.status), a.claimedBy ? esc(a.claimedBy) : a.status === 'unmarked' ? null : 'unclaimed'].filter(Boolean).join(' · ');
       const hurt = a.endUsersAffected ? ' <b class="hurt">end users affected</b>' : '';
       const title = a.url ? `<a data-href="${esc(a.url)}">${esc(a.title)}</a>` : esc(a.title);
       // A bot's judgement of what it does, in its words and marked as its.
@@ -242,7 +243,9 @@ function healthTile(h) {
     })
     .join('');
   const status = h.status ? `<span class="health ${h.status}">${h.status}</span>` : '';
-  return `<div class="tile"><div class="h"><b>${esc(h.title)}</b>${status}<span>${h.open} open</span><span class="st">${dashLink(h.url)}</span></div>${h.summary ? `<div class="dim one">${esc(h.summary)}</div>` : ''}${alerts || '<div class="dim">no alerts</div>'}</div>`;
+  const count = `${h.open} ${esc(h.openLabel ?? 'open')}${h.open && h.oldest ? ` · oldest ${esc(h.oldest)}` : ''}`;
+  const advisories = h.advisories ? `<span class="dim">${h.advisories} ${h.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
+  return `<div class="tile"><div class="h"><b>${esc(h.title)}</b>${status}<span>${count}</span>${advisories}<span class="st">${dashLink(h.url)}</span></div>${h.summary ? `<div class="dim one">${esc(h.summary)}</div>` : ''}${alerts || '<div class="dim">no alerts</div>'}</div>`;
 }
 function usageTile(u) {
   const max = Math.max(1, ...u.hours.map((x) => x.count));

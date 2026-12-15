@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, sourceOf, seatName, seatWindows, left } from '../lib/tiles.mjs';
+import { parse, sourceOf, seatName, seatWindows, left, ago } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
@@ -60,6 +60,15 @@ test('with no open count, the alerts not done are counted; names and links are c
   assert.equal(t.health.open, 1);
   assert.equal(t.health.url, null);
   assert.equal(t.health.title, 'health');
+});
+
+test('the count says what it counts, and the oldest of them as an age; advisories apart', () => {
+  const alerts = { open: 2, openLabel: 'unmarked', oldestOpenAt: '2026-12-08T08:00:00Z', advisories: 3, newest: [{ title: 'a', status: 'unmarked' }] };
+  const t = parse(JSON.stringify({ version: 1, health: { alerts } }), now);
+  assert.deepEqual([t.health.open, t.health.openLabel, t.health.oldest, t.health.advisories, t.health.newest[0].status], [2, 'unmarked', '7 d', 3, 'unmarked']);
+  const plain = parse(JSON.stringify({ version: 1, health: { alerts: { advisories: -1 } } }), now);
+  assert.deepEqual([plain.health.openLabel, plain.health.oldest, plain.health.advisories], ['open', null, 0]);
+  assert.deepEqual([ago(30 * 60000), ago(5 * 3600000 + 1), ago(36 * 3600000), ago(-5)], ['30 min', '5 h', '1 d', '0 min']);
 });
 
 test('the source setting: a file in the state dir or absolute, an http(s) URL, or nothing', () => {

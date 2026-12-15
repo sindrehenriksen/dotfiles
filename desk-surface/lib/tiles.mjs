@@ -13,10 +13,13 @@
 //       "summary": "one line",
 //       "url": "https://…",               the dashboard, for "open dashboard ↗"
 //       "alerts": {
-//         "open": 2,                      how many are open
+//         "open": 2,                      how many are not done
+//         "openLabel": "open",            what to call them ("unmarked" from Slack)
+//         "oldestOpenAt": "…",            the oldest of them, shown as its age
+//         "advisories": 1,                notices to read, apart from the alerts
 //         "newest": [                     newest first; the first three show
 //           { "at": "…", "title": "…", "claimedBy": "a name" | null,
-//             "status": "open" | "looking" | "in progress" | "done" | "live",
+//             "status": "open" | "unmarked" | "looking" | "in progress" | "done" | "live",
 //             "endUsersAffected": true,
 //             "impact": "what a bot judged it does, in its words",
 //             "url": "https://…" } ] } },
@@ -25,11 +28,13 @@
 //       "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } }
 //
 // Only http and https links are kept. Hours are those that have ended, the
-// last 24 of them; a later one is the hour still running, left out.
+// last 24 of them; a later one is the hour still running, left out. The
+// oldest one not done is given as its age (`ago`) at the time of parsing.
 
 export const VERSION = 1;
 const STATUS = new Set(['ok', 'degraded', 'down']);
-const ALERT_STATUS = new Set(['open', 'looking', 'in progress', 'done', 'live']);
+const ALERT_STATUS = new Set(['open', 'unmarked', 'looking', 'in progress', 'done', 'live']);
+const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
 const text = (v, max = 160) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const time = (v) => {
@@ -77,7 +82,10 @@ export function parse(raw, now = Date.now()) {
       status: STATUS.has(h.status) ? h.status : null,
       summary: text(h.summary),
       url: link(h.url),
-      open: Number.isInteger(a.open) && a.open >= 0 ? a.open : newest.filter((x) => x.status !== 'done').length,
+      open: count(a.open) ?? newest.filter((x) => x.status !== 'done').length,
+      openLabel: text(a.openLabel, 20) ?? 'open',
+      oldest: time(a.oldestOpenAt) == null ? null : ago(now - time(a.oldestOpenAt)),
+      advisories: count(a.advisories) ?? 0,
       newest,
     };
   }
@@ -110,6 +118,13 @@ export function seatName(seat) {
   if (seat === '.claude-work') return 'w1';
   const m = /^\.claude-work-(\d+)$/.exec(seat);
   return m ? `w${m[1]}` : seat.replace(/^\./, '');
+}
+
+// An age as the tile says it: minutes under an hour, hours under a day, whole
+// days past it.
+export function ago(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return m >= 1440 ? `${Math.floor(m / 1440)} d` : m >= 60 ? `${Math.floor(m / 60)} h` : `${m} min`;
 }
 
 // Time left as the statusline says it: minutes under an hour, hours under a

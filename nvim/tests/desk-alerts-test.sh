@@ -90,6 +90,8 @@ A1="$(ts 3600)"     # a monitor alert, being fixed, with a thread
 A2="$(ts 7200)"     # an application error alert, nobody on it
 A3="$(ts 10800)"    # a monitor alert, done
 A4="$(ts 900000)"   # older than the week
+A5="$(ts 4000)"     # a Service Health incident, its resource a subscription id
+SUB=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
 CH=CALERTSAA
 CH2=CALERTSBB
 write_channel() { # reactions on A1
@@ -100,6 +102,9 @@ write_channel() { # reactions on A1
 		msg "Slackbot" USLACKBOT "$(ts 2000)" "" "Reactions: check (1)" "Files: Mail copy (ID: F0000000001, text/html, 25.0 KB)"
 		msg "Alert Bot" UALERTBOT "$A1" ":large_yellow_circle: *api-latency-prod* fired (api-prod)" "*Severity:* sev2" \
 			"Thread: 2 replies (latest: 2026-12-15 08:10:00 CET)" "Reactions: $1"
+		msg "Alert Bot" UALERTBOT "$A5" ":red_circle: *svc-health-incident-prod* fired ($SUB)" "*Severity:* sev1"
+		msg "Alert Bot" UALERTBOT "$(ts 4500)" ":large_blue_circle: *svc-health-advisory-prod* fired ($SUB)"
+		msg "Alert Bot" UALERTBOT "$(ts 4600)" ":large_blue_circle: *cert-expiry-prod* fired (vault-prod)" "*Severity:* sev4"
 		msg "Alert Bot" UALERTBOT "$(ts 5000)" ":white_circle: *Azure Service Health incident, Front Door*"
 		msg "Alert Bot" UALERTBOT "$A2" ":rotating_light: *Importer error in prod*" "*Function*" "import_rows"
 		msg "Alert Bot" UALERTBOT "$A3" ":large_yellow_circle: *queue-depth-prod* fired (queue-prod)" "Reactions: eyes (1), check (2)"
@@ -132,18 +137,21 @@ assert_eq "the second reads the reactions on the alerts that have any, and the o
 	"get_reactions $A1,get_reactions $A3,read_thread $A1" \
 	"$(jq -r 'select(.input.message_ts) | "\(.tool | sub("^.*slack_"; "")) \(.input.message_ts)"' "$FIX/reads.jsonl" | tr '\n' ',' | sed 's/,$//')"
 assert_eq "and tries the failed channel once more" "2" "$(jq -r 'select(.input.channel_id == "'"$CH2"'") | .tool' "$FIX/reads.jsonl" | wc -l | tr -d ' ')"
-assert_eq "the alerts in the week, open ones first, each newest first" \
-	"api-latency-prod fired (api-prod)|Importer error in prod|queue-depth-prod fired (queue-prod)" "$(newest '[.[].title] | join("|")')"
-assert_eq "status is the furthest reaction" "in progress|open|done" "$(newest '[.[].status] | join("|")')"
-assert_eq "who claimed it is who added that reaction" "Dev Two|null|Dev One +1" "$(newest '[.[].claimedBy | tostring] | join("|")')"
+assert_eq "the alerts in the week, those not done first, each newest first, no subscription id in a title" \
+	"api-latency-prod fired (api-prod)|svc-health-incident-prod fired|Importer error in prod|queue-depth-prod fired (queue-prod)" "$(newest '[.[].title] | join("|")')"
+assert_eq "status is the furthest reaction, unmarked with none" "in progress|unmarked|unmarked|done" "$(newest '[.[].status] | join("|")')"
+assert_eq "who claimed it is who added that reaction" "Dev Two|null|null|Dev One +1" "$(newest '[.[].claimedBy | tostring] | join("|")')"
 assert_eq "the impact is the ops bot's headline, links as their text" \
-	"the database was failing over; requests queued for four minutes|null|null" "$(newest '[.[].impact | tostring] | join("|")')"
+	"the database was failing over; requests queued for four minutes|null|null|null" "$(newest '[.[].impact | tostring] | join("|")')"
 assert_eq "each links to its post" "https://team.example.test/archives/$CH/p${A1/./}" "$(newest '.[0].url')"
-assert_eq "open counts what is not done" "2" "$(jq '.health.alerts.open' "$DIR/alerts.json")"
+assert_eq "the count is of what is not done, called unmarked, from the oldest of them" \
+	"3 unmarked $(jq -nr --argjson t "$((NOW - 7200))" '$t | todate')" "$(jq -r '.health.alerts | "\(.open) \(.openLabel) \(.oldestOpenAt)"' "$DIR/alerts.json")"
+assert_eq "advisories, by rule name or by sev4, are counted apart and never listed" "2" "$(jq '.health.alerts.advisories' "$DIR/alerts.json")"
 assert_eq "health claims no service state from reactions" "null" "$(jq -r '.health.status' "$DIR/alerts.json")"
 assert_eq "no usage" "false" "$(jq 'has("usage")' "$DIR/alerts.json")"
 assert_eq "the summary says how far back, and that a read failed" \
-	"3 in the last 7 days · 1 channel read(s) failed, shown as last read" "$(jq -r '.health.summary' "$DIR/alerts.json")"
+	"4 in the last 7 days · 1 channel read(s) failed, shown as last read" "$(jq -r '.health.summary' "$DIR/alerts.json")"
+assert_eq "the log counts the unmarked and the advisories" "3 2" "$(jq -r '"\(.unmarked) \(.advisories)"' <<< "$out")"
 assert_eq "the log counts what else the channels held, by kind, and no text" \
 	'{"broadcast":1,"other":1,"service health":1,"slackbot copy":1}' "$(jq -c '.skipped' <<< "$out")"
 assert_eq "and the cost" "0.02" "$(jq -c '.cost' <<< "$out")"
@@ -170,7 +178,7 @@ out="$(FAKE_EXTRA='mcp__claude_ai_Slack__slack_read_channel {"channel_id":"CELSE
 assert_eq "only that one" "get_reactions $A1" \
 	"$(jq -r 'select(.input.message_ts) | "\(.tool | sub("^.*slack_"; "")) \(.input.message_ts)"' "$FIX/reads.jsonl")"
 assert_eq "it is done now, by who checked it" "done Dev Two" "$(jq -r --arg ts "$A1" '.health.alerts.newest[] | select(.url | endswith($ts | sub("\\."; ""))) | "\(.status) \(.claimedBy)"' "$DIR/alerts.json")"
-assert_eq "one fewer open" "1" "$(jq -r '.health.alerts.open' "$DIR/alerts.json")"
+assert_eq "one fewer unmarked" "2" "$(jq -r '.health.alerts.open' "$DIR/alerts.json")"
 assert_eq "a read nobody asked for is refused by the hook" "CELSEWHERE" "$(jq -r '.channel_id' "$FIX/denied.jsonl" | sort -u)"
 
 echo
@@ -178,7 +186,7 @@ echo "=== the channel read fails: its alerts stay as last read ==="
 mv "$FIX/channel-$CH.txt" "$FIX/gone.txt"
 out="$(run)"
 assert_eq "the run fails" "1" "$(jq '.failed.channels' <<< "$out")"
-assert_eq "the alerts are those of the last run" "3" "$(jq '.health.alerts.newest | length' "$DIR/alerts.json")"
+assert_eq "the alerts and advisories are those of the last run" "4 2" "$(jq -r '.health.alerts | "\(.newest | length) \(.advisories)"' "$DIR/alerts.json")"
 
 echo
 echo "=== no channels set ==="
