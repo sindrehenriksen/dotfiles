@@ -31,6 +31,16 @@ arrangements to choose from, judged by `~/.agents/principles.md`,
 "A block of text says one thing first", since iterating one layout
 only patches it.
 
+**Fit the shape to the app before anyone sees it.** Lay it beside the
+screens that lead to it and those showing the same data or offering
+the same choice (a share image mirrors its screen), and match each or
+say why it differs. A choice appears once on a surface, under one
+name, and like choices look alike; an entry's label and the sheet it
+opens use the same words. Hand back, per screen, the text sizes and
+greys against the limits in `~/.agents/principles.md`, "A block of
+text says one thing first": one over a limit is fixed or argued, never
+left for the owner to count. This holds for a UX review too.
+
 Judge whether reported symptoms are one problem or several. Consider
 what a first-time reader sees, not only a returning one.
 

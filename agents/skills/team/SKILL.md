@@ -170,6 +170,12 @@ what content appears in it. Not internal structure, matching logic or
 data shapes. The team produces it; `roles/facilitator.md` has when,
 and `roles/product-designer.md` has what form.
 
+**A shape reaches the lead with its checks attached**: the per-screen
+style rows (`roles/product-designer.md`, `roles/product-critic.md`)
+and a list of each concept or control the ask did not call for. The
+lead reads both and sends back a screen over a limit or an unnamed
+addition. The owner is shown the shape, not the checks.
+
 Two rules that cost nothing and pay:
 
 - **Relay the artifact, not a description of it.** A paragraph
@@ -313,7 +319,8 @@ or a document: anything answering to someone who was not here — copy
 that ships, an error message, a description someone integrates
 against. Hand an agent the output plus exactly what its reader already
 knows and nothing the work itself added, and ask what each part means
-and what it cannot decode.
+and what it cannot decode. A line it cannot decode is rewritten or cut
+before the owner sees it, not accepted as a loss.
 
 **Name that reader in the brief, because the calibration is the whole
 point.** Hold back what they would know and it flags what they would

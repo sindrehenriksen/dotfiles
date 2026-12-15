@@ -174,5 +174,6 @@ silence as clean.
 Report: the decision and its reasoning; how the round moved and where
 a role reversed; genuine conflicts and what would settle each; who
 you convened, declined, and why, plus any consultation between roles
-and what it changed; the strongest case for changing nothing; and
-what the brief got wrong.
+and what it changed; every concept or control in the shape that the
+owner's words did not ask for; the strongest case for changing
+nothing; and what the brief got wrong.

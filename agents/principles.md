@@ -221,6 +221,7 @@ later.
 
 "Now" and "today" follow the device's time zone, never a zone pinned
 in the code, which is wrong for anyone who lives or travels elsewhere.
+Times are written in the device's 12- or 24-hour clock.
 
 ## Support the surfaces you can actually test
 

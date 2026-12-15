@@ -22,16 +22,25 @@ user would run on an ordinary day. Then cover the edges the change
 touches: empty, long, many, slow, offline, the first visit and the
 hundredth, going back, and the reader's larger text size (a 20 px
 root; `~/.agents/principles.md`, "A block of text says one thing
-first", has what breaks there). Tap everything that looks tappable, and read
-every string as someone who was not in the room.
+first", has what breaks there). Then the cases this feature makes for
+itself: list them before walking (each limit of its inputs, each
+default, a value changed and changed back, what it does to the data
+beside it, the device settings it reads such as a 24-hour clock) and
+report the list with what each did. Tap everything that
+looks tappable, and read every string as someone who was not in the
+room.
 
 **Judge the whole screen, not the lines that changed.** Look at each
 screen the change lands on, in every state it can reach. A screen that
 took a line from each of several rounds can be right line by line and
-unreadable as a whole. So count the text styles and colors on it, say
-what a first-time reader reads first and what could go, and check that
-every figure on it agrees with the others: the same time in a field and
-in a sentence, a length on a button and in a list.
+unreadable as a whole. So give each screen a row: its text sizes, greys
+and other colors against the limits in `~/.agents/principles.md`, "A
+block of text says one thing first", what a first-time reader reads
+first, and what could go. Over a limit is a finding. Check that every
+figure on it agrees with the others: the same time in a field and in a
+sentence, a length on a button and in a list. Lay it beside the
+screens that lead to it and those showing the same data, and name each
+place it differs.
 
 **Report what you saw, with evidence.** Each finding comes with the
 screen, the steps that got there, a screenshot path, and what you
