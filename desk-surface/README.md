@@ -80,6 +80,41 @@ What sits in a place is a terminal: the login shell, interactive, as a Ghostty t
 
 A restore brings back what ran in each terminal: a session that was running, and not ended in its terminal, resumed in a fresh shell; an editor on its file, in a fresh shell, behind its swap-file question after a crash; a shell as a shell in its last directory. A new terminal (Cmd + t) takes the next free place; closing one (Cmd + w twice) counts as closed on purpose. A terminal whose shell has ended takes no typing, and the stage's head says so.
 
+## Tiles
+
+Under the stage, a dashboard's health with its newest alerts and its usage per hour, each with an "open dashboard ↗" link that opens on a plain click, and one line with the Claude seats' usage. The dashboard comes from `dashboardSource` in `<dir>/settings.json`: a file (absolute, or relative to the state dir) or an http(s) URL, read every `dashboardEverySeconds` (60). With none set the area says so in one quiet line; one that cannot be read says why.
+
+The source is JSON, every field optional but `version`:
+
+```json
+{
+  "version": 1,
+  "at": "2026-12-15T09:00:00Z",
+  "health": {
+    "title": "what it is the health of",
+    "status": "ok | degraded | down",
+    "summary": "one line",
+    "url": "https://…",
+    "alerts": {
+      "open": 2,
+      "newest": [
+        { "at": "2026-12-15T08:35:00Z", "title": "…", "claimedBy": "a name or null",
+          "status": "open | in progress | done | live", "endUsersAffected": true, "url": "https://…" }
+      ]
+    }
+  },
+  "usage": {
+    "title": "what is counted",
+    "url": "https://…",
+    "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ]
+  }
+}
+```
+
+Alerts are newest first and the first three show, each with when, its status, who claimed it and whether end users are affected. Hours are counted up to the last full hour: the one still running is left out, and the last 24 show. Only http and https links are kept (`lib/tiles.mjs`).
+
+The seats' line is read from the files the statusline writes (`usage-<seat>.json` under `$XDG_STATE_HOME/claude`), as the statusline shows it: per seat (w1, w2, …) the five-hour and the week's window as time left and share used, with `!` where `claude/usage-pace.sh` says it runs ahead of pace. A seat's file over six hours old says how old.
+
 ## For agents
 
 All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:

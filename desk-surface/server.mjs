@@ -32,6 +32,7 @@ import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as editors from './lib/editor.mjs';
 import { placeAt } from './lib/desk.mjs';
+import * as tiles from './lib/tiles.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
@@ -963,7 +964,9 @@ function adoptSession(rec, sid) {
 
 // <state dir>/settings.json: { autoRestart (default true),
 // autoRestartIdleMinutes (60), staleCheckSeconds (60), autoUpdate (true),
-// autoUpdateQuietMinutes (5) }. Read on each use, so a change applies
+// autoUpdateQuietMinutes (5), dashboardSource (a file, relative to the
+// state dir or absolute, or an http(s) URL; none by default),
+// dashboardEverySeconds (60) }. Read on each use, so a change applies
 // without a restart.
 function settings() {
   let s = {};
@@ -976,7 +979,98 @@ function settings() {
     staleMs: (s.staleCheckSeconds ?? 60) * 1000,
     autoUpdate: s.autoUpdate !== false,
     quietMs: (s.autoUpdateQuietMinutes ?? 5) * 60000,
+    dashboard: s.dashboardSource ?? null,
+    dashboardMs: Math.max(10, Number(s.dashboardEverySeconds) || 60) * 1000,
   };
+}
+
+// The tile area (lib/tiles.mjs): the dashboard source, read every
+// dashboardEverySeconds, and the seats' usage, read as often. The window
+// gets it with a cards poll when it has changed (tilesSeen).
+let tileState = { version: 0, source: null, data: null, error: null, readAt: null, seats: null };
+let tilesRunning = false;
+let tilesReadAt = 0;
+const seatsDir = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'claude');
+const paceScript = path.join(here, '..', 'claude', 'usage-pace.sh');
+
+async function readSource(src) {
+  if (src.file) return fs.promises.readFile(src.file, 'utf8');
+  const r = await fetch(src.url, { signal: AbortSignal.timeout(10000), redirect: 'follow' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const body = await r.text();
+  if (body.length > 1_000_000) throw new Error('over a megabyte');
+  return body;
+}
+
+// The seats' line: each seat's five-hour and week windows, as the
+// statusline shows them (time left, used, "!" ahead of pace by
+// claude/usage-pace.sh), or null with no usage files.
+async function readSeats(now = Date.now()) {
+  let names = [];
+  try {
+    names = fs.readdirSync(seatsDir).filter((f) => /^usage-\.[a-z0-9-]+\.json$/i.test(f));
+  } catch {
+    return null;
+  }
+  const seats = [];
+  // In the owner's order: w1, w2, …, then the rest.
+  const order = (f) => tiles.seatName(f.slice('usage-'.length, -'.json'.length)).replace(/^w(\d+)$/, (_, n) => `w${n.padStart(3, '0')}`);
+  for (const f of names.sort((a, b) => order(a).localeCompare(order(b)))) {
+    const seat = f.slice('usage-'.length, -'.json'.length);
+    const w = tiles.seatWindows(fs.readFileSync(path.join(seatsDir, f), 'utf8'), now);
+    if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w });
+  }
+  if (!seats.length) return null;
+  // One bash for every window's pace mark, so the desk and the statusline
+  // never disagree about one.
+  const args = [];
+  for (const x of seats) for (const [k, len] of [['five', 18000], ['week', 604800]]) if (x[k]) args.push(x.seat, String(x[k].used), String(x[k].resetsAt), String(len), String(Math.floor(now / 1000)));
+  let marks = [];
+  if (fs.existsSync(paceScript)) {
+    const script = '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar; [ "$4" = 604800 ] && b=$(usage_week_basis "$1"); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then echo 1; else echo 0; fi; shift 5; done';
+    try {
+      marks = (await promisify(execFile)('/bin/bash', ['-c', script, 'pace', paceScript, ...args], { timeout: 5000 })).stdout.trim().split('\n');
+    } catch (e) {
+      log('seats-pace-failed', { error: e.message });
+    }
+  }
+  let i = 0;
+  const nowS = now / 1000;
+  return seats.map((x) => {
+    const part = (k, days) => x[k] && `${marks[i++] === '1' ? '!' : ''}${tiles.left(x[k].resetsAt - nowS, days)}:${x[k].used}%`;
+    const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';
+    return `${x.name} ${[part('five', false), part('week', true)].filter(Boolean).join(' ')}${old}`;
+  });
+}
+
+async function readTiles(force = false) {
+  const set = settings();
+  if (tilesRunning || (!force && Date.now() - tilesReadAt < set.dashboardMs)) return;
+  tilesRunning = true;
+  tilesReadAt = Date.now();
+  try {
+    const src = tiles.sourceOf(set.dashboard, dir);
+    let data = null;
+    let error = src?.error ?? null;
+    if (src && !error) {
+      try {
+        const parsed = tiles.parse(await readSource(src));
+        if (parsed.error) error = parsed.error;
+        else data = parsed;
+      } catch (e) {
+        error = e.message;
+      }
+    }
+    const seats = await readSeats().catch((e) => (log('seats-failed', { error: e.message }), null));
+    const next = { source: src ? (src.url ?? src.file ?? set.dashboard) : null, data, error, seats };
+    const { version, readAt, ...was } = tileState;
+    if (JSON.stringify(next) !== JSON.stringify(was)) {
+      if (next.error !== was.error) log('tiles', { source: next.source, error: next.error ?? undefined });
+      tileState = { ...next, version: version + 1, readAt: Date.now() };
+    } else tileState.readAt = Date.now();
+  } finally {
+    tilesRunning = false;
+  }
 }
 
 // Why a session is worth restarting, as claude/session-stale.sh says
@@ -1428,6 +1522,7 @@ async function handle(sock, msg) {
           gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
           account,
           asks,
+          ...(msg.tilesSeen !== tileState.version ? { tiles: tileState } : {}),
         });
       }
       case 'watch':
@@ -1576,4 +1671,6 @@ setInterval(async () => {
     staleRunning = false;
   }
 }, 5000);
+setInterval(() => !exiting && readTiles().catch((e) => logError('tiles-error', e)), 5000);
+readTiles(true).catch((e) => logError('tiles-error', e));
 setInterval(() => !exiting && autoUpdate().catch((e) => logError('auto-update-error', e)), AUTO_UPDATE_EVERY_MS);

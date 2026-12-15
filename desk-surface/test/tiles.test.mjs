@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse, sourceOf, seatName, seatWindows, left } from '../lib/tiles.mjs';
+
+const now = Date.parse('2026-12-15T09:40:00Z');
+
+test('a source of the contract: health with its newest three alerts, usage by finished hour', () => {
+  const raw = JSON.stringify({
+    version: 1,
+    at: '2026-12-15T09:39:00Z',
+    health: {
+      title: 'service health',
+      status: 'degraded',
+      url: 'https://example.com/h',
+      alerts: {
+        open: 2,
+        newest: [
+          { at: '2026-12-15T09:15:00Z', title: 'Slow answers', claimedBy: 'Kari', status: 'in progress', endUsersAffected: true, url: 'javascript:alert(1)' },
+          { at: '2026-12-15T06:00:00Z', title: 'Index refresh failed', status: 'weird' },
+          { title: 'Third', status: 'done' },
+          { title: 'Fourth' },
+        ],
+      },
+    },
+    usage: {
+      title: 'questions',
+      hours: [
+        { hour: '2026-12-15T09:00:00Z', count: 5 },
+        { hour: '2026-12-15T07:00:00Z', count: 30 },
+        { hour: '2026-12-15T08:00:00Z', count: 40 },
+        { hour: 'nope', count: 1 },
+      ],
+    },
+  });
+  const t = parse(raw, now);
+  assert.equal(t.at, Date.parse('2026-12-15T09:39:00Z'));
+  assert.equal(t.health.status, 'degraded');
+  assert.equal(t.health.open, 2);
+  assert.deepEqual(
+    t.health.newest.map((a) => [a.title, a.claimedBy, a.status, a.endUsersAffected, a.url]),
+    [
+      ['Slow answers', 'Kari', 'in progress', true, null],
+      ['Index refresh failed', null, 'open', false, null],
+      ['Third', null, 'done', false, null],
+    ],
+  );
+  // The hour still running (09:00) is left out; the rest in order.
+  assert.deepEqual(t.usage.hours.map((h) => h.count), [30, 40]);
+});
+
+test('what is not the contract is said, not shown', () => {
+  assert.match(parse('{', now).error, /^not JSON/);
+  assert.equal(parse('[1]', now).error, 'not a JSON object');
+  assert.equal(parse('{"version":2}', now).error, 'version 2, not 1');
+  assert.deepEqual(parse('{"version":1}', now), { at: null });
+});
+
+test('with no open count, the alerts not done are counted; names and links are capped and checked', () => {
+  const t = parse(JSON.stringify({ version: 1, health: { url: 'ftp://x', alerts: { newest: [{ title: 'a' }, { title: 'b', status: 'done' }] } } }), now);
+  assert.equal(t.health.open, 1);
+  assert.equal(t.health.url, null);
+  assert.equal(t.health.title, 'health');
+});
+
+test('the source setting: a file in the state dir or absolute, an http(s) URL, or nothing', () => {
+  assert.equal(sourceOf(undefined, '/s'), null);
+  assert.equal(sourceOf('', '/s'), null);
+  assert.deepEqual(sourceOf('dash.json', '/s'), { file: '/s/dash.json' });
+  assert.deepEqual(sourceOf('/tmp/d.json', '/s'), { file: '/tmp/d.json' });
+  assert.deepEqual(sourceOf('https://example.com/d.json', '/s'), { url: 'https://example.com/d.json' });
+  assert.match(sourceOf('file:///etc/passwd', '/s').error, /only http and https/);
+  assert.match(sourceOf(3, '/s').error, /not a string/);
+});
+
+test('seats: names as the owner says them, windows whose reset has not passed, time left as the statusline says it', () => {
+  assert.deepEqual(['.claude-work', '.claude-work-2', '.claude', '.other'].map(seatName), ['w1', 'w2', 'p', 'other']);
+  const s = Math.floor(now / 1000);
+  const w = seatWindows(JSON.stringify({ seen_at: s - 60, windows: { five_hour: { used_percentage: 26.4, resets_at: s + 7300 }, seven_day: { used_percentage: 72, resets_at: s - 1 } } }), now);
+  assert.deepEqual(w, { seenAt: s - 60, five: { used: 26, resetsAt: s + 7300 }, week: null });
+  assert.equal(seatWindows('nope', now), null);
+  assert.deepEqual([left(7300), left(1800), left(90000, true), left(7300, true)], ['2h', '30m', '1d', '2h']);
+});

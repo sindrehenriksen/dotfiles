@@ -26,6 +26,29 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 #places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
 
+/* The tile area: the dashboard's tiles side by side, the seats' line under. */
+#tiles { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+#tiles .row { flex: 1; min-height: 0; display: flex; gap: 6px; }
+.tile { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.tile.quiet { flex: 1 1 auto; background: none; border: none; }
+.tile .one, .alert { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile a { color: var(--fg); cursor: pointer; text-decoration: underline dotted; }
+.tile a.out { color: var(--dim); text-decoration: none; }
+.tile a:hover { color: var(--typing); }
+.health { padding: 0 5px; border-radius: 4px; font-size: 11px; }
+.health.ok { background: #24412c; }
+.health.degraded { background: #4a3d1b; color: var(--ask); }
+.health.down { background: #4a1f1f; color: var(--stopped); }
+.alert.done { opacity: 0.6; }
+.hurt { color: var(--stopped); font-weight: 600; }
+.bad { color: var(--stopped); }
+.bars { flex: 1; min-height: 20px; display: flex; align-items: flex-end; gap: 2px; }
+.bars i { flex: 1; background: #3d6f8f; border-radius: 1px 1px 0 0; }
+.bars i:last-child { background: var(--typing); }
+.axis { display: flex; justify-content: space-between; font-size: 11px; }
+.seats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px var(--font); }
+.seats .sep { color: var(--line); }
+
 #stage-wrap { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--line); border-radius: 6px; }
 #stage-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
 #stage-head b { color: var(--fg); font-weight: 600; }

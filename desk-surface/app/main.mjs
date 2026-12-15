@@ -207,6 +207,8 @@ let win = null;
 let server = null;
 let grid = null;
 let lastCards = [];
+// The tile area's data the page has (its version), from the server's polls.
+let tilesSeen = null;
 // The pty watched for each session id, by pid: a session started again
 // under the same id (a restore, a shell after an old notes pty) is a new
 // pty to watch.
@@ -358,8 +360,12 @@ async function reattach() {
 
 async function poll() {
   if (!server) return;
-  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt });
+  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen });
   if (!r.ok) return;
+  if (r.tiles) {
+    tilesSeen = r.tiles.version;
+    toPage('tiles', r.tiles);
+  }
   for (const a of r.asks ?? []) {
     if (a.at <= lastAskAt) continue;
     lastAskAt = a.at;
@@ -795,6 +801,7 @@ function createWindow() {
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
     sendLook();
+    tilesSeen = null;
     screenSent = null;
     sendScreen();
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });

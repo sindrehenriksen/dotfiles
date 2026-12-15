@@ -195,6 +195,52 @@ function layout() {
   main.classList.toggle('no-tiles', !l.tiles);
 }
 window.addEventListener('resize', layout);
+
+// The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
+// health with its newest alerts, its usage per hour, and the seats' line.
+// A link opens on a plain click.
+const tileTime = (t) => {
+  const d = new Date(t);
+  const today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : `${d.getDate()}.${d.getMonth() + 1} `) + hhmm(t);
+};
+const dashLink = (url) => (url ? ` <a class="out" data-href="${esc(url)}">open dashboard ↗</a>` : '');
+function healthTile(h) {
+  const alerts = h.newest
+    .map((a) => {
+      // What is done about it first, the title last, where a narrow tile cuts.
+      const bits = [esc(a.status), a.claimedBy ? esc(a.claimedBy) : 'unclaimed'].join(' · ');
+      const hurt = a.endUsersAffected ? ' <b class="hurt">end users affected</b>' : '';
+      const title = a.url ? `<a data-href="${esc(a.url)}">${esc(a.title)}</a>` : esc(a.title);
+      return `<div class="alert ${a.status.replace(' ', '-')}"><span class="dim">${a.at ? tileTime(a.at) : ''} ${bits}</span>${hurt} ${title}</div>`;
+    })
+    .join('');
+  const status = h.status ? `<span class="health ${h.status}">${h.status}</span>` : '';
+  return `<div class="tile"><div class="h"><b>${esc(h.title)}</b>${status}<span>${h.open} open</span><span class="st">${dashLink(h.url)}</span></div>${h.summary ? `<div class="dim one">${esc(h.summary)}</div>` : ''}${alerts || '<div class="dim">no alerts</div>'}</div>`;
+}
+function usageTile(u) {
+  const max = Math.max(1, ...u.hours.map((x) => x.count));
+  const last = u.hours.at(-1);
+  const hour = (t) => new Date(t).toTimeString().slice(0, 2);
+  const bars = u.hours.map((x) => `<i style="height:${Math.max(2, Math.round((x.count / max) * 100))}%" title="${hour(x.hour)}:00 ${x.count}"></i>`).join('');
+  const lastLine = last ? `${hour(last.hour)}–${hour(last.hour + 3600000)}: <b>${last.count.toLocaleString()}</b>` : 'no full hour yet';
+  return `<div class="tile"><div class="h"><b>${esc(u.title)} per hour</b><span class="dim">${lastLine}</span><span class="st">${dashLink(u.url)}</span></div><div class="bars">${bars}</div>${u.hours.length ? `<div class="axis dim"><span>${hour(u.hours[0].hour)}:00</span><span>${hour(last.hour)}:00</span></div>` : ''}</div>`;
+}
+window.desk.on('tiles', (t) => {
+  const parts = [];
+  if (!t.source) parts.push('<div class="tile quiet dim">no dashboard source set · dashboardSource in settings.json</div>');
+  else if (t.error) parts.push(`<div class="tile quiet"><span class="bad">dashboard: ${esc(t.error)}</span> <span class="dim">${esc(t.source)}</span></div>`);
+  else {
+    if (t.data.health) parts.push(healthTile(t.data.health));
+    if (t.data.usage) parts.push(usageTile(t.data.usage));
+  }
+  const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
+  $('tiles').innerHTML = `<div class="row">${parts.join('')}</div>${seats}`;
+});
+$('tiles').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-href]');
+  if (a) window.desk.openLink(a.dataset.href, 'tile');
+});
 window.desk.on('screen', (s) => {
   screenWidth = s.width;
   layout();

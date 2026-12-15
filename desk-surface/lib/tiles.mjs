@@ -1,0 +1,131 @@
+// The tile area's data: a dashboard source the owner names (a file, or an
+// http(s) URL), read about once a minute by the server, and the Claude seats'
+// usage, read from the files the statusline writes. Parsing is pure, for the
+// tests; the reading is the server's.
+//
+// The source's JSON (version 1), every field optional unless said:
+//
+//   { "version": 1,                       required
+//     "at": "2026-12-15T09:00:00Z",       when the source made it
+//     "health": {
+//       "title": "what it is the health of",
+//       "status": "ok" | "degraded" | "down",
+//       "summary": "one line",
+//       "url": "https://…",               the dashboard, for "open dashboard ↗"
+//       "alerts": {
+//         "open": 2,                      how many are open
+//         "newest": [                     newest first; the first three show
+//           { "at": "…", "title": "…", "claimedBy": "a name" | null,
+//             "status": "open" | "in progress" | "done" | "live",
+//             "endUsersAffected": true, "url": "https://…" } ] } },
+//     "usage": {
+//       "title": "what is counted", "url": "https://…",
+//       "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } }
+//
+// Only http and https links are kept. Hours are those that have ended, the
+// last 24 of them; a later one is the hour still running, left out.
+
+export const VERSION = 1;
+const STATUS = new Set(['ok', 'degraded', 'down']);
+const ALERT_STATUS = new Set(['open', 'in progress', 'done', 'live']);
+
+const text = (v, max = 160) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const time = (v) => {
+  const t = typeof v === 'string' ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? t : null;
+};
+export function link(v) {
+  if (typeof v !== 'string') return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// raw: the source's text. { error } when it cannot be read as the contract.
+export function parse(raw, now = Date.now()) {
+  let j;
+  try {
+    j = JSON.parse(raw);
+  } catch (e) {
+    return { error: `not JSON: ${e.message}` };
+  }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: 'not a JSON object' };
+  if (j.version !== VERSION) return { error: `version ${JSON.stringify(j.version ?? null)}, not ${VERSION}` };
+  const out = { at: time(j.at) };
+  const h = j.health;
+  if (h && typeof h === 'object') {
+    const a = h.alerts && typeof h.alerts === 'object' ? h.alerts : {};
+    const newest = (Array.isArray(a.newest) ? a.newest : [])
+      .filter((x) => x && typeof x === 'object' && text(x.title))
+      .slice(0, 3)
+      .map((x) => ({
+        at: time(x.at),
+        title: text(x.title, 120),
+        claimedBy: text(x.claimedBy, 40),
+        status: ALERT_STATUS.has(x.status) ? x.status : 'open',
+        endUsersAffected: x.endUsersAffected === true,
+        url: link(x.url),
+      }));
+    out.health = {
+      title: text(h.title, 40) ?? 'health',
+      status: STATUS.has(h.status) ? h.status : null,
+      summary: text(h.summary),
+      url: link(h.url),
+      open: Number.isInteger(a.open) && a.open >= 0 ? a.open : newest.filter((x) => x.status !== 'done').length,
+      newest,
+    };
+  }
+  const u = j.usage;
+  if (u && typeof u === 'object') {
+    const running = Math.floor(now / 3600000) * 3600000;
+    const hours = (Array.isArray(u.hours) ? u.hours : [])
+      .map((x) => ({ hour: time(x?.hour), count: Number(x?.count) }))
+      .filter((x) => x.hour != null && Number.isFinite(x.count) && x.count >= 0 && x.hour < running)
+      .sort((a, b) => a.hour - b.hour)
+      .slice(-24);
+    out.usage = { title: text(u.title, 40) ?? 'usage', url: link(u.url), hours };
+  }
+  return out;
+}
+
+// Where the dashboard comes from: { file } or { url }, or { error } for a
+// setting that is neither; null when none is set.
+export function sourceOf(setting, dir) {
+  if (setting == null || setting === '') return null;
+  if (typeof setting !== 'string') return { error: 'dashboardSource is not a string' };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(setting)) return link(setting) ? { url: setting } : { error: 'dashboardSource: only http and https URLs' };
+  return { file: setting.startsWith('/') ? setting : `${dir}/${setting}` };
+}
+
+// A seat's name as the owner says it: w1 for .claude-work, w2 for
+// .claude-work-2, p for .claude, the dir's own name otherwise.
+export function seatName(seat) {
+  if (seat === '.claude') return 'p';
+  if (seat === '.claude-work') return 'w1';
+  const m = /^\.claude-work-(\d+)$/.exec(seat);
+  return m ? `w${m[1]}` : seat.replace(/^\./, '');
+}
+
+// Time left as the statusline says it: minutes under an hour, hours under a
+// day (only when `days`), whole days past it.
+export function left(sec, days = false) {
+  if (days && sec >= 86400) return `${Math.floor(sec / 86400)}d`;
+  return sec >= 3600 ? `${Math.floor(sec / 3600)}h` : `${Math.floor(sec / 60)}m`;
+}
+
+// One seat's file (usage-<seat>.json) as windows to show: the five-hour and
+// the week, each { used, resetsAt }, left out once its reset has passed.
+export function seatWindows(raw, now = Date.now()) {
+  let j;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const w = j?.windows ?? {};
+  const one = (x) => (x && Number.isFinite(x.used_percentage) && Number.isFinite(x.resets_at) && x.resets_at * 1000 > now ? { used: Math.round(x.used_percentage), resetsAt: x.resets_at } : null);
+  return { seenAt: Number.isFinite(j?.seen_at) ? j.seen_at : null, five: one(w.five_hour), week: one(w.seven_day) };
+}
