@@ -38,6 +38,14 @@ function withLigatures(term) {
     .catch((e) => $('status').textContent = `ligatures: ${e.message}`);
 }
 
+// Where xterm.js, left to itself, does not do what Ghostty does: Shift +
+// Return in Claude Code (lib/input.mjs). Until it has loaded, xterm.js's
+// own handling stands.
+let input = null;
+import('../lib/input.mjs')
+  .then((m) => (input = m))
+  .catch((e) => ($('status').textContent = `input: ${e.message}`));
+
 window.desk.on('look', (l) => {
   look = l;
   const root = document.documentElement.style;
@@ -61,6 +69,12 @@ function termFor(id) {
   term.open(el);
   withLigatures(term);
   term.onData((data) => window.desk.input(id, data));
+  term.attachCustomKeyEventHandler((e) => {
+    const data = input?.keyData(e, cards.get(id)?.kind);
+    if (data == null) return true;
+    if (e.type === 'keydown') window.desk.input(id, data);
+    return false;
+  });
   // Copy-on-select, as Ghostty's copy-on-select says.
   term.onSelectionChange(() => look?.copyOnSelect && term.hasSelection() && window.desk.copy(term.getSelection()));
   t = { term, el };

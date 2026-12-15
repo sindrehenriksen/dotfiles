@@ -55,6 +55,7 @@ The window's own keys; every other press goes to the session on the stage (Ctrl 
 | Ctrl + Tab, Ctrl + Shift + Tab | next, previous slot |
 | Ctrl + * | the notes on the stage (place 0); Opt + * opens their card |
 | Opt + N | open or close that card's last lines |
+| Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
 | Ctrl + & | show or hide the key strip |
 | Cmd + m, then N | move the staged session to place N, trading with whoever holds it |
 | Cmd + r, then r | restart the staged session in place; the first press says why it is worth it |
@@ -128,6 +129,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A slot with only a shell comes back in the directory it was last in, and loses what ran in it.
 - The stage's look is read from the Ghostty config when the window's page loads (`lib/ghostty.mjs`): font, size and features, `font-thicken`, the theme's colours from Ghostty's own themes folder (today's Gruvbox when it is not found), cursor, padding, copy-on-select and `bell-features`. Keybinds and the rest are not read; the window's keys are its own.
 - Text is drawn without Chromium's font smoothing, which thickens every stroke, unless `font-thicken` asks for it: Ghostty draws without it by default. At the same font and 13 pt cell (8 by 16 px), Chromium's default drew about 40% more ink per line than CoreText without smoothing; without it the two are within 2%, at 1x and on Retina alike.
+- Shift + Return sends `CSI 13;2u` to a slot running Claude Code, what Ghostty sends once Claude Code turns the kitty keyboard protocol on, and which it reads with the protocol off too; xterm.js has no such protocol and sends Return, which submits. A shell and the notes' editor get Return, as from Ghostty with the protocol off.
 - A bell in a slot (a `[needs-you]`, a permission prompt) does what `bell-features` says, as a Ghostty tab would: `attention` bounces the Dock icon once while the window is not focused, `title` puts 🔔 ahead of the window's title, `system` plays the alert sound; `audio` and `border` are not read. A slot off the stage that rang has its card marked with 🔔 until it is staged, and the Dock badge counts the marked cards, and the staged session when it rang while the window was not focused, until it is. Nothing comes forward or takes focus.
 - Ligatures come through `@xterm/addon-ligatures`, a self-contained ES module in the sandboxed page, loaded when the font features leave calt or liga on; its character joiner is xterm.js proposed API, hence `allowProposedApi`.
 - The server, holder and hooks run under node, never Electron: under Electron each hook outlived its event and every one waited out its timeout. The window asks the login shell for node, as a terminal would find it.
