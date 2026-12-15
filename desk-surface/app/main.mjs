@@ -4,7 +4,7 @@
 // holder, and it reattaches when started again.
 //
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
-//   electron app/main.mjs --dir D --shot F.png --size WxH [--scale 2] [--wait ms] [--open 2,3]
+//   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
 //                         [--after ms] [--frames DIR] [--clipboard ROW]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
@@ -19,7 +19,8 @@
 // the action it made; plain typing and lone modifiers are never logged. The
 // log goes to the file only, never on screen.
 // --shot draws the window at WxH (in CSS px; --scale sets the pixels per
-// px, 1 by default), saves it and quits. With --placement it
+// px, 1 by default), as on a screen of --screen WxH (the primary screen's
+// by default), saves it and quits. With --placement it
 // opens where desk.json says instead and prints where that was; with
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
@@ -228,6 +229,7 @@ function windowMoved() {
   clearTimeout(winTimer);
   winTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return;
+    sendScreen();
     const bounds = win.getBounds();
     d = { ...d, win: { bounds, display: screen.getDisplayMatching(bounds).id } };
     save();
@@ -235,6 +237,19 @@ function windowMoved() {
 }
 
 const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.send(channel, msg);
+
+// The screen the window is on, for the page's layout (app/layout.js); a
+// screenshot run's --screen WxH stands in for it.
+let screenSent = null;
+function sendScreen() {
+  if (!win || win.isDestroyed()) return;
+  const given = typeof opt.screen === 'string' && /^\d+x\d+$/.test(opt.screen) ? opt.screen.split('x').map(Number) : null;
+  const s = given ? { width: given[0], height: given[1] } : screen.getDisplayMatching(win.getBounds()).workArea;
+  const msg = { width: s.width, height: s.height };
+  if (JSON.stringify(msg) === screenSent) return;
+  screenSent = JSON.stringify(msg);
+  toPage('screen', msg);
+}
 
 // Applies a change to the desk and tells the page and, when the stage or a
 // place moved, the server (which keeps card answers off the staged session
@@ -780,6 +795,8 @@ function createWindow() {
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
     sendLook();
+    screenSent = null;
+    sendScreen();
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });
     toPage('desk', d);
     shownLine = null;
@@ -982,6 +999,7 @@ app.whenReady().then(async () => {
     setTimeout(reattach, 1000);
   }
   createWindow();
+  screen.on('display-metrics-changed', sendScreen);
   win.webContents.once('did-finish-load', async () => {
     if (noServer && !server) toPage('status', `no server: ${noServer}`);
     await poll();

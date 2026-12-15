@@ -175,6 +175,32 @@ function measure() {
 }
 new ResizeObserver(measure).observe($('stage'));
 
+// The stage, the cards and the tile area share the window by
+// lib/layout.mjs, against the screen the window is on, which the window says
+// (the page's own window.screen until it does). Until it has loaded, the
+// style sheet's shares stand.
+let screenWidth = null;
+let shares = null;
+import('../lib/layout.mjs')
+  .then((m) => ((shares = m.layout), layout()))
+  .catch((e) => ($('status').textContent = `layout: ${e.message}`));
+function layout() {
+  if (!shares) return;
+  const main = document.querySelector('main');
+  const l = shares({ width: window.innerWidth, height: window.innerHeight, screen: screenWidth ?? window.screen.availWidth });
+  main.style.setProperty('--stage-w', `${l.stage}px`);
+  main.style.setProperty('--cards-w', 'minmax(0, 1fr)');
+  main.style.setProperty('--tiles-h', `${l.tiles}px`);
+  main.classList.toggle('no-cards', !l.cards);
+  main.classList.toggle('no-tiles', !l.tiles);
+}
+window.addEventListener('resize', layout);
+window.desk.on('screen', (s) => {
+  screenWidth = s.width;
+  layout();
+});
+layout();
+
 // The staged terminal is shown. The one whose card is typed into is laid
 // out unseen beneath it, since a terminal that is not laid out cannot take
 // focus, and takes the typing.

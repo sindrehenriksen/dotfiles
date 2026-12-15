@@ -16,9 +16,17 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.35 -apple-system, system-ui, sans-serif; overflow: hidden; }
 body { display: flex; flex-direction: column; }
-main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
+/* The stage's width and the tile area's height are the page's to set
+   (lib/layout.mjs): the stage at most half the screen, the cards the rest,
+   the tiles under the stage. */
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--stage-w, minmax(0, 1fr)) var(--cards-w, clamp(320px, 30%, 620px)); grid-template-rows: minmax(0, 1fr) var(--tiles-h, 0px); gap: 10px; padding: 10px 10px 0; }
+main.no-tiles { grid-template-rows: minmax(0, 1fr); }
+main.no-tiles #tiles, main.no-cards #places { display: none; }
+main.no-cards { grid-template-columns: minmax(0, 1fr); }
+#tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
+#places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
 
-#stage-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--line); border-radius: 6px; }
+#stage-wrap { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--line); border-radius: 6px; }
 #stage-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
 #stage-head b { color: var(--fg); font-weight: 600; }
 #stage { flex: 1; min-height: 0; position: relative; }
@@ -35,7 +43,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 
 /* The card column fills its height: cards share it, open ones get more, the
    staged session's place shrinks to a row. */
-#places { width: clamp(320px, 30%, 620px); display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card { flex: 2 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
 .card.open { flex: 5 1 0; }
 .card.staged, .card.hole { flex: 0 0 auto; }

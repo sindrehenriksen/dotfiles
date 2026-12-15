@@ -30,7 +30,7 @@ const ENTRIES = {
   holder: ['holder.mjs'],
   server: ['server.mjs'],
   window: ['app/main.mjs', 'app/preload.cjs'],
-  page: ['app/index.html', 'app/renderer.js', 'app/style.css', 'lib/input.mjs'],
+  page: ['app/index.html', 'lib/layout.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs'],
 };
 // The packages each part loads, by the version the lockfile pins.
 const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links'] };

@@ -2,7 +2,7 @@
 // and a dropped file's path, which the sandboxed page cannot read itself.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account', 'update', 'look']);
+const CHANNELS = new Set(['pty', 'cards', 'desk', 'grid', 'legend', 'status', 'account', 'update', 'look', 'screen']);
 
 contextBridge.exposeInMainWorld('desk', {
   on(channel, fn) {
