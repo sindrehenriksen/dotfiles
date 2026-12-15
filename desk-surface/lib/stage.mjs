@@ -26,6 +26,57 @@ export function fit(box, cell) {
   };
 }
 
+// The size a terminal's pty is given. One whose card shows its screen is
+// drawn for that card, so an editor wraps its lines at the card's width and
+// fills it from the top rather than showing the stage's screen re-flowed: a
+// shell or an editor whenever it sits in a card, a Claude Code session only
+// while its card is typed into (its card shows a summary otherwise, and the
+// screen reading behind that summary is done at the stage's size). On the
+// stage, and without a measured card, it is the stage's size.
+//
+//   kind     the card's kind: 'claude', 'editor' or 'shell'
+//   grid     the stage's { cols, rows }
+//   card     its card's { cols, rows } as the page measured them, or null
+export function ptySize({ id, kind, stage, typing, grid, card }) {
+  if (!grid) return null;
+  if (id === stage || !card) return grid;
+  if (kind === 'shell' || kind === 'editor' || (kind === 'claude' && id === typing)) return card;
+  return grid;
+}
+
+// What changed since `applied`: the ptys to resize, as [id, size], one each.
+// `applied` is a Map of the sizes last sent, which the caller updates.
+export function resizes(ids, applied, sizeOf) {
+  const out = [];
+  for (const id of ids) {
+    const want = sizeOf(id);
+    const had = applied.get(id);
+    if (!want || (had && had.cols === want.cols && had.rows === want.rows)) continue;
+    out.push([id, want]);
+  }
+  return out;
+}
+
+// Where in a ring the pty changed size, so that a window replaying it
+// draws each stretch at the size it was written at: a shell's output and
+// its prompt, redrawn at each resize, garble when replayed at one size.
+// `known` is the server's record, [{ at, cols, rows }] with `at` the pty's
+// output count from which that size held; `out` the count at the ring's end
+// and `length` the ring's. Offsets into the ring, the first at 0 with the
+// size the ring starts at, as far as the record reaches back; [] when it
+// does not reach the ring at all.
+export function ringSizes(known, out, length) {
+  const start = out - length;
+  const res = [];
+  for (const k of known) {
+    const at = k.at - start;
+    if (at >= length) break;
+    if (at <= 0) res.splice(0, res.length, { at: 0, cols: k.cols, rows: k.rows });
+    else res.push({ at, cols: k.cols, rows: k.rows });
+  }
+  return res;
+}
+
 // Typing that arrives while a new terminal is being made (Cmd + t, until the
 // terminal exists): held, then sent on to the new terminal in order, never to the
 // terminal staged before it. `hold` says whether it took the input.

@@ -36,6 +36,7 @@ import * as tiles from './lib/tiles.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
+import { ringSizes } from './lib/stage.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -165,6 +166,9 @@ function attachLocal(meta, ring) {
     // Characters of output the holder has sent for this pty, counted the
     // same way it counts them; a write carries it to say what was seen.
     out: meta.out,
+    // The sizes the pty had, from which output on (lib/stage.mjs,
+    // ringSizes), for a window replaying its ring.
+    sizes: [{ at: meta.out, cols: meta.cols, rows: meta.rows }],
     exited: meta.exited,
     title: '',
     bells: 0,
@@ -294,6 +298,8 @@ async function write(s, data, ifOut) {
 
 async function resize(s, cols, rows) {
   s.term.resize(cols, rows);
+  s.sizes.push({ at: s.out, cols, rows });
+  if (s.sizes.length > 500) s.sizes.splice(0, s.sizes.length - 500);
   const r = await h.request({ op: 'resize', id: s.id, cols, rows });
   if (!r.ok) throw new Error(r.error);
 }
@@ -1431,7 +1437,9 @@ function watch(sock, id) {
     lines(v, (m) => {
       if (m.re === 1) {
         if (!m.ok) return send(sock, { ev: 'gone', id, error: m.error });
-        send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, exited: m.session.exited });
+        const s = sessions.get(id);
+        const sizes = s ? ringSizes(s.sizes, m.session.out, m.ring.length) : [];
+        send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, sizes, exited: m.session.exited });
         redrawIfTrimmed(sessions.get(id), m.session.trimmed, 'view');
         return;
       }

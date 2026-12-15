@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, resizes, ringSizes } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -38,4 +38,45 @@ test('typing between Cmd + t and the new slot is held for the new slot, in order
   assert.deepEqual(t.end(), ['l', 's\r']);
   assert.equal(t.hold('x'), false);
   assert.deepEqual(t.end(), []);
+});
+
+test("an editor's or a shell's pty takes its card's size off the stage, and the stage's on it", () => {
+  const grid = { cols: 140, rows: 60 };
+  const card = { cols: 150, rows: 20 };
+  for (const kind of ['editor', 'shell']) {
+    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'a', typing: null, grid, card }), card, kind);
+    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'a', typing: 'n', grid, card }), card, `${kind} typed into`);
+    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'n', typing: null, grid, card }), grid, `${kind} staged`);
+  }
+  // A card not measured yet keeps the stage's size.
+  assert.deepEqual(ptySize({ id: 'n', kind: 'editor', stage: 'a', typing: null, grid, card: null }), grid);
+});
+
+test("a Claude Code session's pty takes its card's size only while its card is typed into", () => {
+  const grid = { cols: 140, rows: 60 };
+  const card = { cols: 150, rows: 20 };
+  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'c', grid, card }), card);
+  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: null, grid, card }), grid);
+  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'other', grid, card }), grid);
+});
+
+test('one resize per pty per change: an unchanged size sends nothing', () => {
+  const applied = new Map([['a', { cols: 140, rows: 60 }], ['n', { cols: 140, rows: 60 }]]);
+  const sizes = { a: { cols: 140, rows: 60 }, n: { cols: 150, rows: 20 } };
+  const first = resizes(['a', 'n'], applied, (id) => sizes[id]);
+  assert.deepEqual(first, [['n', { cols: 150, rows: 20 }]]);
+  for (const [id, size] of first) applied.set(id, size);
+  assert.deepEqual(resizes(['a', 'n'], applied, (id) => sizes[id]), []);
+  // Nothing is known of the stage yet: nothing is sent.
+  assert.deepEqual(resizes(['x'], new Map(), () => null), []);
+});
+
+test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {
+  const known = [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }];
+  // The ring holds output 300 to 1000: it starts at 120x40, then two changes.
+  assert.deepEqual(ringSizes(known, 1000, 700), [{ at: 0, cols: 120, rows: 40 }, { at: 200, cols: 80, rows: 20 }, { at: 600, cols: 120, rows: 40 }]);
+  // A ring older than the record starts at the size first recorded.
+  assert.deepEqual(ringSizes(known, 1000, 1000), [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }]);
+  // Output after the last resize the record knows of.
+  assert.deepEqual(ringSizes(known, 1500, 400), [{ at: 0, cols: 120, rows: 40 }]);
 });

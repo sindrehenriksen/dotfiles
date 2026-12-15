@@ -102,11 +102,12 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .dim { color: var(--dim); }
 .tail { flex: 1; min-height: 0; overflow: hidden; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); font: 12px/1.35 var(--font); color: #c9c2b4; white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 
-/* A card's live view of its screen: rows as the terminal has them, a long
-   one wrapped, a box's rule drawn as a line with its label. */
+/* A card's live view of its screen: the rows as the terminal has them, drawn
+   for the card (app/renderer.js, liveHtml), from the top; a row wider than
+   the card, before its pty has taken the card's size, is cut. */
+.tail.live { justify-content: flex-start; white-space: pre; word-break: normal; }
+.tail.live > div { overflow: hidden; }
 .tail.live .cur { background: var(--typing); color: var(--term); }
-.tail.live .rule { display: flex; align-items: center; height: 0.7em; border-bottom: 1px solid var(--line); justify-content: flex-end; }
-.tail.live .rule span { padding-left: 6px; background: var(--card); color: var(--dim); transform: translateY(0.35em); }
 .kept { color: var(--ask); }
 
 /* What a move waits for or did, at the right of the stage's head. */

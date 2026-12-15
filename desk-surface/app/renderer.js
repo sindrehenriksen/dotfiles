@@ -14,7 +14,12 @@ let d = { slots: [], stage: null, moving: false, open: [] };
 const placeAt = (i) => (i === 9 ? 0 : i + 1);
 const idAt = (place) => d.slots[place === 0 ? 9 : place - 1] ?? null;
 let cards = new Map();
+// The stage's size, and each terminal's own where the main process gave it
+// one (a card's, lib/stage.mjs, ptySize): what the page's terminal for it
+// takes, as its pty does.
 let grid = null;
+let sizes = {};
+const sizeOf = (id) => sizes[id] ?? grid;
 const seenNow = new Map();
 
 // The look comes from the Ghostty config (lib/ghostty.mjs), sent by the main
@@ -83,7 +88,9 @@ window.desk.on('look', (l) => {
   root.setProperty('--smoothing', l.fontThicken ? 'auto' : 'antialiased');
   for (const [k, v] of Object.entries(l.padding)) root.setProperty(`--pad-${k}`, `${v}px`);
   for (const { term } of terms.values()) Object.assign(term.options, termOptions());
+  cardCell = null;
   measure();
+  measureCardsSoon();
 });
 
 function termFor(id) {
@@ -355,17 +362,33 @@ window.desk.on('pty', (m) => {
   if (m.ev === 'ring') {
     const { term } = termFor(m.id);
     term.reset();
-    // Replayed at the size it was written at, then brought to the stage's.
-    term.resize(m.cols, m.rows);
-    term.write(m.data, () => grid && term.resize(grid.cols, grid.rows));
+    // Replayed at the sizes it was written at, each stretch at its own,
+    // where the server knows them (lib/stage.mjs, ringSizes), else at the
+    // pty's size now; then brought to the size it is shown at.
+    const parts = m.sizes?.length ? m.sizes : [{ at: 0, cols: m.cols, rows: m.rows }];
+    const next = (i) => {
+      if (i >= parts.length) {
+        const z = sizeOf(m.id);
+        if (z) term.resize(z.cols, z.rows);
+        return;
+      }
+      term.resize(parts[i].cols, parts[i].rows);
+      term.write(m.data.slice(i ? parts[i].at : 0, parts[i + 1]?.at ?? m.data.length), () => next(i + 1));
+    };
+    next(0);
   } else if (m.ev === 'data') {
     terms.get(m.id)?.term.write(m.data);
   }
 });
 
-window.desk.on('grid', (g) => {
-  grid = g;
-  for (const { term } of terms.values()) term.resize(g.cols, g.rows);
+window.desk.on('sizes', (m) => {
+  grid = m.grid;
+  sizes = m.byId ?? {};
+  for (const [id, { term }] of terms) {
+    const z = sizeOf(id);
+    if (z && (term.cols !== z.cols || term.rows !== z.rows)) term.resize(z.cols, z.rows);
+  }
+  fillLiveSoon();
 });
 
 window.desk.on('desk', (next) => {
@@ -490,44 +513,41 @@ function moveLine() {
   return `<span class="say">${esc(d.said)}</span>`;
 }
 
-// A card's live view of its session's screen, from this page's own terminal
-// for it: the rows around the cursor, as low on the screen as still shows
-// the cursor, so a Claude Code session shows its last lines, the prompt box
-// and the status line, and an editor the lines being edited. Filled in by
-// fillLive, apart from the card's own drawing, so that a keystroke redraws
-// only this.
+// A card's live view of its terminal's screen, from this page's own terminal
+// for it. Its pty is drawn for the card (lib/stage.mjs, ptySize), so the
+// view is the screen row for row, from the top, as the card's size fits it:
+// an editor's lines wrapped where it wrapped them, a shell's last lines, a
+// Claude Code session typed into with its prompt box at the bottom. Until
+// the pty has taken the card's size, or for one that cannot (it ended), the
+// rows shown are those around the cursor, cut at the card's edge. Filled in
+// by fillLive, apart from the card's own drawing, so that a keystroke
+// redraws only this.
 const live = new Set();
 const liveTail = (id) => (live.add(id), `<div class="tail live" data-live="${esc(id)}"></div>`);
-const LIVE_ROWS = 16;
-const RULE = /[─━═╌┄]{4,}/;
 
-function liveHtml(id) {
+function liveHtml(id, fits) {
   const term = terms.get(id)?.term;
   if (!term) return '<span class="dim">not running</span>';
   const b = term.buffer.active;
   const line = (y) => b.getLine(b.baseY + y);
-  const text = (y) => line(y)?.translateToString(true) ?? '';
   const cy = b.cursorY;
   const fmt = d.typing === id && cards.get(id)?.kind === 'claude' ? linked : esc;
+  const shown = Math.max(1, Math.min(term.rows, fits?.rows ?? term.rows));
+  // As low on the screen as still shows the cursor: the whole screen when
+  // it fits the card.
   let last = term.rows - 1;
-  while (last > cy && !text(last).trim()) last--;
-  const start = Math.max(0, Math.min(cy - Math.floor(LIVE_ROWS / 2), last - LIVE_ROWS + 1));
+  while (last > cy && !line(last)?.translateToString(true).trim()) last--;
+  const start = Math.max(0, Math.min(cy, last - shown + 1));
   const out = [];
-  for (let y = start; y <= Math.min(last, start + LIVE_ROWS - 1); y++) {
-    const t = text(y);
-    if (y === cy && d.typing === id) {
-      const l = line(y);
+  for (let y = start; y < start + shown; y++) {
+    const l = line(y);
+    const t = l?.translateToString(true) ?? '';
+    if (y === cy && d.typing === id && l) {
       const at = (a, z) => l.translateToString(false, a, z);
       out.push(`<div>${esc(at(0, b.cursorX))}<span class="cur">${esc(at(b.cursorX, b.cursorX + 1) || ' ')}</span>${esc(l.translateToString(true, b.cursorX + 1))}</div>`);
-    } else if (RULE.test(t)) {
-      const label = t.replace(/[─━═╌┄]/g, '').trim();
-      out.push(`<div class="rule">${label ? `<span>${esc(label)}</span>` : ''}</div>`);
-    } else if (!t.trim()) {
-      // A run of blank rows is one.
-      if (out.length && out[out.length - 1] !== BLANK) out.push(BLANK);
-    } else out.push(`<div>${fmt(t)}</div>`);
+    } else out.push(`<div>${t ? fmt(t) : ' '}</div>`);
   }
-  return `<div>${out.join('')}</div>`;
+  return out.join('');
 }
 
 // URLs in a line of text, as links a click opens: in a Claude Code session's
@@ -542,11 +562,9 @@ function linked(s) {
   }
   return out + esc(s.slice(i));
 }
-const BLANK = '<div> </div>';
-
 function fillLive() {
   for (const el of document.querySelectorAll('[data-live]')) {
-    const html = liveHtml(el.dataset.live);
+    const html = liveHtml(el.dataset.live, cardFits.get(el.dataset.live));
     if (el.dataset.html === html) continue;
     el.dataset.html = html;
     el.innerHTML = html;
@@ -554,6 +572,51 @@ function fillLive() {
 }
 let liveFrame = null;
 const fillLiveSoon = () => (liveFrame ??= requestAnimationFrame(() => ((liveFrame = null), fillLive())));
+
+// The columns and rows each live view fits, measured once the cards are
+// drawn or the column changes size, and sent to the main process, which
+// gives the pty that size when its card is where it is shown. A pty is
+// given at least 20 columns and 5 rows, as on the stage (lib/stage.mjs,
+// fit); a smaller view shows the rows around the cursor.
+const cardFits = new Map();
+let cardCell = null;
+let cardsSent = null;
+function liveCell(el) {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+  probe.textContent = 'W'.repeat(100);
+  el.appendChild(probe);
+  const r = probe.getBoundingClientRect();
+  const lh = parseFloat(getComputedStyle(probe).lineHeight);
+  probe.remove();
+  return { width: r.width / 100, height: Number.isFinite(lh) ? lh : r.height };
+}
+function measureCards() {
+  const next = {};
+  cardFits.clear();
+  for (const el of document.querySelectorAll('[data-live]')) {
+    cardCell ??= liveCell(el);
+    const cs = getComputedStyle(el);
+    const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (!(w > 0 && h > 0 && cardCell.width > 0 && cardCell.height > 0)) continue;
+    const fits = { cols: Math.floor(w / cardCell.width), rows: Math.floor(h / cardCell.height) };
+    cardFits.set(el.dataset.live, fits);
+    next[el.dataset.live] = { cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) };
+  }
+  const json = JSON.stringify(next);
+  if (json !== cardsSent) {
+    cardsSent = json;
+    window.desk.cardSizes(next);
+  }
+  fillLive();
+}
+let measureTimer = null;
+const measureCardsSoon = () => {
+  clearTimeout(measureTimer);
+  measureTimer = setTimeout(measureCards, 60);
+};
+new ResizeObserver(measureCardsSoon).observe($('places'));
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
@@ -634,6 +697,7 @@ function draw() {
   });
   put('places', html.join(''));
   fillLive();
+  measureCardsSoon();
 }
 
 // A click on a card types into its terminal, and a second click, or one on

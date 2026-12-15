@@ -43,7 +43,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
-import { isReport, fit, typeahead } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, resizes } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import { openable } from '../lib/input.mjs';
@@ -206,6 +206,11 @@ try {
 let win = null;
 let server = null;
 let grid = null;
+// Each card's { cols, rows } as the page measured it, for the terminals whose
+// card shows their screen, and the size each pty was last given
+// (lib/stage.mjs, ptySize).
+let cardGrids = {};
+const applied = new Map();
 let lastCards = [];
 // The tile area's data the page has (its version), from the server's polls.
 let tilesSeen = null;
@@ -264,6 +269,40 @@ function update(next) {
   marks();
   if (d.typing !== was.typing) typingChanged(was.typing);
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
+  if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
+}
+
+// Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
+// the stage's, or its card's. Only what changed is resized, once, and the
+// page told the sizes its own terminals take.
+// A window being dragged to a new size, or a card column settling, resizes
+// once it has held still for a moment (applySoon), not on every frame.
+let sizing = Promise.resolve();
+function applySizes(why = 'desk') {
+  sizing = sizing.then(() => sizeNow(why).catch((e) => logError('sizing-failed', e)));
+  return sizing;
+}
+let sizeTimer = null;
+function applySoon(why) {
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(() => applySizes(why), 120);
+}
+async function sizeNow(why) {
+  if (!server || !grid) return;
+  const kinds = new Map(lastCards.map((c) => [c.id, c]));
+  const sizeOf = (id) => {
+    const c = kinds.get(id);
+    if (!c || c.state === 'gone' || c.state === 'exited') return null;
+    return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, grid, card: cardGrids[id] ?? null });
+  };
+  const todo = resizes([...watched.keys()], applied, sizeOf);
+  for (const [id, size] of todo) {
+    applied.set(id, size);
+    await server.request({ op: 'resize', id, ...size }).catch((e) => logError('resize-failed', e, { id }));
+  }
+  if (!todo.length) return;
+  toPage('sizes', { grid, byId: Object.fromEntries(applied) });
+  log('pty-size', { why, resized: todo.map(([id, x]) => `${id} ${x.cols}x${x.rows}`) });
 }
 
 // Typing into a card, logged as it starts and ends, with how much went to
@@ -331,6 +370,7 @@ function onServerEvent(m) {
 async function attach() {
   server = await connectServer();
   watched.clear();
+  applied.clear();
   server.onEvent(onServerEvent);
   server.socket.on('close', () => {
     server = null;
@@ -374,12 +414,12 @@ async function poll() {
   const ids = r.cards.map((c) => c.id);
   // A session gone with the holder has no pty to watch until it is restored;
   // a closed one none at all.
-  for (const id of watched.keys()) if (!r.cards.some((c) => c.id === id)) watched.delete(id);
+  for (const id of watched.keys()) if (!r.cards.some((c) => c.id === id)) (watched.delete(id), applied.delete(id));
   for (const { id, state, pid } of r.cards) {
     if (watched.get(id) === pid || state === 'gone') continue;
     watched.set(id, pid);
+    applied.delete(id);
     await server.request({ op: 'watch', id });
-    if (grid) await server.request({ op: 'resize', id, ...grid }).catch(() => {});
   }
   // One notice line: what the holder's loss means while sessions are gone,
   // else the last restore's account until it is clicked away.
@@ -396,6 +436,7 @@ async function poll() {
   if (rung.ids.length) onBells(rung.ids);
   lastCards = r.cards;
   toPage('cards', r.cards);
+  await applySizes('poll');
   updateLine();
   if (!poll.first) {
     poll.first = true;
@@ -644,14 +685,21 @@ ipcMain.on('input', (_e, { id, data }) => {
   send(id, data);
 });
 
-ipcMain.on('size', async (_e, { box, cell }) => {
+// The stage's size: every pty not shown in its card takes it, so a session
+// comes on the stage without a redraw at a new width.
+ipcMain.on('size', (_e, { box, cell }) => {
   const next = fit(box, cell);
   if (grid && next.cols === grid.cols && next.rows === grid.rows) return;
   grid = next;
-  toPage('grid', grid);
-  // Every pty takes the stage's size, so a session comes on stage without
-  // a redraw at a new width.
-  for (const id of watched.keys()) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
+  applySoon('stage');
+});
+
+// The cards that show their terminal's screen, each as { cols, rows } that
+// fit it, measured by the page once its layout settles.
+ipcMain.on('card-sizes', (_e, m) => {
+  const ok = (x) => x && Number.isInteger(x.cols) && Number.isInteger(x.rows) && x.cols > 0 && x.rows > 0;
+  cardGrids = Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([, x]) => ok(x)).map(([id, x]) => [id, { cols: x.cols, rows: x.rows }]));
+  applySoon('cards');
 });
 
 ipcMain.on('click', (_e, { place, kind, at }) => {
@@ -813,6 +861,7 @@ function createWindow() {
     if (loads++ && server) {
       reconnecting = true;
       watched.clear();
+      applied.clear();
       server.socket.destroy();
     }
   });
