@@ -118,6 +118,7 @@ export function depsCurrent(root) {
 // why the install's last line of error.
 const NEXT = '.node_modules-next';
 const OLD = '.node_modules-old';
+const RM_RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
 export function stageDeps(root, run) {
   const next = path.join(root, NEXT);
   fs.rmSync(next, { recursive: true, force: true });
@@ -135,11 +136,14 @@ export function stageDeps(root, run) {
 export function swapDeps(root) {
   const cur = path.join(root, 'node_modules');
   const old = path.join(root, OLD);
-  fs.rmSync(old, { recursive: true, force: true });
+  fs.rmSync(old, RM_RETRY);
   if (fs.existsSync(cur)) fs.renameSync(cur, old);
   fs.renameSync(path.join(root, NEXT, 'node_modules'), cur);
   fs.rmSync(path.join(root, NEXT), { recursive: true, force: true });
-  fs.rmSync(old, { recursive: true, force: true });
+  // The swap is done by here: a leftover old tree (a file still held by the
+  // exiting window, ENOTEMPTY) must not stop the window starting again. The
+  // next swap removes it first.
+  try { fs.rmSync(old, RM_RETRY); } catch {}
 }
 
 // What an update would do, from what each running part started with

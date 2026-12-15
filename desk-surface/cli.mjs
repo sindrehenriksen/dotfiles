@@ -268,7 +268,15 @@ if (cmd === 'update') {
     // The window runs from node_modules, which the swap replaces: it closes
     // first and opens again after.
     if (windowUp) await r.c.call({ op: 'ask', kind: 'quit' });
-    update.swapDeps(update.ROOT);
+    try {
+      update.swapDeps(update.ROOT);
+    } catch (e) {
+      // The window closed for the swap: it opens again whatever happened.
+      say(`deps: the swap failed (${e.message}); the window opens again on what is in place`);
+      done(`deps: the swap failed: ${e.message}`);
+      if (windowUp) launchWindow();
+      process.exit(1);
+    }
   }
   let c = r?.c;
   if (ping && (p.server || p.deps)) {
