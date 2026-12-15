@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, sourceOf, seatName, seatWindows, left, ago } from '../lib/tiles.mjs';
+import { parse, sourceOf, seatName, seatWindows, left, ago, modelWindows, modelPart, MODEL_MAX_AGE } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
@@ -88,4 +88,21 @@ test('seats: names as the owner says them, windows whose reset has not passed, t
   assert.deepEqual(w, { seenAt: s - 60, five: { used: 26, resetsAt: s + 7300 }, week: null });
   assert.equal(seatWindows('nope', now), null);
   assert.deepEqual([left(7300), left(1800), left(90000, true), left(7300, true)], ['2h', '30m', '1d', '2h']);
+});
+
+test("a model's own week, from the reading the status line shows: by name, used, its reset, the reading's age", () => {
+  const now = Date.UTC(2026, 11, 15, 12);
+  const s = now / 1000;
+  const raw = (seen, windows) => JSON.stringify({ checked_at: seen, seen_at: seen, windows });
+  const w = modelWindows(raw(s - 600, { Fable: { used_percentage: 28.6, resets_at: s + 86400 }, Old: { used_percentage: 5, resets_at: s - 1 } }), now);
+  assert.deepEqual(w, [{ name: 'Fable', used: 29, usedRaw: 28.6, resetsAt: s + 86400, age: 600 }]);
+  // Too old a reading is not shown, as the status line drops it.
+  assert.deepEqual(modelWindows(raw(s - MODEL_MAX_AGE - 1, { Fable: { used_percentage: 1, resets_at: s + 86400 } }), now), []);
+  assert.deepEqual(modelWindows('nope', now), []);
+  assert.deepEqual(modelWindows(JSON.stringify({ checked_at: s, seen_at: null }), now), []);
+});
+
+test('a model window on the seats line: its initial and share used, ! ahead of pace, its age past an hour', () => {
+  assert.equal(modelPart({ name: 'Fable', used: 29, age: 600 }, false), 'f:29%');
+  assert.equal(modelPart({ name: 'Fable', used: 100, age: 7300 }, true), '!f:100%·2h');
 });

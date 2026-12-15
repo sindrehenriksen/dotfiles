@@ -1081,7 +1081,8 @@ async function readSource(src) {
 
 // The seats' line: each seat's five-hour and week windows, as the
 // statusline shows them (time left, used, "!" ahead of pace by
-// claude/usage-pace.sh), or null with no usage files.
+// claude/usage-pace.sh), and each model's own week from the reading the
+// statusline shows (f:29%), or null with no usage files.
 async function readSeats(now = Date.now()) {
   let names = [];
   try {
@@ -1095,13 +1096,21 @@ async function readSeats(now = Date.now()) {
   for (const f of names.sort((a, b) => order(a).localeCompare(order(b)))) {
     const seat = f.slice('usage-'.length, -'.json'.length);
     const w = tiles.seatWindows(fs.readFileSync(path.join(seatsDir, f), 'utf8'), now);
-    if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w });
+    let models = [];
+    try {
+      models = tiles.modelWindows(fs.readFileSync(path.join(seatsDir, `model-usage-${seat}.json`), 'utf8'), now);
+    } catch {}
+    if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w, models });
   }
   if (!seats.length) return null;
   // One bash for every window's pace mark, so the desk and the statusline
   // never disagree about one.
   const args = [];
-  for (const x of seats) for (const [k, len] of [['five', 18000], ['week', 604800]]) if (x[k]) args.push(x.seat, String(x[k].used), String(x[k].resetsAt), String(len), String(Math.floor(now / 1000)));
+  for (const x of seats) {
+    for (const [k, len] of [['five', 18000], ['week', 604800]]) if (x[k]) args.push(x.seat, String(x[k].used), String(x[k].resetsAt), String(len), String(Math.floor(now / 1000)));
+    // A model's week is paced in the seat's basis, as the week is.
+    for (const m of x.models) args.push(x.seat, String(m.usedRaw), String(m.resetsAt), '604800', String(Math.floor(now / 1000)));
+  }
   let marks = [];
   if (fs.existsSync(paceScript)) {
     const script = '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar; [ "$4" = 604800 ] && b=$(usage_week_basis "$1"); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then echo 1; else echo 0; fi; shift 5; done';
@@ -1116,7 +1125,10 @@ async function readSeats(now = Date.now()) {
   return seats.map((x) => {
     const part = (k, days) => x[k] && `${marks[i++] === '1' ? '!' : ''}${tiles.left(x[k].resetsAt - nowS, days)}:${x[k].used}%`;
     const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';
-    return `${x.name} ${[part('five', false), part('week', true)].filter(Boolean).join(' ')}${old}`;
+    // In the order the marks were asked for.
+    const parts = [part('five', false), part('week', true)];
+    for (const m of x.models) parts.push(tiles.modelPart(m, marks[i++] === '1'));
+    return `${x.name} ${parts.filter(Boolean).join(' ')}${old}`;
   });
 }
 

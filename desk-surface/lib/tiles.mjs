@@ -147,3 +147,31 @@ export function seatWindows(raw, now = Date.now()) {
   const one = (x) => (x && Number.isFinite(x.used_percentage) && Number.isFinite(x.resets_at) && x.resets_at * 1000 > now ? { used: Math.round(x.used_percentage), resetsAt: x.resets_at } : null);
   return { seenAt: Number.isFinite(j?.seen_at) ? j.seen_at : null, five: one(w.five_hour), week: one(w.seven_day) };
 }
+
+// A seat's model-usage-<seat>.json (claude/model-usage.sh): each model's own
+// weekly window, such as the strongest model's on a Max plan, as the status
+// line shows it: { name, used, resetsAt, age } by the provider's name, in
+// its order, left out once its reset has passed or when the reading is over
+// MODEL_MAX_AGE seconds old.
+export const MODEL_MAX_AGE = 21600;
+export function modelWindows(raw, now = Date.now()) {
+  let j;
+  try {
+    j = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const seen = Number.isFinite(j?.seen_at) ? Math.floor(j.seen_at) : null;
+  const nowS = Math.floor(now / 1000);
+  if (seen == null || nowS - seen > MODEL_MAX_AGE) return [];
+  return Object.entries(j.windows ?? {})
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .filter(([, w]) => Number.isFinite(w?.used_percentage) && Number.isFinite(w?.resets_at) && Math.floor(w.resets_at) > nowS)
+    .map(([name, w]) => ({ name, used: Math.round(w.used_percentage), usedRaw: w.used_percentage, resetsAt: Math.floor(w.resets_at), age: nowS - seen }));
+}
+
+// A model window as the seats' line says it: its initial, what is used, and
+// how old the reading is past an hour (f:29%·2h).
+export function modelPart(m, ahead) {
+  return `${ahead ? '!' : ''}${m.name.slice(0, 1).toLowerCase()}:${m.used}%${m.age >= 3600 ? `·${Math.floor(m.age / 3600)}h` : ''}`;
+}
