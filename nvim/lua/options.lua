@@ -61,3 +61,27 @@ end
 
 -- LaTeX
 vim.g.tex_flavor = "latex"
+
+-- A narrow window (a desk card, a phone-width split) gives its columns to
+-- the text: no line numbers or sign column under 80 columns, back above it.
+local function fit_gutter()
+	for _, win in ipairs(vim.api.nvim_list_wins()) do
+		local buf = vim.api.nvim_win_get_buf(win)
+		if vim.api.nvim_win_get_config(win).relative == "" and vim.bo[buf].buftype == "" then
+			local narrow = vim.api.nvim_win_get_width(win) < 80
+			local saved = vim.w[win].gutter_saved
+			if narrow and not saved then
+				-- Kept, so a window made wide again gets back what it had,
+				-- not this file's defaults.
+				vim.w[win].gutter_saved = { vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn }
+				vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn = false, false, "no"
+			elseif not narrow and saved then
+				vim.wo[win].number, vim.wo[win].relativenumber, vim.wo[win].signcolumn = saved[1], saved[2], saved[3]
+				vim.w[win].gutter_saved = nil
+			end
+		end
+	end
+end
+vim.api.nvim_create_autocmd({ "VimEnter", "VimResized", "WinNew", "WinResized", "BufWinEnter" }, {
+	callback = fit_gutter,
+})
