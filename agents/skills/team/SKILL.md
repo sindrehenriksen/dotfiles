@@ -371,7 +371,9 @@ round adds:
   shape, the lead shows it in a few lines with the picture: what is
   about to be built and what it assumes. It goes out before the team
   settles anything and the round carries on meanwhile, so the owner
-  redirects a direction, not a finished design. What the measurements
+  redirects a direction, not a finished design. It asks nothing and
+  waits for nothing, and only a new screen or flow gets one: a small
+  or obvious change goes through without it. What the measurements
   behind this and the rest of the round's shape showed is in
   `~/dotfiles/docs/agent-setup-retune.md`, "What the team roles earn".
 - **Taste question or design question?** Send the first, answer the
