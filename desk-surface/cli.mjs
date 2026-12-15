@@ -28,7 +28,7 @@
 //                                               has and the holder does not,
 //                                               unsent text included
 //   cli.mjs log    --dir D [--n 40]             the last events, one per line
-//   cli.mjs update --dir D [--dry-run] [--holder]
+//   cli.mjs update --dir D [--dry-run] [--holder | --auto]
 //                                               take in new code after a pull
 //                                               (lib/update.mjs): reloads the
 //                                               window, restarts the server in
@@ -37,7 +37,11 @@
 //                                               when the lockfile moved;
 //                                               --holder also
 //                                               restarts the holder, by stop
-//                                               and restore
+//                                               and restore; --auto, as the
+//                                               server runs it on its own,
+//                                               leaves npm ci and a window
+//                                               that would start again for
+//                                               the key
 //   cli.mjs restart --dir D (--id X | --session SID) [--force]
 //                                               end its claude, which the slot's
 //                                               shell resumes in place, unsent
@@ -195,9 +199,25 @@ if (cmd === 'update') {
   for (const l of update.describe(p, { serverUp: !!ping, windowUp, holderToo: !!opt.holder })) say(l);
   if (opt['dry-run']) process.exit(0);
   const t0 = Date.now();
-  // What was done, for the window's update line (update-done.json).
+  // What was done, for the window's update line (update-done.json), and
+  // what an automatic one left for the key.
   const did = [];
-  const done = (failed = null) => fs.writeFileSync(path.join(opt.dir, 'update-done.json'), JSON.stringify({ at: Date.now(), did, failed }) + '\n', { mode: 0o600 });
+  let waiting = null;
+  const auto = !!opt.auto && !opt.holder;
+  const done = (failed = null) => fs.writeFileSync(path.join(opt.dir, 'update-done.json'), JSON.stringify({ at: Date.now(), did, failed, auto, waiting }) + '\n', { mode: 0o600 });
+  // The server decided it is a quiet moment (lib/update.mjs, auto); this
+  // takes in what loses nothing and moves nothing, and says what waits.
+  if (auto) {
+    if (p.deps) {
+      say('auto: the dependencies changed; npm ci waits for the key');
+      process.exit(1);
+    }
+    if (windowUp && p.window) {
+      waiting = 'the window starts again on Cmd + u, u';
+      say(`auto: ${waiting}, not on its own, where it would come in front`);
+      Object.assign(p, { window: null, page: null });
+    }
+  }
   const windowDid = () => {
     if (windowUp && (p.deps || p.window)) did.push('window started again');
     else if (windowUp && p.page) did.push('window reloaded');

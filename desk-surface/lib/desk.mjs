@@ -75,6 +75,12 @@ export function dropped(d, id, { files = 0, text = false }) {
   return { ...d, drops: { ...d.drops, [id]: { files: was.files + files, texts: was.texts + (text ? 1 : 0) } } };
 }
 
+// The card typed into, by its id: what a window started again by an update
+// had, unless that session is now staged or gone.
+export function typeId(d, id) {
+  return untype({ ...d, typing: id });
+}
+
 function trim(slots) {
   const s = [...slots];
   while (s.length && s[s.length - 1] == null) s.pop();

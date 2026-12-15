@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, ROOT } from '../lib/update.mjs';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, ROOT } from '../lib/update.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -138,4 +138,50 @@ test('npm ci runs beside the node_modules in use, which a failure leaves as it w
   assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'marker'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(root).filter((f) => f.startsWith('.node_modules')), []);
   fs.rmSync(root, { recursive: true });
+});
+
+const MIN = 60000;
+const none = { deps: null, server: null, window: null, page: null, holder: null };
+const set = { autoUpdate: true, quietMs: 5 * MIN, settleMs: MIN };
+// Left alone: the window open, not focused, last used ten minutes ago, the
+// code committed and in the checkout for two minutes.
+const away = { now: 100 * MIN, windowUp: true, focused: false, usedAt: 90 * MIN, seenAt: 98 * MIN, clean: true };
+
+test('new code applies on its own only while the window is left alone, committed and settled', () => {
+  const p = { ...none, server: ['lib/claude.mjs'], page: ['app/renderer.js'] };
+  assert.deepEqual(auto(p, away, set), { apply: ['server', 'page'], waits: null });
+  const why = (at, s = set, q = p) => auto(q, { ...away, ...at }, s).why;
+  assert.equal(why({ focused: true }), 'focused');
+  assert.equal(why({ usedAt: 97 * MIN }), 'used');
+  assert.match(auto(p, { ...away, usedAt: 97 * MIN }, set).words, /used 180 s ago/);
+  assert.equal(why({ clean: false }), 'uncommitted');
+  assert.equal(why({ seenAt: 99.5 * MIN }), 'settling');
+  assert.equal(why({}, { ...set, autoUpdate: false }), 'off');
+  assert.equal(why({}, set, { ...p, deps: 'node_modules differs' }), 'deps');
+  // Never used since the window started, or no window at all: left alone.
+  assert.deepEqual(auto(p, { ...away, usedAt: null }, set).apply, ['server', 'page']);
+  // A window that is not open is neither focused nor reloaded.
+  assert.deepEqual(auto(p, { ...away, windowUp: false, focused: true }, set).apply, ['server']);
+});
+
+test('a window that would start again waits for the key, its page with it; the server goes on its own', () => {
+  const p = { ...none, server: ['lib/wire.mjs'], window: ['lib/wire.mjs'], page: ['app/renderer.js'] };
+  const r = auto(p, away, set);
+  assert.deepEqual(r.apply, ['server']);
+  assert.match(r.waits, /come in front/);
+  const w = auto({ ...none, window: ['app/main.mjs'] }, away, set);
+  assert.deepEqual([w.apply, w.why], [[], 'window']);
+  // Closed, it has nothing to start again.
+  assert.equal(auto({ ...none, window: ['app/main.mjs'] }, { ...away, windowUp: false }, set), null);
+});
+
+test('nothing to apply, or only the holder, is nothing for the automatic update', () => {
+  assert.equal(auto(none, away, set), null);
+  assert.equal(auto({ ...none, holder: ['holder.mjs'] }, away, set), null);
+});
+
+test('the update line says when new code applies on its own', () => {
+  assert.match(notice({ ...none, server: ['x'] }, { autoUpdate: true }).line, /u, u applies, or on its own once the window is left alone/);
+  assert.doesNotMatch(notice({ ...none, window: ['app/main.mjs'] }, { autoUpdate: true }).line, /on its own/);
+  assert.doesNotMatch(notice({ ...none, server: ['x'] }, { autoUpdate: false }).line, /on its own/);
 });

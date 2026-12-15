@@ -190,9 +190,10 @@ export function holderCost({ sessions = 0, busy = 0 } = {}) {
 // The window's update line: each part whose code on disk differs from what
 // runs, what taking it in costs, and the key. `p` is a plan(); `s` what the
 // cards say: sessions, busy (mid-turn or asking), outdated (on an older
-// Claude Code than `installed`), and whether those restart on their own.
-// The window and the server apply on one key; the holder never does, and a
-// new Claude Code is each session's own restart. Null when there is nothing.
+// Claude Code than `installed`), whether those restart on their own, and
+// whether new desk code applies on its own (autoUpdate). The window and the
+// server apply on one key; the holder never does, and a new Claude Code is
+// each session's own restart. Null when there is nothing.
 export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u, h', restart: 'Cmd + r, r' }) {
   const applies = [];
   if (p.deps) applies.push('dependencies: npm ci, then the window and the server start again, sessions keep running');
@@ -208,7 +209,9 @@ export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u
     parts.push(`Claude Code${s.installed ? ` ${s.installed}` : ''}: ${n} out of date, ${s.autoRestart === false ? `restart each with ${keys.restart}` : `each restarts on its own when idle`}`);
   }
   if (!parts.length) return null;
-  const how = [applies.length && `${keys.apply} applies${holder ? ' all but the holder' : ''}`, holder && `${keys.holder}: the holder`].filter(Boolean);
+  // Said only when the automatic apply would take all of it (auto, below).
+  const onItsOwn = s.autoUpdate && !p.deps && !p.window ? ', or on its own once the window is left alone' : '';
+  const how = [applies.length && `${keys.apply} applies${holder ? ' all but the holder' : ''}${onItsOwn}`, holder && `${keys.holder}: the holder`].filter(Boolean);
   const files = [...(p.window ?? []), ...(p.page ?? []), ...(p.server ?? []), ...(holder ? p.holder : [])];
   return {
     apply: applies.length > 0,
@@ -217,4 +220,39 @@ export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u
     line: [...parts, ...how].join(' · '),
     title: [p.deps, files.length ? `changed: ${[...new Set(files)].join(', ')}` : null].filter(Boolean).join('\n'),
   };
+}
+
+// Whether new code applies on its own now: the server asks every few
+// seconds and, when it does, runs `cli.mjs update --auto`. Only at a moment
+// the owner cannot be interrupted (the window not focused, or not open, and
+// not used for `quietMs`), only code that has been committed and has sat in
+// the checkout for `settleMs` (a pull lands in one go, an edit in progress
+// does not), and only the parts that lose nothing and move nothing: the
+// server, and the window's page, which reloads in place. A window that
+// starts again comes in front of whatever the owner is in, so its main code
+// waits for the key, and its page with it, which runs against that code;
+// so does npm ci, which closes the window and goes to the network. The
+// holder is never this one's.
+//
+// `p` is a plan(); `at` is { now, windowUp, focused, usedAt (the last key,
+// click, scroll or drop in the window), seenAt (since when the checkout has
+// held this code), clean (nothing uncommitted in the desk's code) }; `set`
+// is { autoUpdate, quietMs, settleMs }. Null when nothing is to apply;
+// else { apply: ['server' | 'page', ...], waits } with what waits for the
+// key, or { apply: [], why, words } with why not now.
+export function auto(p, at, set) {
+  const windowPart = at.windowUp && (p.window || p.page);
+  if (!p.server && !p.deps && !windowPart) return null;
+  const not = (why, words) => ({ apply: [], why, words });
+  if (!set.autoUpdate) return not('off', 'autoUpdate is off in settings.json');
+  if (p.deps) return not('deps', 'the dependencies changed: npm ci waits for the key');
+  if (at.windowUp && at.focused) return not('focused', 'the window is focused');
+  const quiet = at.usedAt == null ? Infinity : at.now - at.usedAt;
+  if (quiet < set.quietMs) return not('used', `the window was used ${Math.round(quiet / 1000)} s ago`);
+  if (!at.clean) return not('uncommitted', "the checkout has uncommitted changes to the desk's code");
+  if (at.now - at.seenAt < set.settleMs) return not('settling', `the checkout changed ${Math.round((at.now - at.seenAt) / 1000)} s ago`);
+  const restart = at.windowUp && !!p.window;
+  const apply = [p.server && 'server', at.windowUp && !p.window && p.page && 'page'].filter(Boolean);
+  const waits = restart ? 'the window starts again on the key, not on its own, where it would come in front' : null;
+  return apply.length ? { apply, waits } : not('window', waits);
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark, dropped } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark, dropped, typeId } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -269,4 +269,12 @@ test('a drop into a card it is not typed into is said on the card until it is ty
   assert.deepEqual(Object.keys(unmark(focus(d, 2)).drops), ['notes']);
   assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', slot: 0 })).drops), ['b']);
   assert.deepEqual(Object.keys(unmark(place(d, ['a', 'c'], 'notes')).drops), ['notes']);
+});
+
+test('the card typed into comes back by id after a window restart, unless its session is staged or gone', () => {
+  const d = place(desk(['a', 'b'], 'a'), ['a', 'b'], 'notes');
+  assert.equal(typeId(d, 'b').typing, 'b');
+  assert.equal(typeId(d, 'notes').typing, 'notes');
+  assert.equal(typeId(d, 'a').typing, null);
+  assert.equal(typeId(d, 'zz').typing, null);
 });

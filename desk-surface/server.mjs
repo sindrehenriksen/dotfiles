@@ -894,14 +894,21 @@ function adoptSession(rec, sid) {
 }
 
 // <state dir>/settings.json: { autoRestart (default true),
-// autoRestartIdleMinutes (60), staleCheckSeconds (60) }. Read on each use,
-// so a change applies without a restart.
+// autoRestartIdleMinutes (60), staleCheckSeconds (60), autoUpdate (true),
+// autoUpdateQuietMinutes (5) }. Read on each use, so a change applies
+// without a restart.
 function settings() {
   let s = {};
   try {
     s = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
   } catch {}
-  return { autoRestart: s.autoRestart !== false, idleMs: (s.autoRestartIdleMinutes ?? 60) * 60000, staleMs: (s.staleCheckSeconds ?? 60) * 1000 };
+  return {
+    autoRestart: s.autoRestart !== false,
+    idleMs: (s.autoRestartIdleMinutes ?? 60) * 60000,
+    staleMs: (s.staleCheckSeconds ?? 60) * 1000,
+    autoUpdate: s.autoUpdate !== false,
+    quietMs: (s.autoUpdateQuietMinutes ?? 5) * 60000,
+  };
 }
 
 // Why a session is worth restarting, as claude/session-stale.sh says
@@ -1103,6 +1110,51 @@ async function autoRestart() {
   }
 }
 
+// New desk code in the checkout this server runs from, applied on its own
+// when nobody is using the desk (lib/update.mjs, auto): `cli.mjs update
+// --auto`, detached, which restarts this server and reloads the window's
+// page, and leaves the holder and a window that would have to start again.
+// Each apply is logged, and each deferral when its reason changes. The same
+// code is tried once in half an hour, so a failing update does not loop.
+const AUTO_UPDATE_EVERY_MS = 15000;
+const AUTO_UPDATE_SETTLE_MS = 60000;
+const AUTO_UPDATE_AGAIN_MS = 30 * 60000;
+let autoSeen = null;
+let autoWhy = null;
+let autoTried = null;
+async function autoUpdate() {
+  const set = settings();
+  const win = windowUp() ? lastWindow : null;
+  const p = update.plan(here, { server: myCode, holder: holderInfo.code ?? null, window: win?.code?.window ?? null, page: win?.code?.page ?? null });
+  const key = JSON.stringify(p);
+  const now = Date.now();
+  if (autoSeen?.key !== key) autoSeen = { key, at: now };
+  const parts = Object.keys(p).filter((k) => p[k] && k !== 'holder' && (win || (k !== 'window' && k !== 'page')));
+  if (!parts.length) return void (autoWhy = null);
+  if (autoTried?.key === key && now - autoTried.at < AUTO_UPDATE_AGAIN_MS) return;
+  const r = update.auto(p, { now, windowUp: !!win, focused: !!win?.focused, usedAt: lastWindow?.usedAt ?? null, seenAt: autoSeen.at, clean: await checkoutClean() }, { ...set, settleMs: AUTO_UPDATE_SETTLE_MS });
+  if (!r) return;
+  if (!r.apply.length) {
+    if (r.why !== autoWhy) log('auto-update-deferred', { why: r.why, words: r.words, parts });
+    autoWhy = r.why;
+    return;
+  }
+  autoWhy = null;
+  autoTried = { key, at: now };
+  log('auto-update', { apply: r.apply, waits: r.waits ?? undefined, parts, usedAgoS: lastWindow?.usedAt ? Math.round((now - lastWindow.usedAt) / 1000) : null, windowUp: !!win });
+  spawnChild(process.execPath, [path.join(here, 'cli.mjs'), 'update', '--dir', dir, '--auto'], { detached: true, stdio: 'ignore' }).unref();
+}
+
+// Whether the desk's code in the checkout is all committed: an edit in
+// progress there is no update to take in on its own.
+async function checkoutClean() {
+  try {
+    return !(await run('git', ['-C', here, 'status', '--porcelain', '--', '.'])).trim();
+  } catch {
+    return false;
+  }
+}
+
 // The window's asks, which it picks up with the cards: an update to take
 // in, a session to show. Kept for a while by time; the window acts on those
 // newer than the last it saw.
@@ -1281,7 +1333,9 @@ async function handle(sock, msg) {
       case 'list':
         return reply({ sessions: [...sessions.values()].map(sessionInfo) });
       case 'cards': {
-        if (msg.window && lastWindow) lastWindow.polledAt = Date.now();
+        // The window says with each poll whether it is focused and when it
+        // was last used, for the automatic update.
+        if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null });
         const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         return reply({
           cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)],
@@ -1438,3 +1492,4 @@ setInterval(async () => {
     staleRunning = false;
   }
 }, 5000);
+setInterval(() => !exiting && autoUpdate().catch((e) => logError('auto-update-error', e)), AUTO_UPDATE_EVERY_MS);

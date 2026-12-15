@@ -92,9 +92,10 @@ let ownCode = { window: updates.code(updates.ROOT, 'window'), page: updates.code
 
 // The update line: every few seconds the code on disk is compared with what
 // the window, the server and the holder run (lib/update.mjs), and the line
-// says what differs, what taking it in costs and the key. Nothing applies
-// on its own. After an update it says what was done (update-done.json,
-// written by `cli.mjs update`) until clicked away.
+// says what differs, what taking it in costs and the key. The server applies
+// the window's page and itself on their own while the window is left alone
+// (lib/update.mjs, auto). After an update it says what was done
+// (update-done.json, written by `cli.mjs update`) until clicked away.
 const CODE_EVERY_MS = 5000;
 const BUSY = new Set(['working', 'permission', 'choice']);
 const armKey = (what) => Object.keys(ARM_KEYS).find((k) => ARM_KEYS[k] === what);
@@ -102,6 +103,7 @@ const KEY_LABELS = { apply: `Cmd + ${armKey('update')}, ${armKey('update')}`, ho
 let codePlan = null;
 let updateDone = null;
 let autoRestart = true;
+let autoUpdate = true;
 let updating = null;
 let shownLine = null;
 const readJson = (f) => {
@@ -114,7 +116,9 @@ const readJson = (f) => {
 
 async function checkCode() {
   updateDone = readJson(path.join(dir, 'update-done.json'));
-  autoRestart = readJson(path.join(dir, 'settings.json'))?.autoRestart !== false;
+  const set = readJson(path.join(dir, 'settings.json'));
+  autoRestart = set?.autoRestart !== false;
+  autoUpdate = set?.autoUpdate !== false;
   const ping = server && (await server.request({ op: 'ping' }).catch(() => null));
   if (ping?.ok) {
     // A desk run from another checkout is `cli.mjs update`'s to explain.
@@ -140,6 +144,7 @@ function counts() {
     outdated: versions.length,
     installed: versions[0]?.match(/, (\S+) installed$/)?.[1] ?? null,
     autoRestart,
+    autoUpdate,
   };
 }
 
@@ -149,10 +154,18 @@ function updateLine() {
   const n = pendingNotice();
   const doneUnseen = updateDone && updateDone.at !== d.updateSeen ? updateDone : null;
   let line = null;
+  const done = (u) => ({
+    kind: 'done',
+    at: u.at,
+    auto: !!u.auto,
+    text: u.failed ? `failed: ${u.failed}` : [u.did.length ? u.did.join(' · ') : 'nothing new to take in', u.waiting].filter(Boolean).join(' · '),
+  });
+  // What applied on its own is said first, even with a part still waiting
+  // for the key: the owner was away when it happened.
   if (updating) line = { kind: 'updating', text: updating };
+  else if (doneUnseen?.auto) line = done(doneUnseen);
   else if (n && (n.apply || n.holder)) line = { kind: 'pending', text: n.line, title: n.title };
-  else if (doneUnseen)
-    line = { kind: 'done', at: doneUnseen.at, text: doneUnseen.failed ? `failed: ${doneUnseen.failed}` : doneUnseen.did.length ? doneUnseen.did.join(' · ') : 'nothing new to take in' };
+  else if (doneUnseen) line = done(doneUnseen);
   else if (n) line = { kind: 'pending', text: n.line, title: n.title };
   const json = JSON.stringify(line);
   if (json === shownLine) return;
@@ -315,7 +328,7 @@ async function reattach() {
 
 async function poll() {
   if (!server) return;
-  const r = await server.request({ op: 'cards', window: true });
+  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt });
   if (!r.ok) return;
   for (const a of r.asks ?? []) {
     if (a.at <= lastAskAt) continue;
@@ -353,6 +366,7 @@ async function poll() {
     poll.first = true;
     log('window-cards', { ms: ms(), cards: r.cards.length });
     if (opt.stage) update(desk.stageId(d, opt.stage));
+    if (opt.typing) update(desk.typeId(d, opt.typing));
   }
   if (reloadedAt) {
     log('window-reloaded', { ms: Date.now() - reloadedAt });
@@ -544,8 +558,11 @@ function takeUpdate() {
   const p = updates.changed(ownCode.page, now.page);
   if (w?.length) {
     log('window-relaunch', { files: w });
-    const args = process.argv.slice(1).filter((x, i, all) => x !== '--focus' && x !== '--stage' && all[i - 1] !== '--stage');
-    app.relaunch({ args: [...args, ...(win?.isFocused() ? ['--focus'] : [])] });
+    // A screenshot run's presses were made once, by the run that started.
+    const once = ['--stage', '--press', '--typing'];
+    const args = process.argv.slice(1).filter((x, i, all) => x !== '--focus' && !once.includes(x) && !once.includes(all[i - 1]));
+    // The card typed into is the window's alone, never saved: it goes along.
+    app.relaunch({ args: [...args, ...(win?.isFocused() ? ['--focus'] : []), ...(d.typing ? ['--typing', d.typing] : [])] });
     app.exit(0);
   } else if (p?.length) {
     log('window-reload', { files: p });
@@ -629,6 +646,7 @@ function typeInto(slot) {
 // that comes next then types into that card rather than ending it. Logged
 // by how many files, or characters of text, and where, never what.
 ipcMain.on('drop', (_e, m) => {
+  usedAt = Date.now();
   const { slot = null, id = null, data = '', files = 0, unread = 0, chars = 0 } = m ?? {};
   const where = slot == null ? d.stage : slot === 0 ? d.notes : (d.slots[slot - 1] ?? null);
   const target = where != null && where === d.stage ? 'stage' : where != null && where === d.typing ? 'typing' : 'card';
@@ -675,6 +693,13 @@ ipcMain.on('copy', (_e, text) => {
   if (typeof text === 'string' && text) clipboard.writeText(text);
 });
 
+// When the window was last used: a key, a click, a scroll (a drop sets it
+// too). New code applies on its own only when this is minutes old and the
+// window is not focused (lib/update.mjs, auto); the server is told with
+// every poll. Moving the pointer over the window is no use.
+let usedAt = null;
+const USED = new Set(['rawKeyDown', 'keyDown', 'char', 'mouseDown', 'mouseWheel', 'gestureScrollBegin', 'gestureScrollUpdate']);
+
 let placed = null;
 function createWindow() {
   const [w, h] = (opt.size || '1512x982').split('x').map(Number);
@@ -698,6 +723,7 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('before-input-event', onInput);
+  win.webContents.on('input-event', (_e, i) => USED.has(i.type) && (usedAt = Date.now()));
   win.on('move', windowMoved);
   win.on('resize', windowMoved);
   // The title is the window's (marks), not the page's.
@@ -727,7 +753,7 @@ function createWindow() {
   // the notes); otherwise it is clicked into when wanted, so nobody's
   // typing lands in it by surprise.
   win.once('ready-to-show', () => {
-    log('window-shown', { ms: ms(), shot: !!shot, focus: !!opt.focus });
+    log('window-shown', { ms: ms(), shot: !!shot, focus: !!opt.focus, bounds: win.getBounds() });
     if (shot) return;
     if (opt.focus) front('started to');
     else win.showInactive();

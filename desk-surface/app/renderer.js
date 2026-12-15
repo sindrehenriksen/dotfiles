@@ -243,7 +243,7 @@ window.desk.on('update', (u) => {
   $('update').className = u ? u.kind : '';
   if (!u) return;
   $('update').innerHTML =
-    u.kind === 'done' ? `<span class="k">Updated ${esc(hhmm(u.at))}:</span> ${esc(u.text)} <span class="k">· click to hide</span>` : u.kind === 'updating' ? `<span class="k">Updating:</span> ${esc(u.text)}` : esc(u.text);
+    u.kind === 'done' ? `<span class="k">Updated ${u.auto ? 'on its own ' : ''}${esc(hhmm(u.at))}:</span> ${esc(u.text)} <span class="k">· click to hide</span>` : u.kind === 'updating' ? `<span class="k">Updating:</span> ${esc(u.text)}` : esc(u.text);
   $('update').title = u.title || u.text;
 });
 $('update').addEventListener('click', () => {
