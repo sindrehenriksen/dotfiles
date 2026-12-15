@@ -101,7 +101,7 @@ cc -O2 -o "$app/Contents/MacOS/desk-surface" "$build/stub.c"
 q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
 dir_arg=""
 [ -z "$state" ] || dir_arg="--dir $(q "$state")"
-log_dir="${state:-\${XDG_STATE_HOME:-\$HOME/.local/state}/desk-surface}"
+log_dir='${XDG_STATE_HOME:-$HOME/.local/state}/desk-surface'
 [ -z "$state" ] || log_dir="$(q "$state")"
 
 cat > "$app/Contents/Resources/launch.sh" << SCRIPT
