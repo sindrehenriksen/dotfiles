@@ -63,6 +63,11 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 /* The padding is Ghostty's window-padding, which the page sets. */
 .term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
+/* xterm's own scroller is an overlay that shows only over scrollback, as
+   you scroll; its viewport's native scrollbar, under it, would show a track
+   at all times wherever macOS shows scroll bars always (a mouse attached). */
+.xterm .xterm-viewport { scrollbar-width: none; }
+.xterm .xterm-viewport::-webkit-scrollbar { display: none; }
 /* Over a link the pointer shows only while Cmd is held: only Cmd + click
    opens one, as in Ghostty. */
 body:not(.cmd) .xterm.xterm-cursor-pointer, body:not(.cmd) .xterm .xterm-cursor-pointer { cursor: text; }
