@@ -319,3 +319,33 @@ Considerations, as far as five rounds carry them:
 Re-run the screen when a model generation changes or the round rules
 do: the question each time is which role a newer model no longer
 needs.
+
+What the owner corrected, from a read of all 279 messages typed to one
+product's lead sessions between 8 November and 15 December 2026: 107
+corrections to UI work, 68 of them (64%) checkable before the shape
+was shown and 12 a matter of taste. The most repeated one (too many
+text styles or too much prose, 11 times) already had a written rule
+and a critic told to count, which is why the fix is an output with a
+limit that the lead reads (`team`, "A shape reaches the lead with its
+checks attached") and not another instruction. Rounds and lead-run
+work both produced corrections; the read cannot rank them.
+
+How a round stays followable, and what was ruled out:
+
+- The owner follows the lead thread at the level of direction and
+  steps in mid-run when the direction looks wrong. So that thread
+  carries decisions and results, and a round's traffic stays a level
+  down.
+- The lead running the roles itself was ruled out for that reason:
+  every role report would land in the thread the owner reads, and
+  redirecting would mean reading at that level. The facilitator layer
+  stays, made cheaper (blocking waits, the floor for small changes).
+- Reading only the closing reports was ruled out too: it gives up
+  redirecting mid-run, and reports scroll away when several things
+  run.
+- Checks a role produces for the lead (style rows, the list of
+  additions) go to a file, not into the thread.
+- Open: one short direction note as soon as a designer has a shape,
+  before anything is settled, as the fixed moment to redirect; and a
+  scripted sequence in place of a facilitator that waits. Neither is
+  built.

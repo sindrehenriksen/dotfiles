@@ -174,7 +174,9 @@ and `roles/product-designer.md` has what form.
 style rows (`roles/product-designer.md`, `roles/product-critic.md`)
 and a list of each concept or control the ask did not call for. The
 lead reads both and sends back a screen over a limit or an unnamed
-addition. The owner is shown the shape, not the checks.
+addition. The checks are written to a file and the hand-back names its
+path and what failed, so they stay out of the thread the owner reads:
+the owner is shown the shape, not the checks.
 
 Two rules that cost nothing and pay:
 
