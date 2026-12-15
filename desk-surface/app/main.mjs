@@ -33,7 +33,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
@@ -1075,6 +1077,44 @@ async function takeShot() {
   app.quit();
 }
 
+// The Dock icon: the launcher's (launcher/icon.swift), drawn once per
+// version of that script into the state dir, so a window started from any
+// checkout, with or without the launcher built, shows it. Until it is drawn,
+// or where it cannot be (no swift), Electron's own stays; logged either way.
+function dockIcon() {
+  if (!app.dock) return;
+  const script = path.join(here, '..', 'launcher', 'icon.swift');
+  let src;
+  try {
+    src = fs.readFileSync(script);
+  } catch (e) {
+    return logError('dock-icon-failed', e);
+  }
+  const png = path.join(dir, 'icon', `dock-${createHash('sha256').update(src).digest('hex').slice(0, 12)}.png`);
+  const set = (made) => {
+    try {
+      app.dock.setIcon(png);
+      log('dock-icon', { made, shot: !!shot });
+    } catch (e) {
+      logError('dock-icon-failed', e);
+    }
+  };
+  if (fs.existsSync(png)) return set(false);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-icon-'));
+  execFile('swift', [script, path.join(tmp, 'icon.iconset')], { timeout: 120000 }, (err) => {
+    try {
+      if (err) throw err;
+      fs.mkdirSync(path.dirname(png), { recursive: true, mode: 0o700 });
+      fs.copyFileSync(path.join(tmp, 'icon.iconset', 'icon_512x512@2x.png'), png);
+      set(true);
+    } catch (e) {
+      logError('dock-icon-failed', e);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}
+
 Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
 // A screenshot run is no app on the desktop at all: no Dock icon, never
 // active, so it cannot come in front of anything or take focus.
@@ -1087,6 +1127,7 @@ app.on('will-quit', () => {
 app.whenReady().then(async () => {
   if (!single) return;
   log('window-start', { ms: ms(), shot: !!shot });
+  dockIcon();
   // A server that cannot start (no node on the login shell's PATH, say)
   // still gets a window that says so, and keeps trying.
   let noServer = null;

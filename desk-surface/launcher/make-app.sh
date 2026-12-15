@@ -19,9 +19,10 @@
 # that runs Contents/Resources/launch.sh, so Launch Services registers a
 # native app rather than one with no platform. The icon is drawn by
 # launcher/icon.swift at every size an .icns holds and put together by
-# iconutil: a dark squircle with the desk's layout on it (the window's own
-# Dock icon stays Electron's). The bundle is signed ad hoc and registered
-# with Launch Services and Spotlight, so it is found at once.
+# iconutil: a dark squircle with the desk's layout on it, which the
+# window's Dock icon shows too (app/main.mjs, dockIcon). The bundle is
+# signed ad hoc and registered with Launch Services and Spotlight, so it is
+# found at once.
 #
 # A build again replaces the bundle's contents but keeps the bundle itself.
 # Spotlight keeps an app's use on the bundle, and shows a matching app with
