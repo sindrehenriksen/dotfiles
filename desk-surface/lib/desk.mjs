@@ -144,11 +144,15 @@ export function neighbour(d, id, dir = 1) {
 }
 
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
-// terminal in place order, the staged one included, as a click on its card
-// would; nothing is staged and nothing moves. One that cannot take typing
-// (`skip`: ended, gone with the holder, not yet shown) is passed over.
-export function step(d, dir, skip = []) {
-  const order = d.slots.filter((id) => id != null && (id === d.stage || !skip.includes(id)));
+// terminal as the window shows them, the stage first and then the cards top
+// to bottom (`column`, the page's order, lib/heat.mjs; place order, 0 after
+// 9, until the page has said), as a click on its card would; nothing is
+// staged and nothing moves. One that cannot take typing (`skip`: ended,
+// gone with the holder, not yet shown) is passed over.
+export function step(d, dir, skip = [], column = null) {
+  const held = new Set(d.slots.filter((id) => id != null));
+  const cards = (column ?? d.slots).filter((id) => id != null && id !== d.stage && held.has(id) && !skip.includes(id));
+  const order = [...(held.has(d.stage) ? [d.stage] : []), ...cards];
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
   const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
@@ -224,7 +228,7 @@ export function apply(d, a) {
         // An empty place has no card: the press only says so.
         return idAt(was, a.place) == null ? { ...was, said: `nothing in place ${a.place}` } : { ...focus(was, a.place), typing: null };
       case 'cycle':
-        return step(was, a.dir, a.skip);
+        return step(was, a.dir, a.skip, a.column);
       case 'type':
         return type(was, a.place);
       case 'untype':

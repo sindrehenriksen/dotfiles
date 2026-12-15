@@ -48,30 +48,46 @@ test('nobody moves when a slot goes on the stage', () => {
   assert.deepEqual(d.slots, ['a', 'b', 'c']);
 });
 
-test('Ctrl+Tab moves the typing through the places in order, the stage included, and stages nothing', () => {
+test('Ctrl+Tab moves the typing from the stage down the cards, and stages nothing', () => {
   let d = desk(['a', 'b', 'c', 'd'], 'b');
+  // From the stage to the first card, place 1, not the one after the staged.
+  d = step(d, 1);
+  assert.deepEqual([d.stage, d.typing], ['b', 'a']);
   d = step(d, 1);
   assert.deepEqual([d.stage, d.typing], ['b', 'c']);
   d = step(d, 1);
   assert.deepEqual([d.stage, d.typing], ['b', 'd']);
-  // Wraps past the last place to the first, and back through the stage.
-  d = step(d, 1);
-  assert.deepEqual([d.stage, d.typing], ['b', 'a']);
+  // Wraps past the last card back to the stage.
   d = step(d, 1);
   assert.deepEqual([d.stage, d.typing], ['b', null]);
   d = step(d, -1);
-  assert.deepEqual([d.stage, d.typing], ['b', 'a']);
+  assert.deepEqual([d.stage, d.typing], ['b', 'd']);
   assert.deepEqual(d.slots, ['a', 'b', 'c', 'd']);
+});
+
+test('Ctrl+Tab follows the column as drawn, grouped, with place 0 after 9 in its group', () => {
+  // The page's column: running c, then warm a and the tenth place's j, then a shell.
+  const d = desk(['a', 'b', 'c', null, null, null, null, null, null, 'j'], 'b');
+  const column = ['c', 'a', 'j', 'b'];
+  let x = step(d, 1, [], column);
+  assert.equal(x.typing, 'c');
+  x = step(x, 1, [], column);
+  assert.equal(x.typing, 'a');
+  x = step(x, 1, [], column);
+  assert.equal(x.typing, 'j');
+  assert.equal(step(x, 1, [], column).typing, null);
+  assert.equal(step(d, -1, [], column).typing, 'j');
 });
 
 test('Ctrl+Tab skips holes, place 0 is in its order after 9, and a terminal that cannot take typing is passed over', () => {
   const ids = Array.from({ length: 10 }, (_, i) => `s${i + 1}`);
   let d = place(desk(ids, 's9'), ids.filter((id) => id !== 's5'));
-  assert.equal(step(d, 1).typing, 's10');
+  assert.equal(step(d, 1).typing, 's1');
+  assert.equal(step(d, -1).typing, 's10');
   assert.equal(placeOfId(d, 's10'), 0);
-  assert.equal(step(step(d, 1), 1).typing, 's1');
-  assert.equal(step(focus(d, 4), 1).typing, 's6');
-  assert.equal(step(d, -1, ['s8', 's7']).typing, 's6');
+  assert.equal(step(step(d, -1), -1).typing, 's8');
+  assert.equal(step(step(focus(d, 4), 1), 1).typing, 's2');
+  assert.equal(step(d, -1, ['s10', 's8']).typing, 's7');
   // Nothing else can take it: the stage keeps it.
   assert.equal(step(desk(['a', 'b'], 'a'), 1, ['b']).typing, null);
 });
@@ -295,3 +311,4 @@ test('a desk saved before the notes were a terminal puts them on place 0, where 
   // No notes terminal: place 0 empties on the first poll.
   assert.deepEqual(place({ ...empty(), ...fromSaved(old, 'notes') }, ['a', 'b']).slots, ['a', 'b']);
 });
+

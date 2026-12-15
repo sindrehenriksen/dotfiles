@@ -29,6 +29,8 @@ DESK_FOLLOW_DIFF_JQ="$DESK_LIB_DIR/follow-diff.jq"
 source "$DESK_LIB_DIR/follow-slack.sh"
 # shellcheck source=queue.sh
 source "$DESK_LIB_DIR/queue.sh"
+# shellcheck source=cache-clock.sh
+source "$DESK_LIB_DIR/cache-clock.sh"
 
 # The first characters of every follow message. A follow session's
 # preamble names it, and a hook can tell a follow turn by it.
@@ -1182,29 +1184,9 @@ desk_follow_send() {
 
 # desk_follow_cache_cold <transcript path> <now> [<lifetime minutes>]
 # Whether a turn started in that session now would find its prompt cache
-# expired, read from the end of its transcript. Every model call a session
-# makes refreshes its cache, whoever started the turn, so the clock runs
-# from its last assistant record. The lifetime is the one its last cache
-# write used (`usage.cache_creation`): five minutes when any of it went to
-# the five-minute cache, an hour when it all went to the one-hour one, and
-# an hour when no record says; a lifetime given replaces it. A minute is
-# taken off for the time a send takes to start a turn. No transcript, or no
-# assistant record near its end, is unknown, and counts as cold.
-desk_follow_cache_cold() {
-	local path="$1" now="$2" minutes="${3:-}" at ttl
-	[ -n "$path" ] && [ -f "$path" ] || return 0
-	read -r at ttl < <(tail -c 4000000 "$path" 2> /dev/null | rg -N '"type":"assistant"' | tail -n 200 | jq -rRn '
-		[inputs | fromjson? | select(.type == "assistant" and .isSidechain != true and .message.model != "<synthetic>" and .timestamp != null)]
-		| if length == 0 then empty else
-			(last | .timestamp | sub("\\.[0-9]+"; "") | fromdateiso8601) as $at
-			| ([.[] | .message.usage.cache_creation // empty
-				| if (.ephemeral_5m_input_tokens // 0) > 0 then 300 elif (.ephemeral_1h_input_tokens // 0) > 0 then 3600 else empty end]
-				| last // 3600) as $ttl
-			| "\($at) \($ttl)" end' 2> /dev/null)
-	[ -n "${at:-}" ] || return 0
-	[ -z "$minutes" ] || ttl=$((minutes * 60))
-	[ $((now - at)) -ge $((ttl - 60)) ]
-}
+# expired, by the rule in cache-clock.sh (desk_cache_cold), which the desk
+# surface's cards go by too; a lifetime given replaces the cache's own.
+desk_follow_cache_cold() { desk_cache_cold "$@"; }
 
 # desk_follow_queue_idle <pass_config> [<pass>]: the follow pass's
 # `queue_idle_minutes` as desk_follow_cache_cold takes it: whole minutes,

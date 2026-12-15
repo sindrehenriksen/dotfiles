@@ -150,16 +150,28 @@ restartable_subagents() {
 	return 1
 }
 
+# restartable_shell <pid>: the process has no shell of its own running: a
+# child `<shell> -c source <config dir>/shell-snapshots/snapshot-…`, how
+# Claude Code runs a Bash call, in the foreground or the background. Needs
+# $procs loaded.
+restartable_shell() {
+	local running
+	running="$(awk -v p="$1" -v pat=" -c source $CONFIG_DIR/shell-snapshots/snapshot-" \
+		'$2 == p && index($0, pat) { print $1 }' <<< "$procs" | head -n 1)"
+	[ -n "$running" ] || return 0
+	restartable_why="it is running a shell command (pid $running)"
+	return 1
+}
+
 # restartable_idle <pid> <pidfile> [subagents-dir...]: its pid file's status
-# is idle; it has no shell of its own running (a child `<shell> -c source
-# <config dir>/shell-snapshots/snapshot-…`, how Claude Code runs a Bash
-# call); and no subagent is running under a subagents dir given
+# is idle; it has no shell of its own running (restartable_shell); and no
+# subagent is running under a subagents dir given
 # (restartable_subagents). With $RESTART_SESSION_FORCE set the subagents are
 # not looked at: the user has seen what a restart ends and asked for it
 # anyway. Other children, the MCP servers, do not count. Needs $procs
 # loaded.
 restartable_idle() {
-	local pid=$1 pidfile=$2 state running
+	local pid=$1 pidfile=$2 state
 	shift 2
 	state="$(jq -r '.status // empty' "$pidfile" 2> /dev/null)"
 	if [ -z "$state" ]; then
@@ -177,10 +189,8 @@ restartable_idle() {
 		restartable_why="not idle: its status is $state"
 		return 1
 	fi
-	running="$(awk -v p="$pid" -v pat=" -c source $CONFIG_DIR/shell-snapshots/snapshot-" \
-		'$2 == p && index($0, pat) { print $1 }' <<< "$procs" | head -n 1)"
-	if [ -n "$running" ] && [ -z "${RESTARTABLE_FROM_INSIDE:-}" ]; then
-		restartable_why="not idle: it is running a shell command (pid $running)"
+	if [ -z "${RESTARTABLE_FROM_INSIDE:-}" ] && ! restartable_shell "$pid"; then
+		restartable_why="not idle: $restartable_why"
 		return 1
 	fi
 	if [ $# -gt 0 ] && [ -z "${RESTART_SESSION_FORCE:-}" ] && ! restartable_subagents "$pidfile" "$@"; then

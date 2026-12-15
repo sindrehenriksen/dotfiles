@@ -621,6 +621,44 @@ const measureCardsSoon = () => {
 };
 new ResizeObserver(measureCardsSoon).observe($('places'));
 
+// The card column is ordered by how warm each session is (lib/heat.mjs):
+// running, warm, cold, then shells and editors, each group by place. A card
+// moves to a new group once that has held for a few seconds, and never
+// while a card is typed into, a move waits for its place, or the pointer is
+// moving over the column, where a click may be on its way. Until the module
+// has loaded, the column is in place order.
+let heat = null;
+let shownGroups = null;
+let pointerAt = 0;
+import('../lib/heat.mjs')
+  .then((m) => ((heat = m), draw()))
+  .catch((e) => ($('status').textContent = `heat: ${e.message}`));
+$('places').addEventListener('mousemove', () => (pointerAt = Date.now()));
+function columnOrder() {
+  if (!heat) return d.slots.filter((id) => id != null);
+  const frozen = !!d.typing || !!d.moving || Date.now() - pointerAt < 1500;
+  const list = d.slots.filter((id) => id != null).map((id) => cards.get(id) ?? { id });
+  shownGroups = heat.settle(shownGroups, list, Date.now(), { frozen });
+  const ids = heat.order(d.slots, shownGroups);
+  // Ctrl + Tab follows the column as drawn (lib/desk.mjs, step).
+  const json = JSON.stringify(ids);
+  if (json !== columnSent) window.desk.column(ids);
+  columnSent = json;
+  return ids;
+}
+let columnSent = null;
+
+// A session's warmth, marked by a dot (style.css, .heat): with `words`, as
+// the stage's head says it, else what the card's title says on hover.
+function heatMark(c, words = false) {
+  if (c?.kind !== 'claude' || !c.heat) return '';
+  const until = c.warmUntil ? hhmm(c.warmUntil) : null;
+  const say = c.heat === 'running' ? (c.heatWhy ? `running: ${c.heatWhy}` : 'running') : c.heat === 'warm' ? `warm${until ? ` until ${until}` : ''}` : 'cold';
+  const title = c.heat === 'running' ? (c.heatWhyLong ?? say) : c.heat === 'warm' ? `warm: its prompt cache lasts until ${until}` : until ? `cold: its prompt cache ran out at ${until}` : 'cold: no model call to tell its cache by';
+  const dot = `<span class="heat ${c.heat}" title="${esc(title)}"></span>`;
+  return words ? `${dot}<span class="dim heat-say">${esc(say)}</span>` : dot;
+}
+
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
 const drawn = new Map();
@@ -635,7 +673,7 @@ function draw() {
   const at = d.slots.indexOf(d.stage);
   const n = at < 0 ? '' : placeAt(at);
   const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
-  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
+  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
   live.clear();
   $('strip').hidden = !d.strip;
@@ -643,18 +681,22 @@ function draw() {
 
   // A place gets a card when a terminal is in it; an empty one keeps its
   // number and key, and shows nothing.
-  const html = d.slots.map((id, i) => {
-    if (id == null) return '';
-    const place = placeAt(i);
+  let group = null;
+  const html = columnOrder().map((id) => {
+    const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
+    // A little more room where a group starts.
+    const g = shownGroups?.[id]?.group ?? null;
+    if (group != null && g !== group) cls.push('group-start');
+    group = g;
     if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
       if (d.moving) cls.push('moving');
-      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${name}</b><span class="st">on the stage</span></div></div>`;
+      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span></div></div>`;
     }
     if (c.needsYou) cls.push('needs');
     // Its terminal rang the bell off the stage: marked until staged.
@@ -693,7 +735,7 @@ function draw() {
     }
     const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     return `<div class="${cls.join(' ')}" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
+      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;

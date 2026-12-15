@@ -57,7 +57,7 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | --- | --- |
 | Ctrl + N | that place's terminal on the stage |
 | Click a card | type into its terminal there, the stage keeping what it shows; click the card again, or the stage, to type on the stage again, as Ctrl + N also does |
-| Ctrl + Tab, Ctrl + Shift + Tab | type into the next, previous terminal in place order, where it is, as a click on its card does; the staged one is in the order, and nothing moves (the owner's Left Ctrl and Left Shift taps, through Hammerspoon) |
+| Ctrl + Tab, Ctrl + Shift + Tab | type into the next, previous terminal as the window shows them, where it is, as a click on its card does: the staged one first, then the cards top to bottom, as grouped (below); nothing moves (the owner's Left Ctrl and Left Shift taps, through Hammerspoon) |
 | Opt + N | open or close that card's last lines, or give a shell's or an editor's card more room |
 | Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
 | Cmd + click a link | open it in the default browser (http, https, mailto), as in Ghostty; in Claude Code's fullscreen mode, and in a Claude Code card typed into, a plain click opens it too, as Claude Code does in Ghostty |
@@ -80,6 +80,16 @@ What sits in a place is a terminal: the login shell, interactive, as a Ghostty t
 - **A session.** `claude` typed in a terminal, through the owner's wrapper, which picks the account as in any terminal, becomes its session: the desk sets `$DESK_SURFACE_PLUGIN` for each terminal's shell, the wrapper then adds the desk's hooks plugin, and the session's first hook tells the server which session runs in which terminal. From then on its card, `where`, `show`, restart and automatic restart treat it as one the desk started. One the desk starts (`open`, a restore) runs the same way, in a shell that stays. Exiting Claude Code in any way (`/exit`, Ctrl+C twice) leaves the shell prompt, and the terminal stays; Ctrl+C always goes to the terminal.
 - **An editor.** vim or nvim on a file, typed at a terminal's prompt (`nvim notes.md`), is found under its shell every few seconds (`lib/editor.mjs`) and makes the terminal an editor's until it quits, which leaves the shell. One another program started (git's commit message, Claude Code's external editor) is that program's. The notes are nothing more: the file the desk opens an editor on in a terminal on a state dir's first start (`notes.json`), in any place, moved like any other.
 - **A shell**, with nothing running, or running something the desk does not read.
+
+**How warm a session is.** A dot in each session's card head, and in the stage's head with words, says one of three (`lib/heat.mjs`):
+
+- *running* (filled green): a turn in progress, asking you mid-turn included, or work of its own in the background: a shell it started (a background Bash, a Monitor), a subagent, a wakeup or session cron in its process. These are the checks a restart goes by (`claude/desk-lib/restartable.sh`), and the card says which ("done since 14:02 · a subagent").
+- *warm* (amber): nothing running, and a turn now would find its prompt cache warm: its last model call is within the cache's lifetime, an hour for these sessions, less a minute. The rule is the follow pass's (`claude/desk-lib/cache-clock.sh`), so a session the follow pass would queue for is never shown warm. The stage's head says until when.
+- *cold* (a ring): past that, or no model call to tell by; a session gone with the holder is warm or cold by the same clock.
+
+The server reads what is in the background and the cache's clock in one bash (`lib/heat.sh`) for the sessions at rest, again when a transcript changes, while something runs in the background, and once a minute; each change of warmth is logged (`heat`). What it cannot see: a background shell started by something other than Claude Code's Bash, and a schedule made other than through its tools.
+
+The cards are grouped by it, top to bottom: running, warm, cold, then shells and editors; within a group by place, 0 after 9. Places and their keys never change, so a move (Cmd + m) changes the order within a group only. A card moves to a new group once that has held for ten seconds, and not while a card is typed into, a move waits for its place, or the pointer is moving over the column; a group starts with a little more room above it.
 
 A restore brings back what ran in each terminal: a session that was running, and not ended in its terminal, resumed in a fresh shell; an editor on its file, in a fresh shell, behind its swap-file question after a crash; a shell as a shell in its last directory. A new terminal (Cmd + t) takes the next free place; closing one (Cmd + w twice) counts as closed on purpose. Only a place with a terminal in it has a card: an empty one keeps its number and key, which only says it is empty, and gets a card again when a terminal is opened or moved there. A terminal whose shell has ended takes no typing, and the stage's head says so.
 
@@ -165,7 +175,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A move is Cmd + m, then a plain place key: the staged terminal trades places with that place's, as in the Hammerspoon layout picker. While it waits, the stage's head says what to press; Esc cancels, any other key cancels and does what it always does; no timeout.
 - The key strip is one line naming each kind of key once (N for any place's number key), shown until hidden, toggled by one key; a narrow window clips it.
 - The key log (`--log-keys`) is a test aid and goes to its file only, named as the strip names keys.
-- Nothing moves on its own: guidance sits in the stage's head, nothing pulses, and an unchanged poll draws nothing.
+- Nothing moves on its own: guidance sits in the stage's head, nothing pulses, and an unchanged poll draws nothing. The one exception is a card changing group, which is what grouping by warmth is for; it waits until the new group has held and nobody is typing into a card or reaching for one, and it jumps rather than slides.
 - Restore saves enough state to bring sessions back by command or with Claude's help.
 - Restore is a command, not run on start.
 - A session that never sent a message comes back under its own id, without history.

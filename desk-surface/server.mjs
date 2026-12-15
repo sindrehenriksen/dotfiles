@@ -33,6 +33,7 @@ import * as restore from './lib/restore.mjs';
 import * as editors from './lib/editor.mjs';
 import { placeAt } from './lib/desk.mjs';
 import * as tiles from './lib/tiles.mjs';
+import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
@@ -584,7 +585,7 @@ async function cardOf(s) {
     c.restartFailed = rec.restartFailed ?? null;
   }
   c.stale = s.stale?.reasons.length ? s.stale.reasons : null;
-  return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged };
+  return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged, ...heatOf(s, state, s.cardSince) };
 }
 
 // A directory as a card line has room for it: ~ for home, and only its
@@ -644,9 +645,76 @@ function goneCard(rec) {
     unsent: rec.unsent || rec.unrestored || '',
     since: rec.goneAt ?? null,
     staged: false,
+    ...(claudes ? heatOf(cache, 'gone') : {}),
   };
 }
 goneCard.cache = {};
+
+// A session's warmth on its card (lib/heat.mjs), from its last reading
+// (checkHeat); each change is logged, with what decided it. At rest with no
+// reading since its state last changed (a turn just ended), it keeps what it
+// showed until one comes, rather than looking cold for a few seconds; with
+// none ever, it has none.
+function heatOf(s, state, since = null) {
+  const unread = !heats.BUSY.has(state) && (!s.bg || (since != null && s.bgAt < since));
+  const w = unread ? (s.heatLast ?? { heat: null, why: null, until: null }) : heats.warmth({ state, bg: s.bg });
+  s.heatLast = w;
+  if (w.heat && w.heat !== s.heatWas) {
+    if (s.id) log('heat', { id: s.id, heat: w.heat, from: s.heatWas ?? null, state, bg: s.bg?.kind ?? undefined, cacheAt: s.bg?.at ?? undefined });
+    s.heatWas = w.heat;
+  }
+  return { heat: w.heat, heatWhy: w.why, heatWhyLong: w.whyLong ?? null, warmUntil: w.until };
+}
+
+// Each resting session's reading for its warmth (lib/heat.sh): what it runs
+// in the background and its prompt cache's clock. Read again when its
+// transcript has changed (a turn ended, a subagent or wakeup started), while
+// it last ran something in the background, and once a minute anyway (a
+// shell it started may end without a word); a session mid-turn is running
+// whatever it reads. A gone one, with no process, only for its clock. One
+// bash for all of them, one at a time.
+const heatBin = path.join(here, 'lib', 'heat.sh');
+const deskLib = path.join(here, '..', 'claude', 'desk-lib');
+const HEAT_AGAIN_MS = 60000;
+let heatRunning = false;
+async function checkHeat(now = Date.now()) {
+  if (heatRunning) return;
+  const due = [];
+  const ask = (holder, id, rec, pid) => {
+    let key = null;
+    try {
+      const st = fs.statSync(rec.transcript);
+      key = `${st.size}:${st.mtimeMs}`;
+    } catch {}
+    const again = pid !== '-' && (holder.bg?.kind || now - (holder.bgAt ?? 0) >= HEAT_AGAIN_MS);
+    if (holder.bgAt && key === holder.bgKey && !again) return;
+    due.push({ holder, key, args: [id, rec.seat, pid, rec.transcript || '-'] });
+  };
+  for (const s of sessions.values()) {
+    const rec = records[s.id];
+    if (s.kind !== 'claude' || s.exited || !rec?.seat || ['working', 'permission', 'choice'].includes(s.cardState)) continue;
+    ask(s, s.id, rec, s.claudePid ? String(s.claudePid) : '-');
+  }
+  for (const rec of Object.values(records)) {
+    if (sessions.has(rec.id) || rec.closed || !rec.seat || !restore.isClaude(rec)) continue;
+    ask((goneCard.cache[rec.id] ??= {}), rec.id, rec, '-');
+  }
+  if (!due.length) return;
+  heatRunning = true;
+  try {
+    const { stdout } = await promisify(execFile)('/bin/bash', [heatBin, deskLib, ...due.flatMap((x) => x.args)], { timeout: 30000, encoding: 'utf8' });
+    const got = heats.parseHeat(stdout);
+    for (const x of due) {
+      x.holder.bg = got.get(x.args[0]) ?? null;
+      x.holder.bgKey = x.key;
+      x.holder.bgAt = now;
+    }
+  } catch (e) {
+    logError('heat-failed', e);
+  } finally {
+    heatRunning = false;
+  }
+}
 
 // An editor on a file: its name, and the question it stops at after a
 // crash; the window shows the lines around its cursor.
@@ -1709,6 +1777,7 @@ adoptOldNotes();
 if (firstStart) await openNotes().catch((e) => log('notes-error', { error: e.message }));
 setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);
 setInterval(() => checkReady().catch((e) => logError('ready-error', e)), 250);
+setInterval(() => !exiting && checkHeat().catch((e) => logError('heat-error', e)), 3000);
 // The restart hint and the automatic restart: one pass at a time.
 let staleRunning = false;
 setInterval(async () => {

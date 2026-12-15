@@ -106,6 +106,15 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .now { -webkit-line-clamp: 1; }
 .needs .now { color: var(--ask); }
 .dim { color: var(--dim); }
+
+/* A session's warmth (lib/heat.mjs): a filled dot running, an amber one
+   warm, a ring cold. */
+.heat { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; }
+.heat.running { background: #b8bb26; }
+.heat.warm { background: #fe8019; }
+.heat.cold { border: 1px solid var(--dim); }
+#stage-head .heat-say { font-size: 12px; }
+.card.group-start { margin-top: 6px; }
 .tail { flex: 1; min-height: 0; overflow: hidden; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); font: 12px/1.35 var(--font); color: #c9c2b4; white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 
 /* A card's live view of its screen: the rows as the terminal has them, drawn

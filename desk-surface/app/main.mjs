@@ -492,7 +492,7 @@ function onInput(event, input) {
     const again = d.armedAgain;
     // Ctrl+Tab passes over a terminal that cannot take typing.
     const skip = a.type === 'cycle' ? lastCards.filter((c) => c.state === 'gone' || c.state === 'exited' || !watched.has(c.id)).map((c) => c.id) : undefined;
-    const next = desk.apply(d, skip ? { ...a, skip } : a);
+    const next = desk.apply(d, skip ? { ...a, skip, column } : a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
     log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage });
@@ -708,6 +708,13 @@ ipcMain.on('input', (_e, { id, data }) => {
   }
   if (!focus && typed?.id === id) (typed.keys++, (typed.chars += data.length));
   send(id, data);
+});
+
+// The card column's order as the page draws it (lib/heat.mjs), which
+// Ctrl + Tab follows.
+let column = null;
+ipcMain.on('column', (_e, ids) => {
+  if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) column = ids;
 });
 
 // The stage's size: every pty not shown in its card takes it, so a session
