@@ -274,3 +274,48 @@ sessions' turn ends in the week of 2026-12-07 it cost at most 2.5% of total
 list-price cost and 10% of the main sessions' own, about 90% of it on the
 strong tier; the tally cannot see it, since the requests are not recorded
 in transcripts.
+
+## What the team roles earn, December 2026
+
+A screen of five rounds run between 2 and 13 December 2026 (four on UI
+work, one not; about $593 at list price; four of the five under one
+lead), asking per role what it found, whether that changed what
+shipped, and what it cost. "Changed" rests on hand-backs, not on
+commits, and there was no control round, so this says where the cost
+and the findings sat, not what the work would have been without the
+roles.
+
+| Role | Share of cost | What it changed |
+| --- | --- | --- |
+| Dev | 44% | the build |
+| Facilitator (3 rounds) | 13% | settled about 15 points; key ones reversed on first sight of the shape in 2 of 3 rounds |
+| Critic (4 rounds) | 10% | every defect it raised was fixed; in one round three that four reviewers had missed |
+| Review | 9% | with the critic, 59 of 62 findings fixed in the two rounds where they were counted together |
+| Designer (4 rounds) | 8% | the shapes built; one settled shape redrawn after first sight |
+| PM, tech lead and other pre-build roles | 2% | about 6 of 8 points |
+| Cold readers (3 rounds) | 1% | 2 of 5 points in one round; a point accepted as a loss there came back after shipping as a round of its own |
+
+Considerations, as far as five rounds carry them:
+
+- The roles that look at the result (critic, review) are where
+  findings most reliably changed what shipped. They are the last to cut.
+- The pre-build roles are cheap and move details, so cost is no reason
+  to drop them.
+- The facilitator is the dearest role after the dev, and 62% of its
+  cost was context rewritten to cache after a wait on another role
+  (`team`, `roles/facilitator.md`, and the floor for small changes in
+  `team` answer part of that). Its "settled" did not hold against the
+  first look at the shape in two rounds of three, which argues for
+  showing the shape earlier, not for settling harder.
+- That work without the roles goes worse is the claim this screen
+  supports least: the two rounds run without a facilitator converged,
+  and one non-UI round cannot carry it either way.
+- A published benchmark of one process plugin on test-graded coding
+  tasks (December 2026) had the strongest model solve fewer with it
+  than without, at three times the cost. That is the gate-checked
+  case, where `execution` already steps down; it does not measure
+  work nothing mechanical checks.
+
+Re-run the screen when a model generation changes or the round rules
+do: the question each time is which role a newer model no longer
+needs.
