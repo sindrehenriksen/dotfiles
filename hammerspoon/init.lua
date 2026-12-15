@@ -86,6 +86,8 @@ local raw_layouts = {
   { 0,    0, 0.5, 1 },
   { 0.25, 0, 0.5, 1 },
   { 0.5,  0, 0.5, 1 },
+  { 0,    0, 2 / 3, 1 },
+  { 1 / 3, 0, 2 / 3, 1 },
   { 0,    0, 1,   1 },
 }
 
@@ -228,6 +230,10 @@ bind(nil, "v", function() place_slot("lower_R") end)
 bind({ "shift" }, "h", function() place_raw(0,    0, 0.5, 1) end)
 bind({ "shift" }, "t", function() place_raw(0.25, 0, 0.5, 1) end)
 bind({ "shift" }, "n", function() place_raw(0.5,  0, 0.5, 1) end)
+
+-- Two columns (two-thirds width), on the keys either side of h t n s
+bind(nil, "d", function() place_raw(0,     0, 2 / 3, 1) end)
+bind(nil, "-", function() place_raw(1 / 3, 0, 2 / 3, 1) end)
 
 -- Full screen
 bind(nil, "s", function() place_raw(0, 0, 1, 1) end)
