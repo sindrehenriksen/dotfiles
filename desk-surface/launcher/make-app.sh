@@ -17,10 +17,11 @@
 #
 # The executable is a small compiled stub (cc, from the Command Line Tools)
 # that runs Contents/Resources/launch.sh, so Launch Services registers a
-# native app rather than one with no platform. The icon is Electron's own,
-# from this checkout's node_modules (npm ci first), the one the window's
-# Dock icon shows. The bundle is signed ad hoc and registered with Launch
-# Services and Spotlight, so it is found at once.
+# native app rather than one with no platform. The icon is drawn by
+# launcher/icon.swift at every size an .icns holds and put together by
+# iconutil: a dark squircle with the desk's layout on it (the window's own
+# Dock icon stays Electron's). The bundle is signed ad hoc and registered
+# with Launch Services and Spotlight, so it is found at once.
 #
 # A build again replaces the bundle's contents but keeps the bundle itself.
 # Spotlight keeps an app's use on the bundle, and shows a matching app with
@@ -47,14 +48,19 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-icon="$root/node_modules/electron/dist/Electron.app/Contents/Resources/electron.icns"
-[ -f "$icon" ] || { echo "make-app.sh: no $icon; run npm ci in $root first" >&2; exit 1; }
 command -v cc > /dev/null || { echo "make-app.sh: no cc; install the Command Line Tools (xcode-select --install)" >&2; exit 1; }
+command -v swift > /dev/null || { echo "make-app.sh: no swift; install the Command Line Tools (xcode-select --install)" >&2; exit 1; }
+
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+# The icon from this script's own folder, whichever checkout the app runs.
+swift "$(dirname "${BASH_SOURCE[0]}")/icon.swift" "$build/desk-surface.iconset"
+iconutil -c icns "$build/desk-surface.iconset" -o "$build/desk-surface.icns"
 
 app="$out/Desk Surface.app"
 rm -rf "$app/Contents"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$icon" "$app/Contents/Resources/desk-surface.icns"
+cp "$build/desk-surface.icns" "$app/Contents/Resources/desk-surface.icns"
 
 cat > "$app/Contents/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -76,8 +82,6 @@ cat > "$app/Contents/Info.plist" << 'PLIST'
 PLIST
 
 # The stub: Contents/MacOS/desk-surface execs bash on ../Resources/launch.sh.
-build="$(mktemp -d)"
-trap 'rm -rf "$build"' EXIT
 cat > "$build/stub.c" << 'C'
 #include <libgen.h>
 #include <limits.h>
@@ -114,6 +118,9 @@ SCRIPT
 chmod +x "$app/Contents/Resources/launch.sh"
 
 codesign --force --sign - "$app" 2> /dev/null || echo "make-app.sh: ad hoc signing failed; the app still runs" >&2
+# Finder and the Dock keep an icon by the bundle's date: a new one shows once
+# the bundle itself has changed.
+touch "$app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
 mdimport "$app" 2> /dev/null || true
 echo "$app"
