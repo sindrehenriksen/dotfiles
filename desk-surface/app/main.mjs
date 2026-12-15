@@ -389,7 +389,9 @@ function onInput(event, input) {
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') {
     const again = d.armedAgain;
-    const next = desk.apply(d, a);
+    // Ctrl+Tab passes over a terminal that cannot take typing.
+    const skip = a.type === 'cycle' ? lastCards.filter((c) => c.state === 'gone' || c.state === 'exited' || !watched.has(c.id)).map((c) => c.id) : undefined;
+    const next = desk.apply(d, skip ? { ...a, skip } : a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
     log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage });

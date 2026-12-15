@@ -93,7 +93,7 @@ test('while a move waits, a plain place key finishes it, Esc cancels, and other 
   assert.equal(action(down('Digit8')), null);
 });
 
-test('Ctrl+Tab and Ctrl+Shift+Tab cycle', () => {
+test('Ctrl+Tab and Ctrl+Shift+Tab step the typing on and back', () => {
   assert.deepEqual(action(down('Tab', { control: true })), { type: 'cycle', dir: 1 });
   assert.deepEqual(action(down('Tab', { control: true, shift: true })), { type: 'cycle', dir: -1 });
   assert.equal(action(down('Tab')), null);

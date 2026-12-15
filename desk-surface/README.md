@@ -54,8 +54,8 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | Keys | What they do |
 | --- | --- |
 | Ctrl + N | that place's terminal on the stage |
-| Click a card | type into its terminal there, the stage keeping what it shows; click the card again, or the stage, to type on the stage again, as Ctrl + N, Ctrl + Tab and Ctrl + * also do |
-| Ctrl + Tab, Ctrl + Shift + Tab | next, previous terminal in place order on the stage |
+| Click a card | type into its terminal there, the stage keeping what it shows; click the card again, or the stage, to type on the stage again, as Ctrl + N also does |
+| Ctrl + Tab, Ctrl + Shift + Tab | type into the next, previous terminal in place order, where it is, as a click on its card does; the staged one is in the order, and nothing moves (the owner's Left Ctrl and Left Shift taps, through Hammerspoon) |
 | Opt + N | open or close that card's last lines, or give a shell's or an editor's card more room |
 | Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
 | Cmd + click a link | open it in the default browser (http, https, mailto), as in Ghostty; a plain click leaves it alone |

@@ -278,7 +278,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey }) => {
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
     `<span>click a card: type there</span>`,
-    `<span>Ctrl + Tab: next, with Shift: previous</span>`,
+    `<span>Ctrl + Tab: type into the next, with Shift: previous</span>`,
     `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
     `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
     ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: the holder` : ''}</span>`),
@@ -320,7 +320,7 @@ function moveLine() {
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   if (d.typing) {
     const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · click the stage or its card to come back</span>`;
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · click the stage or its card, or Ctrl + Tab on, to come back</span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';

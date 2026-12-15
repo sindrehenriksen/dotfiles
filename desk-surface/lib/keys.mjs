@@ -11,8 +11,10 @@
 // and takes the strip.
 //
 //   Ctrl + place key         that place's terminal on the stage
-//   Ctrl+Tab, Ctrl+Shift+Tab next / previous terminal (the owner's Left Ctrl
-//                            and Left Shift taps send these through
+//   Ctrl+Tab, Ctrl+Shift+Tab type into the next / previous terminal in
+//                            place order where it is, the staged one
+//                            included; nothing is staged (the owner's Left
+//                            Ctrl and Left Shift taps send these through
 //                            Hammerspoon)
 //   Cmd + m, then place key  move the staged terminal to that place, trading
 //                            with whoever holds it: like the Hammerspoon

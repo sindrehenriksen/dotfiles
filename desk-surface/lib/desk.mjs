@@ -142,9 +142,16 @@ export function neighbour(d, id, dir = 1) {
   return order[at < 0 ? 0 : (at + dir + order.length) % order.length];
 }
 
-export function cycle(d, dir) {
-  const next = neighbour(d, d.stage, dir);
-  return next == null ? { ...d, moving: false } : { ...d, stage: next, moving: false };
+// Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
+// terminal in place order, the staged one included, as a click on its card
+// would; nothing is staged and nothing moves. One that cannot take typing
+// (`skip`: ended, gone with the holder, not yet shown) is passed over.
+export function step(d, dir, skip = []) {
+  const order = d.slots.filter((id) => id != null && (id === d.stage || !skip.includes(id)));
+  if (!order.length) return { ...d, moving: false };
+  const at = order.indexOf(d.typing ?? d.stage);
+  const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
+  return { ...d, typing: next === d.stage ? null : next, moving: false };
 }
 
 // A move takes the staged terminal to place `to`, trading places with
@@ -215,7 +222,7 @@ export function apply(d, a) {
       case 'focus':
         return { ...focus(was, a.place), typing: null };
       case 'cycle':
-        return { ...cycle(was, a.dir), typing: null };
+        return step(was, a.dir, a.skip);
       case 'type':
         return type(was, a.place);
       case 'untype':
