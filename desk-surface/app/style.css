@@ -26,6 +26,13 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 #places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
 
+/* Cmd + F's bar, over the stage's top right. */
+#find { position: fixed; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 420px; padding: 5px 8px; background: var(--card); border: 1px solid var(--typing); border-radius: 6px; box-shadow: 0 4px 14px #0008; font-size: 12px; }
+#find[hidden] { display: none; }
+#find-q { width: 220px; padding: 2px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--font); outline: none; }
+#find-n { color: var(--dim); white-space: nowrap; }
+#find-line { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px var(--font); color: var(--fg); }
+
 /* The tile area: the dashboard's tiles side by side, the seats' line under. */
 #tiles { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 #tiles .row { flex: 1; min-height: 0; display: flex; gap: 6px; }

@@ -97,8 +97,15 @@ function termFor(id) {
   el.addEventListener('wheel', (e) => wheel(id, term, e), { capture: true, passive: false });
   term.onWriteParsed(() => live.has(id) && fillLiveSoon());
   // Copy-on-select, as Ghostty's copy-on-select says.
-  term.onSelectionChange(() => look?.copyOnSelect && term.hasSelection() && window.desk.copy(term.getSelection()));
-  t = { term, el };
+  // Not a find's match, which is selected to be shown.
+  term.onSelectionChange(() => look?.copyOnSelect && finding?.id !== id && term.hasSelection() && window.desk.copy(term.getSelection()));
+  let search = null;
+  if (window.SearchAddon) {
+    search = new SearchAddon.SearchAddon();
+    term.loadAddon(search);
+    search.onDidChangeResults((r) => finding?.id === id && found(r));
+  }
+  t = { term, el, search };
   terms.set(id, t);
   if (id === d.stage || id === d.typing) show();
   measure();
@@ -251,6 +258,7 @@ layout();
 // out unseen beneath it, since a terminal that is not laid out cannot take
 // focus, and takes the typing.
 function show() {
+  if (finding && finding.id !== (d.typing ?? d.stage)) closeFind(false);
   for (const [id, t] of terms) {
     t.el.classList.toggle('on', id === d.stage);
     t.el.classList.toggle('typing', id === d.typing);
@@ -261,7 +269,77 @@ function show() {
   focusTyping();
 }
 
-const focusTyping = () => terms.get(d.typing ?? d.stage)?.term.focus();
+const focusTyping = () => (finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+
+// Cmd + F: find in the terminal typed into, the staged one or a card's.
+// Enter finds the next match up the screen and the scrollback, Shift +
+// Enter the one before; Esc closes and the typing goes back. A card's
+// terminal is not seen, so the bar shows the match's line. A program on the
+// alternate screen (Claude Code, an editor) has no scrollback there: only
+// its screen is searched.
+let finding = null;
+const MATCH = { matchBackground: '#5a4a1f', matchOverviewRuler: '#e0b050', activeMatchBackground: '#e0b050', activeMatchColorOverviewRuler: '#e0b050' };
+function openFind() {
+  const id = d.typing ?? d.stage;
+  if (!terms.get(id)?.search) return;
+  if (finding && finding.id !== id) closeFind(false);
+  finding = { id };
+  const box = $('stage-wrap').getBoundingClientRect();
+  $('find').style.right = `${window.innerWidth - box.right + 12}px`;
+  $('find').style.top = `${box.top + 34}px`;
+  $('find').hidden = false;
+  $('find-q').select();
+  $('find-q').focus();
+  if ($('find-q').value) find(1, true);
+  else found(null);
+}
+function find(dir, incremental = false) {
+  const t = terms.get(finding?.id);
+  if (!t) return;
+  const q = $('find-q').value;
+  if (!q) {
+    t.search.clearDecorations();
+    t.term.clearSelection();
+    return found(null);
+  }
+  const opts = { decorations: MATCH, incremental };
+  const hit = dir > 0 ? t.search.findNext(q, opts) : t.search.findPrevious(q, opts);
+  const at = hit && finding.id !== d.stage ? t.term.getSelectionPosition() : null;
+  $('find-line').textContent = at ? (t.term.buffer.active.getLine(at.start.y)?.translateToString(true).trim() ?? '') : '';
+  $('find-line').hidden = !at;
+  if (!hit) found({ resultIndex: -1, resultCount: 0 });
+}
+function found(r) {
+  $('find-n').textContent = !r ? '' : !r.resultCount ? 'no match' : r.resultIndex < 0 ? `${r.resultCount}+ matches` : `${r.resultIndex + 1} of ${r.resultCount}`;
+}
+function closeFind(refocus = true) {
+  const t = terms.get(finding?.id);
+  finding = null;
+  $('find').hidden = true;
+  if (t) {
+    t.search.clearDecorations();
+    t.term.clearSelection();
+  }
+  if (refocus) focusTyping();
+}
+// Taken before the terminal's own key handling, in the capture phase.
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+    e.preventDefault();
+    e.stopPropagation();
+    openFind();
+  },
+  true,
+);
+$('find-q').addEventListener('input', () => find(1, true));
+$('find-q').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') find(e.shiftKey ? -1 : 1);
+  else if (e.key === 'Escape') closeFind();
+  else return;
+  e.preventDefault();
+});
 
 window.desk.on('pty', (m) => {
   if (m.ev === 'ring') {

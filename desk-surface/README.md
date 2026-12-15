@@ -61,6 +61,7 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | Cmd + click a link | open it in the default browser (http, https, mailto), as in Ghostty; a plain click leaves it alone |
 | Drop files | their paths typed into the terminal dropped on, as Ghostty types them: on the stage, the staged one; on a card, its terminal, the card saying so when not typed into |
 | Ctrl + & | show or hide the key strip |
+| Cmd + f | find in the terminal typed into, the staged one or a card's: Enter the next match up the screen and scrollback, Shift + Enter the one before, Esc closes and typing goes back; for a card, the bar shows the match's line |
 | Cmd + m, then N | move the staged terminal to place N, trading with whoever holds it |
 | Cmd + r, then r | restart the staged session in place; the first press says why it is worth it |
 | Cmd + u, then u | take in new desk code: window, server, dependencies; the first press says what it restarts |
@@ -196,6 +197,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - A session restarts on its own only with a reason from `session-stale.sh`, after an hour idle at its prompt, off the stage, untyped in and with nothing asked or running behind it, looked at again just before the signal; one at a time, at most once in six hours, never for the desk's own code.
 - A restart ends only claude and leaves the terminal's shell, which resumes it from a marker (the `claude` function's own, `lib/restart.mjs`): a terminal's shell is the owner's, with what was typed into it. So a changed shell file is no reason for a restart in the desk, offered or automatic: the resume runs in a shell that does not read its files again. A new slot (Cmd+T) takes the change in.
 - One window per state dir; opening it again brings the open one forward.
+- Cmd + f searches a terminal's buffer as xterm.js holds it in the page (`@xterm/addon-search`). A program on the alternate screen, as Claude Code is with `CLAUDE_CODE_NO_FLICKER=1` and an editor always is, has no scrollback there: only what its screen shows is found. A shell's 5000 lines of scrollback are all found. A find's match is selected to be shown, and is not copied for copy-on-select.
 
 ## Later
 
