@@ -174,9 +174,7 @@ and `roles/product-designer.md` has what form.
 style rows (`roles/product-designer.md`, `roles/product-critic.md`)
 and a list of each concept or control the ask did not call for. The
 lead reads both and sends back a screen over a limit or an unnamed
-addition. The checks are written to a file and the hand-back names its
-path and what failed, so they stay out of the thread the owner reads:
-the owner is shown the shape, not the checks.
+addition. The owner is shown the shape, not the checks.
 
 Two rules that cost nothing and pay:
 
@@ -369,6 +367,13 @@ round adds:
   when a number changes what they thought, or when something they
   were told is now wrong; a round that is simply proceeding needs no
   message.
+- **One direction note, early.** As soon as a designer has a first
+  shape, the lead shows it in a few lines with the picture: what is
+  about to be built and what it assumes. It goes out before the team
+  settles anything and the round carries on meanwhile, so the owner
+  redirects a direction, not a finished design. What the measurements
+  behind this and the rest of the round's shape showed is in
+  `~/dotfiles/docs/agent-setup-retune.md`, "What the team roles earn".
 - **Taste question or design question?** Send the first, answer the
   second. A question only the owner can answer is worth their
   attention; one the team could settle by looking is not. **A choice

@@ -52,6 +52,12 @@ subagent and connector, and `/context`, which shows what fills the window.
 - **Trade-off.** A fresh worker loses context a brief cannot carry, and
   every fresh spawn pays a new brief. Keep one whose history is short or
   whose context would not transfer.
+- **In a round.** A facilitator waiting on its roles is the same cost:
+  62% of what facilitators cost in five measured rounds was context
+  rewritten after a wait. A small visible change needs no round, and a
+  role never ends its turn on a background run
+  (`agents/skills/team/SKILL.md`; figures and what each role earned:
+  `docs/agent-setup-retune.md`, "What the team roles earn").
 
 ## 3. One-hour main cache, idle compaction, and quiet queues
 

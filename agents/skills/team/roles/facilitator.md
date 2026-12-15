@@ -120,7 +120,8 @@ before convergence is what makes a direction expensive to abandon,
 and therefore defended rather than examined.
 
 1. The entry role produces a **high-level shape** — a page, not a
-   specification.
+   specification. Hand it to the lead at once for its direction note
+   to the owner (`SKILL.md`, "What reaches the owner"), and carry on.
 2. It circulates for a **cheap reaction**: does this work, and if not
    what specifically blocks it.
 3. **Iterate shallow** until the direction holds from every side.

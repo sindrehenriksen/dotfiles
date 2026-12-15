@@ -344,8 +344,10 @@ How a round stays followable, and what was ruled out:
   redirecting mid-run, and reports scroll away when several things
   run.
 - Checks a role produces for the lead (style rows, the list of
-  additions) go to a file, not into the thread.
-- Open: one short direction note as soon as a designer has a shape,
-  before anything is settled, as the fixed moment to redirect; and a
-  scripted sequence in place of a facilitator that waits. Neither is
+  additions) ride in its hand-back, which the thread shows collapsed;
+  the lead does not repeat them to the owner.
+- One short direction note goes out as soon as a designer has a shape,
+  before anything is settled, as the fixed moment to redirect (`team`,
+  "What reaches the owner").
+- Open: a scripted sequence in place of a facilitator that waits. Not
   built.
