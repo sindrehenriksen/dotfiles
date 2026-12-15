@@ -40,7 +40,7 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
@@ -273,7 +273,7 @@ function sendScreen() {
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
-  d = desk.unmark(next.armed ? next : { ...next, armedText: null, armedAgain: false });
+  d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }));
   save();
   toPage('desk', d);
   marks();
@@ -882,7 +882,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label });
     toPage('desk', d);
     shownLine = null;
     updateLine();

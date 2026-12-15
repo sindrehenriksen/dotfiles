@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -312,3 +312,22 @@ test('a desk saved before the notes were a terminal puts them on place 0, where 
   assert.deepEqual(place({ ...empty(), ...fromSaved(old, 'notes') }, ['a', 'b']).slots, ['a', 'b']);
 });
 
+test('Ctrl + Return stages the card typed into, typing and all; again, the one staged before comes back', () => {
+  let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'c' };
+  let next = remember(d, apply(d, { type: 'swap' }));
+  assert.deepEqual([next.stage, next.typing, next.back], ['c', null, 'a']);
+  d = next;
+  next = remember(d, apply(d, { type: 'swap' }));
+  assert.deepEqual([next.stage, next.typing, next.back], ['a', null, 'c']);
+  // Staged by its key, the stage before is the one it brings back.
+  d = remember(next, apply(next, { type: 'focus', place: 2 }));
+  assert.equal(apply(d, { type: 'swap' }).stage, 'a');
+});
+
+test('Ctrl + Return on the stage with nothing staged before, or that one closed, says so and moves nothing', () => {
+  const d = desk(['a', 'b'], 'a');
+  assert.equal(swap(d).stage, 'a');
+  assert.match(swap(d).said, /nothing was on the stage before/);
+  const gone = { ...place({ ...d, back: 'b' }, ['a']), back: 'b' };
+  assert.equal(swap(gone).stage, 'a');
+});

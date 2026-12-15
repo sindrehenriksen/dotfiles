@@ -17,6 +17,8 @@
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
+//     back: id | null           the terminal staged before this one, which
+//                               Ctrl + Return on the stage brings back
 //     strip: bool               the key strip shown
 //     armed: 'restart' | 'update' | 'holder' | 'close' | null
 //                               a restart, an update or the holder's
@@ -174,6 +176,20 @@ export function move(d, to) {
   return { ...d, slots: trim(slots), moving: false, said: other == null ? `moved to place ${to}` : `swapped places ${from} and ${to}` };
 }
 
+// The stage changed: what was on it is the one Ctrl + Return brings back.
+export function remember(was, next) {
+  return next.stage !== was.stage && was.stage != null ? { ...next, back: was.stage } : next;
+}
+
+// Ctrl + Return: the card typed into goes on the stage, and the typing with
+// it; on the stage, the terminal staged before comes back (remember), so a
+// second press undoes the first.
+export function swap(d) {
+  if (d.typing != null) return { ...d, stage: d.typing, typing: null };
+  if (d.back != null && d.back !== d.stage && d.slots.includes(d.back)) return { ...d, stage: d.back, typing: null };
+  return { ...d, said: 'Ctrl + Return stages the card typed into; nothing was on the stage before this one' };
+}
+
 export function cancel(d) {
   if (d.armed) return { ...d, armed: null, said: `${d.armed} cancelled` };
   return d.moving ? { ...d, moving: false, said: 'move cancelled' } : d;
@@ -227,6 +243,8 @@ export function apply(d, a) {
       case 'focus':
         // An empty place has no card: the press only says so.
         return idAt(was, a.place) == null ? { ...was, said: `nothing in place ${a.place}` } : { ...focus(was, a.place), typing: null };
+      case 'swap':
+        return swap(was);
       case 'cycle':
         return step(was, a.dir, a.skip, a.column);
       case 'type':

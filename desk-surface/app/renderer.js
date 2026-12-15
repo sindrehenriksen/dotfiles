@@ -456,7 +456,7 @@ $('update').addEventListener('click', () => {
 
 // One line, each kind of key named once: N stands for every place's number
 // key. The hide key leads, so a window too narrow for the rest still shows it.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   $('strip').innerHTML = [
@@ -465,6 +465,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey }) => {
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
     `<span>click a card: type there</span>`,
+    `<span>${esc(stageKey)}: to the stage, again: back</span>`,
     `<span>Ctrl + Tab: type into the next, with Shift: previous</span>`,
     `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
     `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
@@ -507,7 +508,7 @@ function moveLine() {
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   if (d.typing) {
     const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · click the stage or its card, or Ctrl + Tab on, to come back</span>`;
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · Ctrl + Return stages it · click the stage or its card, or Ctrl + Tab on, to come back</span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';

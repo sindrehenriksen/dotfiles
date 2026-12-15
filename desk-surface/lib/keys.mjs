@@ -22,6 +22,9 @@
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
 //                            other key cancels and does what it always does
+//   Ctrl + Return            the card typed into goes on the stage, the
+//                            typing with it; pressed on the stage, the one
+//                            staged before it comes back
 //   Opt + place key          open or close that card's last lines
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the staged session in place; the first
@@ -74,6 +77,10 @@ export const HOLDER_KEY = 'h';
 // app's tabs.
 // The close arms on the first press and acts on the same chord again.
 export const NEW_KEY = 't';
+// Ctrl + Return: in xterm.js it only ever sent a plain Return (CR), so no
+// program in a terminal loses it; Claude Code's send-now has Ctrl + x,
+// Ctrl + s as well.
+export const STAGE_KEY = { label: 'Ctrl + Return', code: 'Enter' };
 export const CLOSE_KEY = 'w';
 
 const BY_CODE = new Map(PLACES.map((s) => [s.code, s.place]));
@@ -111,6 +118,7 @@ function bound(input, moving, armed) {
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
+  if (code === STAGE_KEY.code && ctrl && !opt && !shift) return { type: 'swap' };
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
   if (ctrl && !opt && !shift && code === STRIP_KEY.code) return { type: 'strip' };
   if (place == null || shift || (ctrl && opt)) return null;

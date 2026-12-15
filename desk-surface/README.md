@@ -58,6 +58,7 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | Ctrl + N | that place's terminal on the stage |
 | Click a card | type into its terminal there, the stage keeping what it shows; click the card again, or the stage, to type on the stage again, as Ctrl + N also does |
 | Ctrl + Tab, Ctrl + Shift + Tab | type into the next, previous terminal as the window shows them, where it is, as a click on its card does: the staged one first, then the cards top to bottom, as grouped (below); nothing moves (the owner's Left Ctrl and Left Shift taps, through Hammerspoon) |
+| Ctrl + Return | the card typed into goes on the stage, and the typing with it; pressed on the stage, the terminal staged before comes back, so a second press undoes the first. It never reaches the terminal: xterm.js sent it as a plain Return, and Claude Code's send-now is still Ctrl + x, Ctrl + s |
 | Opt + N | open or close that card's last lines, or give a shell's or an editor's card more room |
 | Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
 | Cmd + click a link | open it in the default browser (http, https, mailto), as in Ghostty; in Claude Code's fullscreen mode, and in a Claude Code card typed into, a plain click opens it too, as Claude Code does in Ghostty |

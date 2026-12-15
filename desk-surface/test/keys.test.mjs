@@ -181,3 +181,12 @@ test('Ctrl + c, and Cmd + c and Cmd + v, are never the window\'s: the stage gets
   // Not even while a move waits, though it cancels the move.
   assert.deepEqual(action(down('KeyI', { control: true, key: 'c' }), { moving: true }), { type: 'cancel', pass: true });
 });
+
+test('Ctrl + Return is the window\'s, and never reaches the terminal; Return, Shift + Return and Cmd + Return are not', () => {
+  assert.deepEqual(action(down('Enter', { control: true, key: 'Enter' })), { type: 'swap' });
+  assert.deepEqual(action({ ...down('Enter', { control: true, key: 'Enter' }), type: 'keyUp' }), { type: 'none' });
+  assert.equal(action(down('Enter', { key: 'Enter' })), null);
+  assert.equal(action(down('Enter', { shift: true, key: 'Enter' })), null);
+  assert.equal(action(down('Enter', { meta: true, key: 'Enter' })), null);
+  assert.equal(action(down('Enter', { control: true, shift: true, key: 'Enter' })), null);
+});
