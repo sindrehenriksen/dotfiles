@@ -29,12 +29,13 @@ export const RESTART_MAX_MS = 2 * LIMITS.settleMs + 3 * LIMITS.checkMs + LIMITS.
 export const EXIT_WAIT_MS = RESTART_MAX_MS + 30000;
 
 // Why an automatic restart must not touch this session now, or null: it is
-// on the stage, its turn or screen is not idle, or it was typed in or its
+// on the stage or typed into from its card, its turn or screen is not idle, or it was typed in or its
 // box changed within the idle time. With `pickedAt` (the moment the pass
 // chose it), typing or a box change since then also stops it, however
 // short: the last look before the signal.
-export function autoBlock(s, rec, { staged, now, idleMs, pickedAt = null }) {
+export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt = null }) {
   if (s.id === staged) return 'on the stage';
+  if (s.id === typing) return 'typed into from its card';
   if (s.cardState !== 'idle' || s.screenState !== 'idle') return `not idle (${s.cardState === 'idle' ? s.screenState : s.cardState})`;
   const touched = Math.max(s.typedAt ?? 0, rec?.unsentAt ?? 0);
   if (pickedAt != null && touched > pickedAt) return 'typed in since it was picked';

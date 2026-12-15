@@ -47,14 +47,15 @@ Cmd + u, u applies the window, server and dependencies, as `node cli.mjs update`
 
 ## Keys
 
-The window's own keys; every other press goes to the session on the stage (Ctrl + c always does, and Cmd + c and Cmd + v copy and paste). A slot key is the key whose Shift gives the place's digit on Programmer Dvorak (`lib/keys.mjs`); the key strip names them as N.
+The window's own keys; every other press goes to the session on the stage, or to the one whose card was clicked (Ctrl + c always does, Esc too unless a two-step key waits, and Cmd + c and Cmd + v copy and paste). A slot key is the key whose Shift gives the place's digit on Programmer Dvorak (`lib/keys.mjs`); the key strip names them as N.
 
 | Keys | What they do |
 | --- | --- |
 | Ctrl + N | that place's session on the stage |
+| Click a card | type into its session there, the stage keeping what it shows; click the card again, or the stage, to type on the stage again, as Ctrl + N, Ctrl + Tab and Ctrl + * also do |
 | Ctrl + Tab, Ctrl + Shift + Tab | next, previous slot |
 | Ctrl + * | the notes on the stage (place 0); Opt + * opens their card |
-| Opt + N | open or close that card's last lines |
+| Opt + N | open or close that card's last lines; the notes' card shows their editor's screen |
 | Shift + Return | a newline in Claude Code's prompt, as in Ghostty; Return elsewhere |
 | Ctrl + & | show or hide the key strip |
 | Cmd + m, then N | move the staged session to place N, trading with whoever holds it |
@@ -131,6 +132,8 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - Text is drawn without Chromium's font smoothing, which thickens every stroke, unless `font-thicken` asks for it: Ghostty draws without it by default. At the same font and 13 pt cell (8 by 16 px), Chromium's default drew about 40% more ink per line than CoreText without smoothing; without it the two are within 2%, at 1x and on Retina alike.
 - The wheel and the trackpad scroll as Ghostty counts them (`lib/input.mjs`): a wheel tick is three rows however slowly it turns, a trackpad a row per cell height of travel on Retina and per half of one at 1x, each row a wheel report to Claude Code, an arrow key to a program on the alternate screen that did not ask for the mouse, or a row of scrollback. xterm.js's own count sends one wheel report per event however far it moves and damps small moves to under a third, so a slow tick sent nothing, and 120 px of trackpad two rows where Ghostty scrolls 7 (Retina) to 15 (1x). Each gesture's numbers are logged (`wheel`), what the device sent and the rows it made.
 - Shift + Return sends `CSI 13;2u` to a slot running Claude Code, what Ghostty sends once Claude Code turns the kitty keyboard protocol on, and which it reads with the protocol off too; xterm.js has no such protocol and sends Return, which submits. A shell and the notes' editor get Return, as from Ghostty with the protocol off.
+- A card is typed into by clicking it, not staged: its session's own terminal in the page, laid out unseen under the stage, takes the typing, so keys are encoded for that session's modes, and the card shows that terminal's rows around the cursor as they change (the prompt box and the lines above it, or the lines being edited). The stage keeps showing what it showed. The window's keys still act on the staged session; staging anything, a click on the stage or on the card again ends it. A card answer and an automatic restart keep off the session typed into, as off the staged one; typing to it is held during a restart as on the stage, counted in the log when it ends (`card-typing`), and typing to neither is dropped, with why.
+- The notes' card shows the top of the file when closed and the editor's screen around its cursor when open or typed into.
 - A bell in a slot (a `[needs-you]`, a permission prompt) does what `bell-features` says, as a Ghostty tab would: `attention` bounces the Dock icon once while the window is not focused, `title` puts 🔔 ahead of the window's title, `system` plays the alert sound; `audio` and `border` are not read. A slot off the stage that rang has its card marked with 🔔 until it is staged, and the Dock badge counts the marked cards, and the staged session when it rang while the window was not focused, until it is. Nothing comes forward or takes focus.
 - Ligatures come through `@xterm/addon-ligatures`, a self-contained ES module in the sandboxed page, loaded when the font features leave calt or liga on; its character joiner is xterm.js proposed API, hence `allowProposedApi`.
 - The server, holder and hooks run under node, never Electron: under Electron each hook outlived its event and every one waited out its timeout. The window asks the login shell for node, as a terminal would find it.

@@ -1,6 +1,7 @@
 // The window's own keys, read from Electron's `before-input-event` input
 // (`code` is KeyboardEvent.code: the physical key, whatever the layout makes
-// it type). Every other press goes on to the session on the stage.
+// it type). Every other press goes on to the session on the stage,
+// or to the one whose card was clicked (lib/desk.mjs, typing).
 //
 // Places follow where the digits live on Programmer Dvorak, pressed without
 // Shift: place N is the key whose shifted character is N. Read off

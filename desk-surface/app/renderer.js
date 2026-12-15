@@ -1,7 +1,9 @@
 // The page: one xterm.js terminal per session, fed by the server's view of
 // its pty, the staged one shown; and a card per numbered place. It decides
-// nothing: the desk (places, stage, open cards) comes from the main process,
-// and keys the window binds never reach this page.
+// nothing: the desk (places, stage, open cards, the card typed into) comes
+// from the main process, and keys the window binds never reach this page.
+// Typing goes to the terminal of the session it is for, the staged one or
+// the one whose card was clicked, which encodes it for that session's modes.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -77,11 +79,12 @@ function termFor(id) {
   });
   // Taken before xterm.js's own wheel handling, which never sees it.
   el.addEventListener('wheel', (e) => wheel(id, term, e), { capture: true, passive: false });
+  term.onWriteParsed(() => live.has(id) && fillLiveSoon());
   // Copy-on-select, as Ghostty's copy-on-select says.
   term.onSelectionChange(() => look?.copyOnSelect && term.hasSelection() && window.desk.copy(term.getSelection()));
   t = { term, el };
   terms.set(id, t);
-  if (id === d.stage) show();
+  if (id === d.stage || id === d.typing) show();
   measure();
   return t;
 }
@@ -156,15 +159,21 @@ function measure() {
 }
 new ResizeObserver(measure).observe($('stage'));
 
+// The staged terminal is shown. The one whose card is typed into is laid
+// out unseen beneath it, since a terminal that is not laid out cannot take
+// focus, and takes the typing.
 function show() {
-  for (const [id, t] of terms) t.el.classList.toggle('on', id === d.stage);
-  const t = terms.get(d.stage);
-  if (t) {
-    t.term.focus();
-    // Shown after being hidden: draw what was written meanwhile.
-    t.term.refresh(0, t.term.rows - 1);
+  for (const [id, t] of terms) {
+    t.el.classList.toggle('on', id === d.stage);
+    t.el.classList.toggle('typing', id === d.typing);
   }
+  // Shown after being hidden: draw what was written meanwhile.
+  const t = terms.get(d.stage);
+  if (t) t.term.refresh(0, t.term.rows - 1);
+  focusTyping();
 }
+
+const focusTyping = () => terms.get(d.typing ?? d.stage)?.term.focus();
 
 window.desk.on('pty', (m) => {
   if (m.ev === 'ring') {
@@ -184,7 +193,7 @@ window.desk.on('grid', (g) => {
 });
 
 window.desk.on('desk', (next) => {
-  const moved = next.stage !== d.stage;
+  const moved = next.stage !== d.stage || next.typing !== d.typing;
   d = next;
   if (moved) show();
   draw();
@@ -221,7 +230,7 @@ window.desk.on('account', (a) => {
 });
 $('account').addEventListener('click', () => {
   if (account) window.desk.click(null, 'account', account.at);
-  terms.get(d.stage)?.term.focus();
+  focusTyping();
 });
 
 // The update line, in the footer so that showing it moves nothing: what new
@@ -239,7 +248,7 @@ window.desk.on('update', (u) => {
 });
 $('update').addEventListener('click', () => {
   if (updateShown?.kind === 'done') window.desk.click(null, 'update', updateShown.at);
-  terms.get(d.stage)?.term.focus();
+  focusTyping();
 });
 
 // The notes' place number, shown where a session shows its slot.
@@ -255,6 +264,7 @@ window.desk.on('legend', ({ notes, strip, move, arm, holder, newKey, closeKey })
     `<span>Ctrl + ${N}: stage</span>`,
     `<span>${esc(move.label)}, ${N}: move</span>`,
     `<span>Opt + ${N}: card</span>`,
+    `<span>click a card: type there</span>`,
     `<span>Ctrl + Tab: next, with Shift: previous</span>`,
     `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
     `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
@@ -286,6 +296,10 @@ function moveLine() {
   }
   // The main process words an update and the holder's confirmation whole.
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
+  if (d.typing) {
+    const c = cards.get(d.typing);
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · click the stage or its card to come back</span>`;
+  }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);
@@ -293,19 +307,74 @@ function moveLine() {
   return `<span class="say">${esc(d.said)}</span>`;
 }
 
+// Closed, the notes card shows the top of the file; open or typed into, the
+// editor's screen around its cursor.
 function notesCard() {
   const c = cards.get(d.notes);
   if (!c) return '';
   const cls = ['card', 'notes'];
+  const typing = d.typing === d.notes;
   if (d.stage === d.notes) cls.push('staged');
   if (c.state === 'exited') cls.push('exited');
   if (c.needsYou && d.stage !== d.notes) cls.push('needs');
   if (d.open.includes(d.notes)) cls.push('open');
-  const st = d.stage === d.notes ? 'on the stage' : LABEL[c.state] || c.state;
+  if (typing) cls.push('typing');
+  const st = d.stage === d.notes ? 'on the stage' : typing ? 'typing here' : LABEL[c.state] || c.state;
   const now = c.needsYou && d.stage !== d.notes ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
-  const top = d.stage === d.notes ? '' : `<div class="tail top">${(c.top || []).map(esc).join('\n')}</div>`;
-  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${top}</div>`;
+  const body = d.stage === d.notes ? '' : typing || d.open.includes(d.notes) ? liveTail(d.notes) : `<div class="tail top">${(c.top || []).map(esc).join('\n')}</div>`;
+  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${body}</div>`;
 }
+
+// A card's live view of its session's screen, from this page's own terminal
+// for it: the rows around the cursor, as low on the screen as still shows
+// the cursor, so a Claude Code session shows its last lines, the prompt box
+// and the status line, and the notes the lines being edited. Filled in by
+// fillLive, apart from the card's own drawing, so that a keystroke redraws
+// only this.
+const live = new Set();
+const liveTail = (id) => (live.add(id), `<div class="tail live" data-live="${esc(id)}"></div>`);
+const LIVE_ROWS = 16;
+const RULE = /[─━═╌┄]{4,}/;
+
+function liveHtml(id) {
+  const term = terms.get(id)?.term;
+  if (!term) return '<span class="dim">not running</span>';
+  const b = term.buffer.active;
+  const line = (y) => b.getLine(b.baseY + y);
+  const text = (y) => line(y)?.translateToString(true) ?? '';
+  const cy = b.cursorY;
+  let last = term.rows - 1;
+  while (last > cy && !text(last).trim()) last--;
+  const start = Math.max(0, Math.min(cy - Math.floor(LIVE_ROWS / 2), last - LIVE_ROWS + 1));
+  const out = [];
+  for (let y = start; y <= Math.min(last, start + LIVE_ROWS - 1); y++) {
+    const t = text(y);
+    if (y === cy && d.typing === id) {
+      const l = line(y);
+      const at = (a, z) => l.translateToString(false, a, z);
+      out.push(`<div>${esc(at(0, b.cursorX))}<span class="cur">${esc(at(b.cursorX, b.cursorX + 1) || ' ')}</span>${esc(l.translateToString(true, b.cursorX + 1))}</div>`);
+    } else if (RULE.test(t)) {
+      const label = t.replace(/[─━═╌┄]/g, '').trim();
+      out.push(`<div class="rule">${label ? `<span>${esc(label)}</span>` : ''}</div>`);
+    } else if (!t.trim()) {
+      // A run of blank rows is one.
+      if (out.length && out[out.length - 1] !== BLANK) out.push(BLANK);
+    } else out.push(`<div>${esc(t)}</div>`);
+  }
+  return `<div>${out.join('')}</div>`;
+}
+const BLANK = '<div> </div>';
+
+function fillLive() {
+  for (const el of document.querySelectorAll('[data-live]')) {
+    const html = liveHtml(el.dataset.live);
+    if (el.dataset.html === html) continue;
+    el.dataset.html = html;
+    el.innerHTML = html;
+  }
+}
+let liveFrame = null;
+const fillLiveSoon = () => (liveFrame ??= requestAnimationFrame(() => ((liveFrame = null), fillLive())));
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
@@ -322,6 +391,7 @@ function draw() {
   const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
+  live.clear();
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
@@ -344,8 +414,10 @@ function draw() {
     if (rung) cls.push('rung');
     const bell = rung ? '<span class="bell">🔔</span> ' : '';
     if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
+    const typing = d.typing === id;
     const open = d.open.includes(id);
     if (open) cls.push('open');
+    if (typing) cls.push('typing');
     // A "now" that changed since the last draw is caught by the eye once.
     const prev = seenNow.get(id);
     if (prev !== undefined && prev !== c.now && c.needsYou) cls.push('fresh');
@@ -360,28 +432,30 @@ function draw() {
       : c.stale
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart: ${esc(c.stale[0])}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
-    const tail = open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const st = typing ? 'typing here' : LABEL[c.state] || c.state;
     if (c.kind === 'shell') {
       return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}</span></div>
+      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span></div>
       <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${failed}${tail}
     </div>`;
     }
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(LABEL[c.state] || c.state)}${since}</span></div>
+      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${failed}${note}${tail}
     </div>`;
   });
   put('slots', html.join('') + notesCard());
+  fillLive();
 }
 
-// A click opens or closes a card's last lines, as Opt + its slot key does,
-// and puts the notes on the stage; typing stays with the stage.
+// A click on a card types into its session, and a second click, or one on
+// the stage, comes back; a drag that selects text in a card is no click.
 $('slots').addEventListener('click', (e) => {
   const el = e.target.closest('.card');
-  if (!el) return;
-  if (el.dataset.notes) window.desk.click(null, 'notes');
-  else window.desk.click(Number(el.dataset.slot), 'open');
-  terms.get(d.stage)?.term.focus();
+  if (!el || window.getSelection().toString()) return;
+  window.desk.click(el.dataset.notes ? 0 : Number(el.dataset.slot), 'type');
+  focusTyping();
 });
+$('stage-wrap').addEventListener('mousedown', () => d.typing && window.desk.click(null, 'untype'));

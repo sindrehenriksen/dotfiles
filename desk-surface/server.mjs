@@ -121,6 +121,9 @@ try {
 const sessions = new Map();
 // The session the window shows on its stage, as the window last said.
 let staged = null;
+// The session whose card the window types into: the owner may be typing
+// there, as on the stage.
+let typing = null;
 const records = restore.load(dir);
 const saveRecords = () => restore.save(dir, records);
 const notesFile = notes.file(dir);
@@ -319,13 +322,14 @@ async function runRecipe(s, kind, params) {
 async function recipe(s, kind, params) {
   const steps = [];
   const before = await settle(s);
-  // A card never writes to the session on the stage: the owner may be
-  // typing there. Putting unsent text back is not a card's write, and
-  // only goes into an empty box.
+  // A card never writes to the session on the stage or the one typed into
+  // from its card: the owner may be typing there. Putting unsent text back
+  // is not a card's write, and only goes into an empty box.
   if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'notes' ? 'notes are' : 'shell is'} not a Claude Code session`, before };
   if (s.id === staged && kind !== 'restore') {
     return { ok: false, refused: true, reason: 'on the stage', before };
   }
+  if (s.id === typing && kind !== 'restore') return { ok: false, refused: true, reason: 'typed into from its card', before };
   if (restarting.has(s.id) && kind !== 'restore') return { ok: false, refused: true, reason: 'restarting', before };
   const plan = claude.plan(kind, params, before);
   if (!plan.ok) {
@@ -1003,7 +1007,7 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
     c = await idle();
     if (typeof c === 'string') return out({ outcome: 'refused', why: `${c} (since the first look)` });
     if (auto) {
-      const why = restarts.autoBlock(s, rec, { staged, now: Date.now(), idleMs: settings().idleMs, pickedAt });
+      const why = restarts.autoBlock(s, rec, { staged, typing, now: Date.now(), idleMs: settings().idleMs, pickedAt });
       if (why) return out({ outcome: 'refused', why: `${why} (at the last look)` });
     }
     // Set in the same tick as the last look, so no keystroke falls between.
@@ -1090,7 +1094,7 @@ async function autoRestart() {
   for (const s of sessions.values()) {
     const rec = records[s.id];
     if (s.kind !== 'claude' || s.exited || !rec || !s.stale?.reasons.length || s.stale.code === 5) continue;
-    if (restarts.autoBlock(s, rec, { staged, now, idleMs: set.idleMs })) continue;
+    if (restarts.autoBlock(s, rec, { staged, typing, now, idleMs: set.idleMs })) continue;
     if (rec.autoRestart?.at && now - rec.autoRestart.at < AUTO_AGAIN_MS) continue;
     if (rec.autoTriedAt && now - rec.autoTriedAt < set.idleMs) continue;
     rec.autoTriedAt = now;
@@ -1292,7 +1296,8 @@ async function handle(sock, msg) {
         return reply({});
       case 'stage':
         staged = msg.id ?? null;
-        log('stage', { id: staged });
+        typing = msg.typing ?? null;
+        log('stage', { id: staged, typing: typing ?? undefined });
         if (msg.slots) {
           let changed = false;
           for (const rec of Object.values(records)) {

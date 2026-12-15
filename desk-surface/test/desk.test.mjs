@@ -230,3 +230,32 @@ test('a session is staged by id only when it holds a place', () => {
   assert.equal(stageId(d, 'b').stage, 'b');
   assert.equal(stageId(d, 'zz'), d);
 });
+
+test('a clicked card takes the typing and the stage keeps its session; clicking it again, or the stage, gives it back', () => {
+  let d = place(desk(['a', 'b'], 'a'), ['a', 'b'], 'notes');
+  d = apply(d, { type: 'type', slot: 2 });
+  assert.equal(d.typing, 'b');
+  assert.equal(d.stage, 'a');
+  assert.equal(apply(d, { type: 'type', slot: 2 }).typing, null);
+  assert.equal(apply(d, { type: 'untype' }).typing, null);
+  // Another card, or the notes on place 0, takes it over.
+  assert.equal(apply(d, { type: 'type', slot: 0 }).typing, 'notes');
+  // The staged session's card and an empty place have nothing to type into.
+  assert.equal(apply(d, { type: 'type', slot: 1 }).typing, null);
+  assert.equal(apply(d, { type: 'type', slot: 7 }).typing, null);
+});
+
+test('typing into a card ends with anything that stages, and lasts through the keys that stage nothing', () => {
+  const d = apply(place(desk(['a', 'b', 'c'], 'a'), ['a', 'b', 'c'], 'notes'), { type: 'type', slot: 2 });
+  for (const a of [{ type: 'focus', slot: 3 }, { type: 'focus', slot: 2 }, { type: 'cycle', dir: 1 }, { type: 'notes' }]) assert.equal(apply(d, a).typing, null, a.type);
+  assert.equal(stageId(d, 'c').typing, null);
+  for (const a of [{ type: 'open', slot: 2 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);
+  // A move trades the staged session's place; the card typed into stays it.
+  assert.equal(apply(apply(d, { type: 'move' }), { type: 'move', slot: 2 }).typing, 'b');
+});
+
+test('the card typed into goes with its session', () => {
+  const d = apply(desk(['a', 'b'], 'a'), { type: 'type', slot: 2 });
+  assert.equal(place(d, ['a']).typing, null);
+  assert.equal(place(d, ['a', 'b']).typing, 'b');
+});

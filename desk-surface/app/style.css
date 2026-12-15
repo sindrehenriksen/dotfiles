@@ -9,6 +9,7 @@
   --askbg: #3a3220;
   --stage: #83a598;
   --stopped: #fb4934;
+  --typing: #ebdbb2;
   --font: "Fira Code", Menlo, monospace;
   color-scheme: dark;
 }
@@ -24,6 +25,9 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 /* The padding is Ghostty's window-padding, which the page sets. */
 .term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
+/* The terminal of the card typed into: laid out, so it can take focus, and
+   never seen; the card shows what it holds. */
+.term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
 
 /* The slot column fills its height: cards share it, open ones get more, the
    staged session's place shrinks to a row. */
@@ -36,6 +40,8 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 .card.exited { border-color: var(--stopped); }
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
+.card.typing { flex: 5 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
+.typing .st { color: var(--typing); }
 .card.fresh .now { animation: catch 1.2s ease-out 2; }
 @keyframes catch { from { background: var(--ask); color: #000; } to { background: transparent; } }
 .h { display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
@@ -56,12 +62,18 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 .card.notes.open { flex: 5 1 0; }
 .card.notes.staged { flex: 0 0 auto; min-height: 0; border-color: var(--stage); }
 .tail.top { justify-content: flex-start; border-top: none; margin-top: 0; }
+/* A card's live view of its screen: rows as the terminal has them, a long
+   one wrapped, a box's rule drawn as a line with its label. */
+.tail.live .cur { background: var(--typing); color: var(--term); }
+.tail.live .rule { display: flex; align-items: center; height: 0.7em; border-bottom: 1px solid var(--line); justify-content: flex-end; }
+.tail.live .rule span { padding-left: 6px; background: var(--card); color: var(--dim); transform: translateY(0.35em); }
 .kept { color: var(--ask); }
 
 /* What a move waits for or did, at the right of the stage's head. */
 #stage-head { white-space: nowrap; }
 #stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-size: 12px; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
+#stage-head .say.typing { color: var(--typing); }
 
 /* The last restore's account: one line, until clicked away. */
 #account { margin: 8px 10px 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; font-size: 12px; }

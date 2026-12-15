@@ -14,13 +14,14 @@ test('a restart in the desk is for a new version or another account, never a cha
   assert.deepEqual(deskReasons(['shell: ~/.zshrc changed since it started']), []);
 });
 
-test('an automatic restart takes a session idle for the idle time, off the stage and untouched', () => {
+test('an automatic restart takes a session idle for the idle time, off the stage, not typed into and untouched', () => {
   const now = 10 * HOUR;
   const s = { id: 'c1', cardState: 'idle', screenState: 'idle', cardSince: now - 2 * HOUR, meta: { startedAt: 0 } };
   const rec = { unsentAt: now - 3 * HOUR };
   const opts = { staged: null, now, idleMs: HOUR };
   assert.equal(autoBlock(s, rec, opts), null);
   assert.equal(autoBlock(s, rec, { ...opts, staged: 'c1' }), 'on the stage');
+  assert.equal(autoBlock(s, rec, { ...opts, typing: 'c1' }), 'typed into from its card');
   assert.equal(autoBlock({ ...s, cardState: 'working' }, rec, opts), 'not idle (working)');
   assert.equal(autoBlock({ ...s, typedAt: now - 60000 }, rec, opts), 'used within the idle time');
   assert.equal(autoBlock(s, { unsentAt: now - 60000 }, opts), 'used within the idle time');
@@ -35,6 +36,7 @@ test('the last look before the signal: picked up after the pass chose it, it is 
   assert.equal(autoBlock(s, rec, opts), null);
   // Staged, typed in or its box changed during the seconds the checks took.
   assert.equal(autoBlock(s, rec, { ...opts, staged: 'c1' }), 'on the stage');
+  assert.equal(autoBlock(s, rec, { ...opts, typing: 'c1' }), 'typed into from its card');
   assert.equal(autoBlock({ ...s, typedAt: pickedAt + 1500 }, rec, opts), 'typed in since it was picked');
   assert.equal(autoBlock(s, { unsentAt: pickedAt + 1500 }, opts), 'typed in since it was picked');
 });

@@ -5,8 +5,8 @@
 //
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--scale 2] [--wait ms] [--open 2,3]
-//                         [--press Cmd+KeyM,Digit8,Text:abc,...] [--gap ms] [--after ms]
-//                         [--frames DIR] [--clipboard ROW]
+//                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
+//                         [--after ms] [--frames DIR] [--clipboard ROW]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
 //
 // The state dir defaults to ~/.local/state/desk-surface (lib/client.mjs).
@@ -24,9 +24,9 @@
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
-// before-input-event sees them as typed), which needs no focus;
-// Wheel:x:y:deltaY[:p] is a wheel tick or a trackpad move (main.mjs,
-// press). --clipboard
+// before-input-event sees them as typed), which needs no focus; Click:x:y
+// is a left click there, Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// move (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
@@ -216,7 +216,17 @@ function update(next) {
   save();
   toPage('desk', d);
   marks();
-  if (d.stage !== was.stage || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
+  if (d.typing !== was.typing) typingChanged(was.typing);
+  if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
+}
+
+// Typing into a card, logged as it starts and ends, with how much went to
+// the session, never what.
+let typed = null;
+function typingChanged(from) {
+  if (typed) log('card-typing', { id: typed.id, on: false, keys: typed.keys, chars: typed.chars, ms: Date.now() - typed.since, stage: d.stage });
+  typed = d.typing ? { id: d.typing, keys: 0, chars: 0, since: Date.now() } : null;
+  if (typed) log('card-typing', { id: d.typing, on: true, from, stage: d.stage });
 }
 
 // The bell, from the server's count on each card, does what Ghostty's
@@ -252,7 +262,7 @@ function marks() {
   if (win && !win.isDestroyed() && win.getTitle() !== title) win.setTitle(title);
 }
 
-const tellServer = () => server?.request({ op: 'stage', id: d.stage, slots: d.slots }).catch(() => {});
+const tellServer = () => server?.request({ op: 'stage', id: d.stage, typing: d.typing, slots: d.slots }).catch(() => {});
 
 async function connectServer() {
   const t = Date.now();
@@ -561,12 +571,15 @@ const send = (id, data) =>
     .catch((e) => dropped(id, data, e.message));
 
 ipcMain.on('input', (_e, { id, data }) => {
-  // Only the staged session takes typing; the other terminals only replay.
+  // Only the staged session and the one whose card is typed into take
+  // typing; the other terminals only replay.
   if (isReport(data)) return;
-  if (!FOCUS.test(data) && ahead.hold(data)) return;
+  const focus = FOCUS.test(data);
+  if (!focus && ahead.hold(data)) return;
   if (!server) return dropped(id, data, 'no server');
   if (!watched.has(id)) return dropped(id, data, 'session not shown');
-  if (id !== d.stage && !FOCUS.test(data)) return dropped(id, data, 'not on the stage');
+  if (id !== d.stage && id !== d.typing && !focus) return dropped(id, data, 'not on the stage or typed into');
+  if (!focus && typed?.id === id) (typed.keys++, (typed.chars += data.length));
   send(id, data);
 });
 
@@ -581,7 +594,8 @@ ipcMain.on('size', async (_e, { box, cell }) => {
 });
 
 ipcMain.on('click', (_e, { slot, kind, at }) => {
-  if (kind === 'open' || kind === 'notes') update(desk.apply(d, { type: kind, slot }));
+  if (kind === 'type') typeInto(slot);
+  if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
   // The restore account stays until clicked away.
   if (kind === 'account') {
     d = { ...d, accountSeen: at };
@@ -595,6 +609,18 @@ ipcMain.on('click', (_e, { slot, kind, at }) => {
     updateLine();
   }
 });
+
+// A click on a card: its session takes the typing, or gives it back when it
+// had it. One without a pty to type into says so instead.
+function typeInto(slot) {
+  const id = slot === 0 ? d.notes : d.slots[slot - 1];
+  const c = lastCards.find((x) => x.id === id);
+  if (id != null && id !== d.typing && id !== d.stage && (!c || c.state === 'gone' || !watched.has(id))) {
+    log('card-typing-refused', { id, state: c?.state ?? null });
+    return say(`${c?.name || id} is not running${c?.state === 'gone' ? '; restore brings it back' : ''}`);
+  }
+  update(desk.apply(d, { type: 'type', slot }));
+}
 
 // What the page notes for the log: a scroll gesture's numbers, and nothing
 // it was not asked for.
@@ -691,6 +717,11 @@ function createWindow() {
 // "Text:abc" types abc as characters.
 const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
 function press(spec) {
+  if (spec.startsWith('Click:')) {
+    const [x, y] = spec.slice(6).split(':').map(Number);
+    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+    return;
+  }
   // Wheel:x:y:deltaY, as the page's event has it (negative: up), a wheel
   // tick as Chromium on macOS makes one; Wheel:x:y:deltaY:p, a trackpad's.
   if (spec.startsWith('Wheel:')) {
@@ -815,7 +846,10 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'ed
 // active, so it cannot come in front of anything or take focus.
 if (shot) app.dock?.hide();
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => log('window-quit', { shot: !!shot }));
+app.on('will-quit', () => {
+  if (typed) log('card-typing', { id: typed.id, on: false, keys: typed.keys, chars: typed.chars, ms: Date.now() - typed.since, why: 'window closed' });
+  log('window-quit', { shot: !!shot });
+});
 app.whenReady().then(async () => {
   if (!single) return;
   log('window-start', { ms: ms(), shot: !!shot });

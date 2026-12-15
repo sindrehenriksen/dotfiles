@@ -10,6 +10,9 @@
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
 //     open:  [id, ...]          cards showing their last lines
+//     typing: id | null         the card typed into: its session takes the
+//                               typing while the stage keeps showing what
+//                               it showed; staging anything ends it
 //     notes: id | null          the notes: place 0, pinned below the others,
 //                               in no slot
 //     back:  id | null          what was staged before the notes
@@ -28,7 +31,7 @@
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], notes: null, back: null, strip: true, said: null, rung: [] };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, notes: null, back: null, strip: true, said: null, rung: [] };
 }
 
 // Which sessions rang since the last poll, from the server's bell count on
@@ -85,7 +88,7 @@ export function place(d, ids, notes = null) {
   }
   const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)) };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
-  return next;
+  return untype(next);
 }
 
 export function focus(d, slot) {
@@ -136,6 +139,21 @@ export function notesExited(d) {
   return { ...d, stage: d.slots.includes(d.back) ? d.back : (held(d)[0] ?? null), back: null };
 }
 
+// Typing into a card: its session takes what is typed, the stage shows what
+// it showed. Clicking the card again ends it, and so does anything that
+// stages a session; the staged session's own card is the stage's.
+export function type(d, slot) {
+  const id = slot === 0 ? d.notes : d.slots[slot - 1];
+  if (id == null || id === d.stage || id === d.typing) return { ...d, typing: null };
+  return { ...d, typing: id };
+}
+
+// The card typed into is no longer one: it went, or it is on the stage.
+function untype(d) {
+  const ok = d.typing == null || (d.typing !== d.stage && (d.slots.includes(d.typing) || d.typing === d.notes));
+  return ok ? d : { ...d, typing: null };
+}
+
 export function toggleOpen(d, slot) {
   const id = slot === 0 ? d.notes : d.slots[slot - 1];
   if (id == null) return d;
@@ -147,7 +165,7 @@ export function toggleOpen(d, slot) {
 // holds a place.
 export function stageId(d, id) {
   if (!d.slots.includes(id)) return d;
-  return { ...d, stage: id, moving: false, armed: null };
+  return { ...d, stage: id, moving: false, armed: null, typing: null };
 }
 
 // What a step said lasts until the next action, and any action but a move
@@ -167,9 +185,13 @@ export function apply(d, a) {
       case 'close':
         return was;
       case 'focus':
-        return focus(was, a.slot);
+        return { ...focus(was, a.slot), typing: null };
       case 'cycle':
-        return cycle(was, a.dir);
+        return { ...cycle(was, a.dir), typing: null };
+      case 'type':
+        return type(was, a.slot);
+      case 'untype':
+        return { ...was, typing: null };
       case 'move':
         return move(was, a.slot);
       case 'open':
@@ -177,7 +199,7 @@ export function apply(d, a) {
       case 'cancel':
         return cancel(was);
       case 'notes':
-        return stageNotes(was);
+        return { ...stageNotes(was), typing: null };
       case 'strip':
         return { ...was, strip: !d.strip };
       default:
@@ -185,5 +207,5 @@ export function apply(d, a) {
     }
   })();
   if (!next) return d;
-  return { ...next, moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
+  return { ...untype(next), moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
 }
