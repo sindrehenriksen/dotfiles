@@ -1,16 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
-test('Shift + Return is a newline in a Claude Code session, and stays Return in a shell and the notes', () => {
+test('Shift + Return is a newline and Esc is CSI 27 u in a Claude Code session, both left alone in a shell and an editor', () => {
   assert.equal(keyData(key('Enter', { shiftKey: true }), 'claude'), SHIFT_ENTER);
   assert.equal(keyData(key('Enter', { shiftKey: true }), 'shell'), null);
-  assert.equal(keyData(key('Enter', { shiftKey: true }), 'notes'), null);
+  assert.equal(keyData(key('Enter', { shiftKey: true }), 'editor'), null);
   assert.equal(keyData(key('Enter'), 'claude'), null);
   assert.equal(keyData(key('Enter', { shiftKey: true, altKey: true }), 'claude'), null);
   assert.equal(keyData(key('Enter', { shiftKey: true, isComposing: true }), 'claude'), null);
+  assert.equal(keyData(key('Escape'), 'claude'), ESCAPE);
+  assert.equal(keyData(key('Escape'), 'shell'), null);
+  assert.equal(keyData(key('Escape'), 'editor'), null);
+  assert.equal(keyData(key('Escape', { altKey: true }), 'claude'), null);
 });
 
 // Measured with Electron's own wheel events in xterm.js 6.0.0 at a 16 px

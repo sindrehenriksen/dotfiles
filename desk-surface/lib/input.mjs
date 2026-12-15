@@ -15,10 +15,24 @@ export const SHIFT_ENTER = '\x1b[13;2u';
 
 export const isShiftEnter = (e) => e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing;
 
+// Esc, as the kitty protocol sends it, for the same reason: a bare ESC with a
+// key right behind it (Esc then b, fast, in the prompt's vim mode) reads as
+// Alt + that key, so the prompt stays in insert mode and moves a word.
+// Ghostty sends this once Claude Code turns the protocol on, and Claude Code
+// reads it with the protocol off; it interrupts a turn, rewinds on a second
+// press and closes a dialog as ESC does. An editor Claude Code opens in the
+// terminal gets it too, which nvim reads as Esc.
+export const ESCAPE = '\x1b[27u';
+
+const isEscape = (e) => e.key === 'Escape' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing;
+
 // What a key event in the terminal of `kind` sends instead of xterm.js's own
 // encoding, or null for xterm.js's.
 export function keyData(e, kind) {
-  return kind === 'claude' && isShiftEnter(e) ? SHIFT_ENTER : null;
+  if (kind !== 'claude') return null;
+  if (isShiftEnter(e)) return SHIFT_ENTER;
+  if (isEscape(e)) return ESCAPE;
+  return null;
 }
 
 // Chromium on macOS gives a mouse wheel 40 px per line of (accelerated)
