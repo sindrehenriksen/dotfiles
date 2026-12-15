@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { where, comesBack, runningId } from '../lib/restore.mjs';
 import { claudeUnder, sessionOfPid } from '../lib/claude.mjs';
-import { defaultDir } from '../lib/client.mjs';
+import { defaultDir, testDir } from '../lib/client.mjs';
 
 const SID = '11111111-2222-3333-4444-555555555555';
 
@@ -61,4 +61,16 @@ test('the session a claude process is on, from its pid file', () => {
 test('the state dir: $DESK_SURFACE_DIR, else under the XDG state home', () => {
   assert.equal(defaultDir({ DESK_SURFACE_DIR: '/tmp/d' }), '/tmp/d');
   assert.equal(defaultDir({ XDG_STATE_HOME: '/s' }), '/s/desk-surface');
+});
+
+test('a test run needs its own --dir, and refuses the desk in real use unless told it is meant', () => {
+  const env = { XDG_STATE_HOME: '/s' };
+  assert.throws(() => testDir(undefined, { env }), /explicit --dir/);
+  assert.throws(() => testDir('', { env }), /explicit --dir/);
+  assert.throws(() => testDir('/s/desk-surface', { env }), /in real use/);
+  assert.throws(() => testDir('/s/desk-surface/', { env }), /in real use/);
+  // The desk in real use is refused when a scratch one is the default too.
+  assert.throws(() => testDir('/s/desk-surface', { env: { ...env, DESK_SURFACE_DIR: '/tmp/d' } }), /in real use/);
+  assert.equal(testDir('/s/desk-surface', { env, live: true }), '/s/desk-surface');
+  assert.equal(testDir('/tmp/scratch-desk', { env }), '/tmp/scratch-desk');
 });

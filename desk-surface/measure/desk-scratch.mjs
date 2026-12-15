@@ -18,13 +18,15 @@
 // state dir and the transcripts the sessions left.
 import fs from 'node:fs';
 import path from 'node:path';
-import { client } from '../lib/client.mjs';
+import { client, testDir } from '../lib/client.mjs';
 import { parseArgs, connectServer, harness, scratchSession, scratchRoot, scratchNotes, finish, sleep } from './rig.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = parseArgs(rest, { n: '6' });
-if (!opt.dir) {
-  console.error('--dir is required');
+try {
+  opt.dir = testDir(opt.dir);
+} catch (e) {
+  console.error(e.message);
   process.exit(2);
 }
 const dir = path.resolve(opt.dir);

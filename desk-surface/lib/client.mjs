@@ -17,6 +17,25 @@ export function defaultDir(env = process.env) {
   return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'desk-surface');
 }
 
+// The state dir a test run (a screenshot run, a measure/ script) works on:
+// named with --dir, never left to the default, and never the desk in real
+// use, which it would drive as its window does, resizing the terminals the
+// owner is working in. `live` is the deliberate exception. Throws with why.
+export function testDir(given, { live = false, env = process.env } = {}) {
+  if (typeof given !== 'string' || !given) throw new Error('a test run needs an explicit --dir; it never falls back to the desk in real use');
+  const dir = path.resolve(given);
+  const real = (d) => {
+    try {
+      return fs.realpathSync(d);
+    } catch {
+      return path.resolve(d);
+    }
+  };
+  const inUse = new Set([defaultDir(env), defaultDir({ ...env, DESK_SURFACE_DIR: '' })].map(real));
+  if (!live && inUse.has(real(dir))) throw new Error(`--dir ${dir} is the desk in real use; a test run refuses it (--live says it is meant)`);
+  return dir;
+}
+
 export async function client(dir) {
   const c = await connect(path.join(dir, 'server.sock'));
   const call = async (msg, timeoutMs) => {

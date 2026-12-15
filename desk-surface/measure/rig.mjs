@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { client, startServer } from '../lib/client.mjs';
+import { client, startServer, testDir } from '../lib/client.mjs';
 import { execFileSync } from 'node:child_process';
 import { launch } from './scratch.mjs';
 
@@ -55,6 +55,7 @@ export function evidence(dir) {
 }
 
 export async function connectServer(dir) {
+  dir = testDir(dir);
   try {
     const c = await client(dir);
     await c.call({ op: 'ping' }, 2000);

@@ -4,7 +4,7 @@
 // holder, and it reattaches when started again.
 //
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
-//   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3]
+//   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3] [--live]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
 //                         [--after ms] [--frames DIR] [--clipboard ROW]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
@@ -36,7 +36,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
-import { startServer, defaultDir } from '../lib/client.mjs';
+import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
@@ -57,9 +57,18 @@ for (let i = 0; i < argv.length; i++) {
   if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) opt[argv[i].slice(2)] = true;
   else opt[argv[i].slice(2)] = argv[i + 1], i++;
 }
-const dir = path.resolve(opt.dir || defaultDir());
-const deskFile = path.join(dir, 'desk.json');
 const shot = opt.shot ? path.resolve(opt.shot) : null;
+// A screenshot run is a test: on a state dir it is given, never the desk in
+// real use (lib/client.mjs, testDir).
+let dir;
+try {
+  dir = shot ? testDir(opt.dir, { live: opt.live === true }) : path.resolve(opt.dir || defaultDir());
+} catch (e) {
+  console.error(`shot run refused: ${e.message}`);
+  app.exit(2);
+  process.exit(2);
+}
+const deskFile = path.join(dir, 'desk.json');
 // A screenshot run is a test: a failure in it ends it with the error on
 // stderr and a non-zero exit, never with Electron's error dialog on the
 // owner's screen.

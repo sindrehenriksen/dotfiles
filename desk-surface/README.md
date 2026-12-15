@@ -14,6 +14,8 @@ node_modules/.bin/electron app/main.mjs --dir /tmp/desk
 node measure/desk-scratch.mjs stop --dir /tmp/desk
 ```
 
+A screenshot run (`--shot`, `app/main.mjs` has its flags) and the `measure/` scripts are tests: they need `--dir` and refuse the state dir of real use (`lib/client.mjs`, `testDir`), since a window on it resizes the terminals being worked in.
+
 For real use, leave out `--dir`: the state dir is then `~/.local/state/desk-surface` (`$DESK_SURFACE_DIR`, else under `$XDG_STATE_HOME`, when set), which survives a restart. Real use runs from the main dotfiles checkout, never a worktree, after `npm ci` there. On macOS, `launcher/make-app.sh` builds "Desk Surface.app" into `~/Applications`, so Cmd + Space and its name opens the window, or brings the open one forward; `node cli.mjs window --focus` does the same from a shell.
 
 ```

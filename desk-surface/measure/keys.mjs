@@ -18,13 +18,16 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PLACES } from '../lib/keys.mjs';
+import { testDir } from '../lib/client.mjs';
 import { parseArgs, sleep } from './rig.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const electron = createRequire(import.meta.url)('electron');
 const opt = parseArgs(process.argv.slice(2), {});
-if (!opt.dir) {
-  console.error('--dir is required');
+try {
+  opt.dir = testDir(opt.dir);
+} catch (e) {
+  console.error(e.message);
   process.exit(2);
 }
 const out = path.resolve(opt.out || path.join(here, '..', 'runs', `keys-${Date.now()}`));
