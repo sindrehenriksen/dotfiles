@@ -31,10 +31,19 @@ const termOptions = () => ({
 
 // Links, as in Ghostty: Cmd + click opens one (the main process opens it in
 // the default browser, http, https and mailto only), without xterm.js's own
-// confirm; a plain click stays the session's or the card's. OSC 8 links come
-// through linkHandler, URLs in plain text through the web-links add-on. The
-// pointer shows over a link only while Cmd is held (style.css, .cmd).
-const openLink = (e, uri, kind) => e.metaKey && window.desk.openLink(uri, kind);
+// confirm. A plain click opens one too in Claude Code with the mouse on (its
+// fullscreen mode): in Ghostty, Claude Code takes that click itself and opens
+// the link, but only in a terminal it knows ($TERM_PROGRAM), which a desk
+// terminal is not, so the page does it. Elsewhere a plain click stays the
+// terminal's. OSC 8 links come through linkHandler, URLs in plain text
+// through the web-links add-on. The pointer shows over a link while Cmd is
+// held, and always where a plain click opens it (style.css, .cmd, .claude).
+const plainOpens = (e) => {
+  const el = e.target?.closest?.('.term');
+  for (const [id, t] of terms) if (t.el === el) return cards.get(id)?.kind === 'claude' && t.term.modes.mouseTrackingMode !== 'none';
+  return false;
+};
+const openLink = (e, uri, kind) => (e.metaKey || (!e.ctrlKey && !e.altKey && !e.shiftKey && plainOpens(e))) && window.desk.openLink(uri, kind);
 const linkHandler = { allowNonHttpProtocols: true, activate: (e, uri) => openLink(e, uri, 'osc8') };
 const setCmd = (on) => document.body.classList.toggle('cmd', on);
 for (const type of ['keydown', 'keyup', 'mousemove']) addEventListener(type, (e) => setCmd(e.metaKey), true);
@@ -367,6 +376,7 @@ window.desk.on('desk', (next) => {
 
 window.desk.on('cards', (list) => {
   cards = new Map(list.map((c) => [c.id, c]));
+  for (const [id, t] of terms) t.el.classList.toggle('claude', cards.get(id)?.kind === 'claude');
   // A closed terminal's page terminal goes with it.
   for (const [id, t] of terms) {
     if (cards.has(id)) continue;
@@ -497,6 +507,7 @@ function liveHtml(id) {
   const line = (y) => b.getLine(b.baseY + y);
   const text = (y) => line(y)?.translateToString(true) ?? '';
   const cy = b.cursorY;
+  const fmt = d.typing === id && cards.get(id)?.kind === 'claude' ? linked : esc;
   let last = term.rows - 1;
   while (last > cy && !text(last).trim()) last--;
   const start = Math.max(0, Math.min(cy - Math.floor(LIVE_ROWS / 2), last - LIVE_ROWS + 1));
@@ -513,9 +524,22 @@ function liveHtml(id) {
     } else if (!t.trim()) {
       // A run of blank rows is one.
       if (out.length && out[out.length - 1] !== BLANK) out.push(BLANK);
-    } else out.push(`<div>${esc(t)}</div>`);
+    } else out.push(`<div>${fmt(t)}</div>`);
   }
   return `<div>${out.join('')}</div>`;
+}
+
+// URLs in a line of text, as links a click opens: in a Claude Code session's
+// card typed into, as on its screen on the stage.
+const URLS = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]]/g;
+function linked(s) {
+  let out = '';
+  let i = 0;
+  for (const m of s.matchAll(URLS)) {
+    out += `${esc(s.slice(i, m.index))}<a class="link" data-href="${esc(m[0])}">${esc(m[0])}</a>`;
+    i = m.index + m[0].length;
+  }
+  return out + esc(s.slice(i));
 }
 const BLANK = '<div> </div>';
 
@@ -601,7 +625,7 @@ function draw() {
     const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     return `<div class="${cls.join(' ')}" data-place="${place}">
       <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
-      <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
+      <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
@@ -614,6 +638,11 @@ function draw() {
 $('places').addEventListener('click', (e) => {
   const el = e.target.closest('.card');
   if (!el || window.getSelection().toString()) return;
+  const link = e.target.closest('[data-href]');
+  if (link && el.classList.contains('typing')) {
+    window.desk.openLink(link.dataset.href, 'card');
+    return focusTyping();
+  }
   window.desk.click(Number(el.dataset.place), 'type');
   focusTyping();
 });

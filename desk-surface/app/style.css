@@ -67,6 +67,9 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
    opens one, as in Ghostty. */
 body:not(.cmd) .xterm.xterm-cursor-pointer, body:not(.cmd) .xterm .xterm-cursor-pointer { cursor: text; }
 body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .xterm.enable-mouse-events .xterm-cursor-pointer { cursor: default; }
+/* Claude Code with the mouse on opens a link on a plain click. */
+.term.claude .xterm.enable-mouse-events.xterm-cursor-pointer, .term.claude .xterm.enable-mouse-events .xterm-cursor-pointer { cursor: pointer !important; }
+.card.typing a.link { color: inherit; text-decoration: underline dotted; cursor: pointer; }
 /* The terminal of the card typed into: laid out, so it can take focus, and
    never seen; the card shows what it holds. */
 .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
