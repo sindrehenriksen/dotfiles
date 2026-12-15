@@ -79,7 +79,7 @@ What sits in a place is a terminal: the login shell, interactive, as a Ghostty t
 - **An editor.** vim or nvim on a file, typed at a terminal's prompt (`nvim notes.md`), is found under its shell every few seconds (`lib/editor.mjs`) and makes the terminal an editor's until it quits, which leaves the shell. One another program started (git's commit message, Claude Code's external editor) is that program's. The notes are nothing more: the file the desk opens an editor on in a terminal on a state dir's first start (`notes.json`), in any place, moved like any other.
 - **A shell**, with nothing running, or running something the desk does not read.
 
-A restore brings back what ran in each terminal: a session that was running, and not ended in its terminal, resumed in a fresh shell; an editor on its file, in a fresh shell, behind its swap-file question after a crash; a shell as a shell in its last directory. A new terminal (Cmd + t) takes the next free place; closing one (Cmd + w twice) counts as closed on purpose. A terminal whose shell has ended takes no typing, and the stage's head says so.
+A restore brings back what ran in each terminal: a session that was running, and not ended in its terminal, resumed in a fresh shell; an editor on its file, in a fresh shell, behind its swap-file question after a crash; a shell as a shell in its last directory. A new terminal (Cmd + t) takes the next free place; closing one (Cmd + w twice) counts as closed on purpose. Only a place with a terminal in it has a card: an empty one keeps its number and key, which only says it is empty, and gets a card again when a terminal is opened or moved there. A terminal whose shell has ended takes no typing, and the stage's head says so.
 
 ## Tiles
 

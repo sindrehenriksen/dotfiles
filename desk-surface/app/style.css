@@ -79,7 +79,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 #places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card { flex: 2 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
 .card.open { flex: 5 1 0; }
-.card.staged, .card.hole { flex: 0 0 auto; }
+.card.staged { flex: 0 0 auto; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }

@@ -1,5 +1,6 @@
 // The page: one xterm.js terminal per hosted terminal, fed by the server's
-// view of its pty, the staged one shown; and a card per numbered place. It
+// view of its pty, the staged one shown; and a card per terminal, in its
+// numbered place. It
 // decides nothing: the desk (places, stage, open cards, the card typed into)
 // comes from the main process, and keys the window binds never reach this
 // page. Typing goes to the page terminal it is for, the staged one or the
@@ -574,10 +575,12 @@ function draw() {
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
+  // A place gets a card when a terminal is in it; an empty one keeps its
+  // number and key, and shows nothing.
   const html = d.slots.map((id, i) => {
+    if (id == null) return '';
     const place = placeAt(i);
     const cls = ['card'];
-    if (id == null) return `<div class="${cls.concat('hole').join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><span class="dim">empty</span></div></div>`;
     const c = cards.get(id);
     if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;
     const name = esc(c.name || c.id);

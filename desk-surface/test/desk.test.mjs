@@ -33,6 +33,16 @@ test('focus stages the slot asked for; an empty or missing slot changes nothing'
   assert.equal(focus(d, 9), d);
 });
 
+test('Ctrl + N on an empty place only says so: the stage and the card typed into stay', () => {
+  const d = apply({ ...empty(), slots: ['a', 'b', null, 'c'], stage: 'a' }, { type: 'type', place: 2 });
+  for (const place of [3, 7, 0]) {
+    const next = apply(d, { type: 'focus', place });
+    assert.equal(next.stage, 'a');
+    assert.equal(next.typing, 'b');
+    assert.equal(next.said, `nothing in place ${place}`);
+  }
+});
+
 test('nobody moves when a slot goes on the stage', () => {
   const d = focus(desk(['a', 'b', 'c']), 3);
   assert.deepEqual(d.slots, ['a', 'b', 'c']);
@@ -238,7 +248,7 @@ test('a clicked card takes the typing and the stage keeps its session; clicking 
 
 test('typing into a card ends with anything that stages, and lasts through the keys that stage nothing', () => {
   const d = apply(desk(['a', 'b', 'c', 'notes'], 'a'), { type: 'type', place: 2 });
-  for (const a of [{ type: 'focus', place: 3 }, { type: 'focus', place: 2 }, { type: 'focus', place: 0 }]) assert.equal(apply(d, a).typing, null, a.type);
+  for (const a of [{ type: 'focus', place: 3 }, { type: 'focus', place: 2 }]) assert.equal(apply(d, a).typing, null, a.type);
   assert.equal(apply(d, { type: 'cycle', dir: 1 }).typing, 'c');
   assert.equal(stageId(d, 'c').typing, null);
   for (const a of [{ type: 'open', place: 2 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);

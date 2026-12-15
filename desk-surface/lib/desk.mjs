@@ -5,6 +5,7 @@
 // A place is the terminal's own: putting one on the stage moves nobody, and
 // its place shows "on the stage". Places change only by a move, or when a
 // terminal arrives (first free place) or is gone (its place stays empty).
+// An empty place has no card, but keeps its number and key.
 // Places follow the number row: 1 to 9, then 0, the tenth key; places past
 // it have no key and are numbered by position, 11 and up. Place N is
 // slots[indexOfPlace(N)].
@@ -220,7 +221,8 @@ export function apply(d, a) {
       case 'close':
         return was;
       case 'focus':
-        return { ...focus(was, a.place), typing: null };
+        // An empty place has no card: the press only says so.
+        return idAt(was, a.place) == null ? { ...was, said: `nothing in place ${a.place}` } : { ...focus(was, a.place), typing: null };
       case 'cycle':
         return step(was, a.dir, a.skip);
       case 'type':
