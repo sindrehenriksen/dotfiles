@@ -25,6 +25,10 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 /* The padding is Ghostty's window-padding, which the page sets. */
 .term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
+/* Over a link the pointer shows only while Cmd is held: only Cmd + click
+   opens one, as in Ghostty. */
+body:not(.cmd) .xterm.xterm-cursor-pointer, body:not(.cmd) .xterm .xterm-cursor-pointer { cursor: text; }
+body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .xterm.enable-mouse-events .xterm-cursor-pointer { cursor: default; }
 /* The terminal of the card typed into: laid out, so it can take focus, and
    never seen; the card shows what it holds. */
 .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }

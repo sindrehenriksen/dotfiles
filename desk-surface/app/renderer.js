@@ -18,12 +18,24 @@ const seenNow = new Map();
 let look = null;
 const fontCss = () => [...(look?.fontFamily ?? ['Fira Code']).map((f) => `"${f.replace(/"/g, '')}"`), 'Menlo', 'monospace'].join(', ');
 const termOptions = () => ({
+  linkHandler,
   fontFamily: fontCss(),
   fontSize: look?.fontSize ?? 13,
   theme: look?.theme,
   cursorStyle: look?.cursorStyle ?? 'block',
   cursorBlink: !!look?.cursorBlink,
 });
+
+// Links, as in Ghostty: Cmd + click opens one (the main process opens it in
+// the default browser, http, https and mailto only), without xterm.js's own
+// confirm; a plain click stays the session's or the card's. OSC 8 links come
+// through linkHandler, URLs in plain text through the web-links add-on. The
+// pointer shows over a link only while Cmd is held (style.css, .cmd).
+const openLink = (e, uri, kind) => e.metaKey && window.desk.openLink(uri, kind);
+const linkHandler = { allowNonHttpProtocols: true, activate: (e, uri) => openLink(e, uri, 'osc8') };
+const setCmd = (on) => document.body.classList.toggle('cmd', on);
+for (const type of ['keydown', 'keyup', 'mousemove']) addEventListener(type, (e) => setCmd(e.metaKey), true);
+addEventListener('blur', () => setCmd(false));
 
 // The ligatures add-on, an ES module, loaded once when the config keeps
 // ligatures on. It joins the cells a ligature spans (a character joiner,
@@ -70,6 +82,7 @@ function termFor(id) {
   const term = new Terminal({ ...termOptions(), scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
   term.open(el);
   withLigatures(term);
+  if (window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(e, uri, 'text')));
   term.onData((data) => window.desk.input(id, data));
   term.attachCustomKeyEventHandler((e) => {
     const data = input?.keyData(e, cards.get(id)?.kind);

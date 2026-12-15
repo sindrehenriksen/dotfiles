@@ -80,3 +80,20 @@ export function pasteData(text, bracketed) {
   const t = text.replace(/\r?\n/g, '\r');
   return bracketed ? `\x1b[200~${t}\x1b[201~` : t;
 }
+
+// A link Cmd + click opens in the default browser or mail app, as in
+// Ghostty: http, https and mailto only, never a file or an app's own
+// scheme a link in a session's output could name. Returns what the log may
+// keep of it (the scheme and the host, never the path or query), or null.
+const OPENABLE = new Set(['http:', 'https:', 'mailto:']);
+export function openable(uri) {
+  let u;
+  try {
+    u = new URL(uri);
+  } catch {
+    return null;
+  }
+  if (!OPENABLE.has(u.protocol)) return null;
+  if (u.protocol !== 'mailto:' && !u.hostname) return null;
+  return { scheme: u.protocol.slice(0, -1), host: u.protocol === 'mailto:' ? u.pathname.split('@').pop().toLowerCase() : u.hostname };
+}

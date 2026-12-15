@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -82,4 +82,11 @@ test('a drop goes in as a paste: bracketed when the program asked for it, newlin
   assert.equal(pasteData('/tmp/a\\ b.png', true), '\x1b[200~/tmp/a\\ b.png\x1b[201~');
   assert.equal(pasteData('/tmp/a\\ b.png', false), '/tmp/a\\ b.png');
   assert.equal(pasteData('one\ntwo\r\nthree', false), 'one\rtwo\rthree');
+});
+
+test('a link opens only for http, https and mailto, and the log keeps its scheme and host', () => {
+  assert.deepEqual(openable('https://example.slack.com/archives/C1/p2?thread_ts=3'), { scheme: 'https', host: 'example.slack.com' });
+  assert.deepEqual(openable('http://localhost:5173/x'), { scheme: 'http', host: 'localhost' });
+  assert.deepEqual(openable('mailto:Someone@Example.org?subject=hi'), { scheme: 'mailto', host: 'example.org' });
+  for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'vscode://file/x', 'slack://open', 'ssh://host', 'data:text/html,x', 'https://', 'not a url', '']) assert.equal(openable(bad), null, bad);
 });

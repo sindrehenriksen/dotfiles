@@ -25,7 +25,7 @@
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus; Click:x:y
-// is a left click there, Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// is a left click there (Click:x:y:Cmd with Cmd held), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
@@ -44,6 +44,7 @@ import * as desk from '../lib/desk.mjs';
 import { isReport, fit, typeahead } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
+import { openable } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -639,6 +640,22 @@ function typeInto(slot) {
   update(desk.apply(d, { type: 'type', slot }));
 }
 
+// A link Cmd + clicked in a terminal, opened in the default browser or mail
+// app when it is http, https or mailto (lib/input.mjs, openable). Logged by
+// scheme and host, never the rest of it. A screenshot run only logs it.
+ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
+  const to = typeof uri === 'string' ? openable(uri) : null;
+  if (!to) {
+    let scheme = null;
+    try {
+      scheme = new URL(uri).protocol.slice(0, -1);
+    } catch {}
+    return log('link-open', { kind, refused: 'not http, https or mailto', scheme });
+  }
+  log('link-open', { kind, ...to, shot: !!shot });
+  if (!shot) shell.openExternal(uri).catch((e) => logError('link-open-failed', e));
+});
+
 // A drop from the page (app/renderer.js): what Ghostty would type, already
 // encoded for the session dropped on, typed into it. On a card neither
 // staged nor typed into, its card says so and the typing stays where it
@@ -775,9 +792,12 @@ async function press(spec) {
     for (const type of ['dragEnter', 'dragOver', 'drop']) await dbg.sendCommand('Input.dispatchDragEvent', { type, x: Number(x), y: Number(y), data });
     return;
   }
+  // Click:x:y, or Click:x:y:Cmd with Cmd held.
   if (spec.startsWith('Click:')) {
-    const [x, y] = spec.slice(6).split(':').map(Number);
-    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+    const [x, y, mod] = spec.slice(6).split(':');
+    const modifiers = mod === 'Cmd' ? ['meta'] : [];
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: Number(x), y: Number(y), modifiers });
+    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Number(x), y: Number(y), button: 'left', clickCount: 1, modifiers });
     return;
   }
   // Wheel:x:y:deltaY, as the page's event has it (negative: up), a wheel
