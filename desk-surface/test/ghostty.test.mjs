@@ -86,6 +86,12 @@ test('the bell does what Ghostty\'s bell-features says, on top of its defaults',
   assert.equal(read({ env, exists }).look.bell.attention, true);
 });
 
+test('font-thicken comes from the config, else Ghostty\'s default', () => {
+  assert.equal(read({ env, exists }).look.fontThicken, false);
+  const readFile = (f) => fs.readFileSync(f, 'utf8').replace('cursor-style = bar', 'cursor-style = bar\nfont-thicken = true');
+  assert.equal(read({ env, exists, readFile }).look.fontThicken, true);
+});
+
 test('a light and dark theme pair picks by the system\'s appearance; a name with a slash is no theme', () => {
   const dirs = [path.join(root, 'app', 'themes')];
   assert.equal(path.basename(themeFile('light:Nope, dark:Fixture Dark', dirs, true, exists)), 'Fixture Dark');

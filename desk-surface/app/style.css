@@ -22,7 +22,7 @@ main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 10px 10px 0; }
 #stage-head b { color: var(--fg); font-weight: 600; }
 #stage { flex: 1; min-height: 0; position: relative; }
 /* The padding is Ghostty's window-padding, which the page sets. */
-.term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; }
+.term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
 
 /* The slot column fills its height: cards share it, open ones get more, the

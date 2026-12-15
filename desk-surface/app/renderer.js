@@ -43,6 +43,9 @@ window.desk.on('look', (l) => {
   const root = document.documentElement.style;
   root.setProperty('--term', l.theme.background);
   root.setProperty('--font', fontCss());
+  // Ghostty draws glyphs without the font smoothing that thickens them,
+  // unless font-thicken asks for it; Chromium thickens unless told not to.
+  root.setProperty('--smoothing', l.fontThicken ? 'auto' : 'antialiased');
   for (const [k, v] of Object.entries(l.padding)) root.setProperty(`--pad-${k}`, `${v}px`);
   for (const { term } of terms.values()) Object.assign(term.options, termOptions());
   measure();

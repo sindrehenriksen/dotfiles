@@ -4,7 +4,7 @@
 // holder, and it reattaches when started again.
 //
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
-//   electron app/main.mjs --dir D --shot F.png --size WxH [--wait ms] [--open 2,3]
+//   electron app/main.mjs --dir D --shot F.png --size WxH [--scale 2] [--wait ms] [--open 2,3]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,...] [--gap ms] [--after ms]
 //                         [--frames DIR] [--clipboard ROW]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
@@ -18,7 +18,8 @@
 // every plain key the window takes (a move's slot key) to F as NDJSON, with
 // the action it made; plain typing and lone modifiers are never logged. The
 // log goes to the file only, never on screen.
-// --shot draws the window at WxH, saves it and quits. With --placement it
+// --shot draws the window at WxH (in CSS px; --scale sets the pixels per
+// px, 1 by default), saves it and quits. With --placement it
 // opens where desk.json says instead and prints where that was; with
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
@@ -631,7 +632,7 @@ function createWindow() {
       nodeIntegration: false,
       // A screenshot renders off screen and is never shown, so it appears
       // nowhere on the desktop.
-      offscreen: !!shot,
+      offscreen: shot ? (opt.scale ? { deviceScaleFactor: Number(opt.scale) } : true) : false,
     },
   });
   // No remote content: nothing navigates away, nothing opens a window.
