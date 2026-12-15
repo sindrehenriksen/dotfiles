@@ -1594,7 +1594,10 @@ async function handle(sock, msg) {
         return reply({ result: r });
       }
       case 'resize': {
+        // A window sends every size on each change of its layout: one the
+        // pty already has is no change.
         const s = get(msg.id);
+        if (s.term.cols === msg.cols && s.term.rows === msg.rows) return reply({ same: true });
         await resize(s, msg.cols, msg.rows);
         return reply({});
       }

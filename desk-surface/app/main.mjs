@@ -43,7 +43,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
-import { isReport, fit, typeahead, ptySize, resizes, strayed } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import { openable } from '../lib/input.mjs';
@@ -216,7 +216,7 @@ let win = null;
 let server = null;
 let grid = null;
 // Each card's { cols, rows } as the page measured it, for the terminals whose
-// card shows their screen, and the size each pty was last given
+// card shows their screen, and the size each pty was last sent
 // (lib/stage.mjs, ptySize).
 let cardGrids = {};
 const applied = new Map();
@@ -283,23 +283,11 @@ function update(next) {
 }
 
 // Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
-// the stage's, or its card's. Only what changed is resized, once, and the
-// page told the sizes its own terminals take.
-// A pty found at a size other than the one this window gave it is given it
-// again: at once on anything the window does (a resize, a reload, focus),
-// against each pty's size as the server last said; on a poll, once it has
-// held for two (lib/stage.mjs, strayed).
-let differs = new Map();
-function healSizes(list) {
-  const r = strayed(list, applied, differs);
-  differs = r.seen;
-  for (const [id, found] of r.heal) {
-    const want = applied.get(id);
-    log('pty-size-differs', { id, found, size: `${want.cols}x${want.rows}` });
-    applied.delete(id);
-  }
-}
-
+// the stage's, or its card's. Every one is sent its size on each change of
+// layout (the window's size, the stage, the cards, a new terminal, a page
+// load), whatever it was last sent, so one resized behind the window's back
+// is put right by the next; the server skips one already at its size. The
+// page is told the sizes its own terminals take.
 // A window being dragged to a new size, or a card column settling, resizes
 // once it has held still for a moment (applySoon), not on every frame.
 let sizing = Promise.resolve();
@@ -320,15 +308,16 @@ async function sizeNow(why) {
     if (!c || c.state === 'gone' || c.state === 'exited') return null;
     return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, grid, card: cardGrids[id] ?? null });
   };
-  const actual = why === 'poll' ? null : new Map(lastCards.filter((c) => Number.isInteger(c.cols) && Number.isInteger(c.rows)).map((c) => [c.id, { cols: c.cols, rows: c.rows }]));
-  const todo = resizes([...watched.keys()], applied, sizeOf, actual);
-  for (const [id, size] of todo) {
+  const resized = [];
+  for (const id of watched.keys()) {
+    const size = sizeOf(id);
+    if (!size) continue;
     applied.set(id, size);
-    await server.request({ op: 'resize', id, ...size }).catch((e) => logError('resize-failed', e, { id }));
+    const r = await server.request({ op: 'resize', id, ...size }).catch((e) => (logError('resize-failed', e, { id }), null));
+    if (r && !r.same) resized.push(`${id} ${size.cols}x${size.rows}`);
   }
-  if (!todo.length) return;
   toPage('sizes', { grid, byId: Object.fromEntries(applied) });
-  log('pty-size', { why, resized: todo.map(([id, x]) => `${id} ${x.cols}x${x.rows}`) });
+  if (resized.length) log('pty-size', { why, resized });
 }
 
 // Typing into a card, logged as it starts and ends, with how much went to
@@ -456,6 +445,7 @@ async function poll() {
     watched.set(id, pid);
     applied.delete(id);
     await server.request({ op: 'watch', id });
+    applySoon('new');
   }
   // One notice line: what the holder's loss means while sessions are gone,
   // else the last restore's account until it is clicked away.
@@ -472,8 +462,6 @@ async function poll() {
   if (rung.ids.length) onBells(rung.ids);
   lastCards = r.cards;
   toPage('cards', r.cards);
-  healSizes(r.cards);
-  await applySizes('poll');
   updateLine();
   if (!poll.first) {
     poll.first = true;
@@ -877,7 +865,6 @@ function createWindow() {
   // The title is the window's (marks), not the page's.
   win.on('page-title-updated', (e) => e.preventDefault());
   win.on('focus', () => {
-    applySizes('focus');
     if (!stageUnseen) return;
     stageUnseen = false;
     marks();

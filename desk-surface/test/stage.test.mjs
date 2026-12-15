@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead, ptySize, resizes, ringSizes, strayed } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, ringSizes } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -60,27 +60,6 @@ test("a Claude Code session's pty takes its card's size only while its card is t
   assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'other', grid, card }), grid);
 });
 
-test('one resize per pty per change: an unchanged size sends nothing', () => {
-  const applied = new Map([['a', { cols: 140, rows: 60 }], ['n', { cols: 140, rows: 60 }]]);
-  const sizes = { a: { cols: 140, rows: 60 }, n: { cols: 150, rows: 20 } };
-  const first = resizes(['a', 'n'], applied, (id) => sizes[id]);
-  assert.deepEqual(first, [['n', { cols: 150, rows: 20 }]]);
-  for (const [id, size] of first) applied.set(id, size);
-  assert.deepEqual(resizes(['a', 'n'], applied, (id) => sizes[id]), []);
-  // Nothing is known of the stage yet: nothing is sent.
-  assert.deepEqual(resizes(['x'], new Map(), () => null), []);
-});
-
-test("on what the window does, a pty is compared with its size on the server, not the window's cache", () => {
-  const applied = new Map([['a', { cols: 140, rows: 60 }], ['n', { cols: 140, rows: 60 }]]);
-  const actual = new Map([['a', { cols: 71, rows: 53 }], ['n', { cols: 140, rows: 60 }]]);
-  const want = () => ({ cols: 140, rows: 60 });
-  assert.deepEqual(resizes(['a', 'n'], applied, want), []);
-  assert.deepEqual(resizes(['a', 'n'], applied, want, actual), [['a', { cols: 140, rows: 60 }]]);
-  // One the server has not said a size for yet is compared with the cache.
-  assert.deepEqual(resizes(['a', 'x'], new Map([['x', { cols: 1, rows: 1 }]]), want, new Map([['a', { cols: 140, rows: 60 }]])), [['x', { cols: 140, rows: 60 }]]);
-});
-
 test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {
   const known = [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }];
   // The ring holds output 300 to 1000: it starts at 120x40, then two changes.
@@ -89,18 +68,4 @@ test("a ring replays at the sizes it was written at, as far as the server's reco
   assert.deepEqual(ringSizes(known, 1000, 1000), [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }]);
   // Output after the last resize the record knows of.
   assert.deepEqual(ringSizes(known, 1500, 400), [{ at: 0, cols: 120, rows: 40 }]);
-});
-
-test('a pty another window resized is given its size again once the difference has held for two polls', () => {
-  const applied = new Map([['notes', { cols: 144, rows: 66 }], ['c', { cols: 144, rows: 66 }]]);
-  const cards = [{ id: 'notes', cols: 71, rows: 53 }, { id: 'c', cols: 144, rows: 66 }];
-  const first = strayed(cards, applied, new Map());
-  assert.deepEqual(first.heal, []);
-  const second = strayed(cards, applied, first.seen);
-  assert.deepEqual(second.heal, [['notes', '71x53']]);
-  // A redraw nudge, there and back between two polls, is left alone.
-  const nudged = strayed([{ id: 'c', cols: 143, rows: 66 }], applied, new Map());
-  assert.deepEqual(strayed([{ id: 'c', cols: 144, rows: 66 }], applied, nudged.seen).heal, []);
-  // A pty this window has not sized is not its to heal.
-  assert.deepEqual(strayed([{ id: 'x', cols: 10, rows: 5 }], applied, new Map([['x', '10x5']])).heal, []);
 });
