@@ -16,12 +16,18 @@
 #                  checkout's launcher
 #
 # The executable is a small compiled stub (cc, from the Command Line Tools)
-# that runs Contents/Resources/launch.sh. A bundle whose executable is the
-# script itself is registered with no platform, and Spotlight drops such an
-# app from its results a moment after showing it. The icon is Electron's
-# own, from this checkout's node_modules (npm ci first), the one the
-# window's Dock icon shows. The bundle is signed ad hoc and registered with
-# Launch Services and Spotlight, so it is found at once.
+# that runs Contents/Resources/launch.sh, so Launch Services registers a
+# native app rather than one with no platform. The icon is Electron's own,
+# from this checkout's node_modules (npm ci first), the one the window's
+# Dock icon shows. The bundle is signed ad hoc and registered with Launch
+# Services and Spotlight, so it is found at once.
+#
+# A build again replaces the bundle's contents but keeps the bundle itself.
+# Spotlight keeps an app's use on the bundle, and shows a matching app with
+# none only while typing, then drops it from the settled results; a bundle
+# made anew would lose it at every setup.sh run. So a first build shows up
+# for good only once the app has been opened, from Finder or with
+# `open -a "Desk Surface"`.
 #
 # The checkout is baked in by its path: build it again after moving it. Its
 # log is launcher.log in the state dir.
@@ -46,7 +52,7 @@ icon="$root/node_modules/electron/dist/Electron.app/Contents/Resources/electron.
 command -v cc > /dev/null || { echo "make-app.sh: no cc; install the Command Line Tools (xcode-select --install)" >&2; exit 1; }
 
 app="$out/Desk Surface.app"
-rm -rf "$app"
+rm -rf "$app/Contents"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$icon" "$app/Contents/Resources/desk-surface.icns"
 
