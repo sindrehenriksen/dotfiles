@@ -26,7 +26,7 @@
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus; Click:x:y
 // is a left click there, Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
-// move (main.mjs, press). --clipboard
+// move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
@@ -622,6 +622,28 @@ function typeInto(slot) {
   update(desk.apply(d, { type: 'type', slot }));
 }
 
+// A drop from the page (app/renderer.js): what Ghostty would type, already
+// encoded for the session dropped on, typed into it. On a card neither
+// staged nor typed into, its card says so and the typing stays where it
+// was: a drop from another app leaves the window unfocused, and the click
+// that comes next then types into that card rather than ending it. Logged
+// by how many files, or characters of text, and where, never what.
+ipcMain.on('drop', (_e, m) => {
+  const { slot = null, id = null, data = '', files = 0, unread = 0, chars = 0 } = m ?? {};
+  const where = slot == null ? d.stage : slot === 0 ? d.notes : (d.slots[slot - 1] ?? null);
+  const target = where != null && where === d.stage ? 'stage' : where != null && where === d.typing ? 'typing' : 'card';
+  const fields = { slot, id: where, target, files, unread, chars };
+  const refuse = (why, text) => (log('drop', { ...fields, refused: why }), say(text));
+  if (where == null) return refuse('nothing there', slot == null ? 'nothing on the stage to drop into' : `place ${slot} is empty`);
+  if (where !== id) return refuse('desk changed', 'the desk changed under the drop; drop again');
+  const c = lastCards.find((x) => x.id === where);
+  if (!c || c.state === 'gone' || !watched.has(where)) return refuse('not running', `${c?.name || where} is not running`);
+  if (typeof data !== 'string' || !data) return refuse(unread ? 'no path' : 'nothing', unread ? `${unread > 1 ? 'those have' : 'that has'} no file path to type` : 'nothing to drop');
+  log('drop', fields);
+  send(where, data);
+  if (target === 'card') update(desk.dropped(d, where, { files, text: !files }));
+});
+
 // What the page notes for the log: a scroll gesture's numbers, and nothing
 // it was not asked for.
 const NOTE_FIELDS = { wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'cell', 'dpr'] };
@@ -716,7 +738,17 @@ function createWindow() {
 // the US layout names it, from which Chromium derives the physical code.
 // "Text:abc" types abc as characters.
 const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
-function press(spec) {
+async function press(spec) {
+  // Drop:x:y:path|path, files dragged in from outside and dropped there,
+  // through the DevTools protocol, which gives the page real files.
+  if (spec.startsWith('Drop:')) {
+    const [x, y, ...rest] = spec.slice(5).split(':');
+    const data = { items: [], files: rest.join(':').split('|'), dragOperationsMask: 1 };
+    const dbg = win.webContents.debugger;
+    if (!dbg.isAttached()) dbg.attach('1.3');
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await dbg.sendCommand('Input.dispatchDragEvent', { type, x: Number(x), y: Number(y), data });
+    return;
+  }
   if (spec.startsWith('Click:')) {
     const [x, y] = spec.slice(6).split(':').map(Number);
     for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
@@ -815,7 +847,7 @@ async function takeShot() {
     await new Promise((r) => setTimeout(r, 1000));
   }
   for (const p of opt.press ? opt.press.split(',') : []) {
-    press(p);
+    await press(p);
     await new Promise((r) => setTimeout(r, Number(opt.gap || 300)));
   }
   if (opt.press) await new Promise((r) => setTimeout(r, Number(opt.after || 1000)));

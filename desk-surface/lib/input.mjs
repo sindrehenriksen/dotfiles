@@ -1,8 +1,8 @@
 // What the page's terminals send where xterm.js, left to itself, does not do
 // what Ghostty does with the same gesture: Shift + Return in a Claude Code
-// session, and how far a wheel or a trackpad scrolls. Pure, for the tests;
-// the page loads it as a module (app/renderer.js), and lib/update.mjs counts
-// it as the page's code.
+// session, how far a wheel or a trackpad scrolls, and what a drop types.
+// Pure, for the tests; the page loads it as a module (app/renderer.js), and
+// lib/update.mjs counts it as the page's code.
 
 // Ghostty answers Claude Code's query for the kitty keyboard protocol,
 // Claude Code turns the protocol on, and Shift + Return then arrives as this:
@@ -60,4 +60,23 @@ export function wheelAction(rows, { mouse, alternate, appCursor }) {
   if (mouse) return { reports: Math.abs(rows), up: rows < 0 };
   if (alternate) return { keys: `\x1b${appCursor ? 'O' : '['}${rows < 0 ? 'A' : 'B'}`.repeat(Math.abs(rows)) };
   return { scroll: rows };
+}
+
+// A drop, as Ghostty 1.4 takes one (NSPasteboard.getOpinionatedStringContents
+// and Ghostty.Shell.escape): each file as its path with a backslash before
+// every character a shell reads specially, several joined by one space and
+// nothing after the last; dropped text as it is. It then goes in as a paste
+// (pasteData), so Claude Code attaches an image whose path is pasted.
+const SHELL_SPECIAL = /[\\ ()[\]{}<>"'`!#$&;|*?\t]/g;
+export const shellEscape = (p) => p.replace(SHELL_SPECIAL, '\\$&');
+
+export function dropText({ paths = [], text = '' }) {
+  return paths.length ? paths.map(shellEscape).join(' ') : text;
+}
+
+// What a paste sends, as xterm.js's own paste does: newlines as CR, and
+// wrapped as a bracketed paste when the program turned that mode on.
+export function pasteData(text, bracketed) {
+  const t = text.replace(/\r?\n/g, '\r');
+  return bracketed ? `\x1b[200~${t}\x1b[201~` : t;
 }

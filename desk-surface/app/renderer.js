@@ -282,6 +282,15 @@ function esc(s) {
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
 
+// What was dropped into a card's session while it was not typed into: said
+// on its card until it is typed into or staged (lib/desk.mjs, unmark).
+function droppedNote(id) {
+  const x = d.drops?.[id];
+  if (!x) return '';
+  const what = [x.files && `${x.files} file${x.files > 1 ? 's' : ''}`, x.texts && 'text'].filter(Boolean).join(' and ');
+  return `<div class="t dropped"><span class="k">dropped in:</span> ${esc(what)} · click to type there</div>`;
+}
+
 // What a waiting move needs, and what the last step did, in words. Said in
 // the stage's head, which keeps its height, so nothing moves.
 let saidTimer = null;
@@ -321,8 +330,9 @@ function notesCard() {
   if (typing) cls.push('typing');
   const st = d.stage === d.notes ? 'on the stage' : typing ? 'typing here' : LABEL[c.state] || c.state;
   const now = c.needsYou && d.stage !== d.notes ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
+  const dropped = d.stage === d.notes ? '' : droppedNote(d.notes);
   const body = d.stage === d.notes ? '' : typing || d.open.includes(d.notes) ? liveTail(d.notes) : `<div class="tail top">${(c.top || []).map(esc).join('\n')}</div>`;
-  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${body}</div>`;
+  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${dropped}${body}</div>`;
 }
 
 // A card's live view of its session's screen, from this page's own terminal
@@ -437,13 +447,13 @@ function draw() {
     if (c.kind === 'shell') {
       return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span></div>
-      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${failed}${tail}
+      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${droppedNote(id)}${failed}${tail}
     </div>`;
     }
     return `<div class="${cls.join(' ')}" data-slot="${slot}">
       <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
-      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${kept}${failed}${note}${tail}
+      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
   put('slots', html.join('') + notesCard());
@@ -459,3 +469,45 @@ $('slots').addEventListener('click', (e) => {
   focusTyping();
 });
 $('stage-wrap').addEventListener('mousedown', () => d.typing && window.desk.click(null, 'untype'));
+
+// A drop (from Finder, a screenshot's thumbnail) types what Ghostty types
+// (lib/input.mjs, dropText), as a paste into the session dropped on: on the
+// stage, the staged one; on a card, its session, the typing staying where it
+// was. Nothing dropped is opened: the page never navigates. Where it would
+// land is outlined while the drag is over the window.
+let dropOver = null;
+function dropMark(el) {
+  if (el === dropOver) return;
+  dropOver?.classList.remove('drop-over');
+  dropOver = el;
+  el?.classList.add('drop-over');
+}
+const dropCard = (e) => e.target.closest?.('.card') ?? null;
+document.addEventListener(
+  'dragover',
+  (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    dropMark(dropCard(e) ?? $('stage-wrap'));
+  },
+  true,
+);
+document.addEventListener('dragleave', (e) => !e.relatedTarget && dropMark(null), true);
+document.addEventListener(
+  'drop',
+  (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dropMark(null);
+    const card = dropCard(e);
+    const slot = !card ? null : card.dataset.notes ? 0 : Number(card.dataset.slot);
+    const id = slot == null ? d.stage : slot === 0 ? d.notes : d.slots[slot - 1];
+    const files = [...e.dataTransfer.files];
+    const paths = files.map((f) => window.desk.pathOf(f)).filter(Boolean);
+    const text = files.length ? '' : e.dataTransfer.getData('text/plain');
+    const term = terms.get(id)?.term;
+    const data = input && term ? input.pasteData(input.dropText({ paths, text }), term.modes.bracketedPasteMode) : '';
+    window.desk.drop({ slot, id, data, files: paths.length, unread: files.length - paths.length, chars: paths.length ? 0 : text.length });
+  },
+  true,
+);

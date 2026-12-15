@@ -24,8 +24,12 @@
 //     armedAgain: bool          the holder's confirmation was refused for a
 //                               session mid-turn and asks once more
 //     said:  text | null        what the last step did, for a moment
-//     rung:  [id, ...] }        cards whose slot rang the bell off the
+//     rung:  [id, ...]          cards whose slot rang the bell off the
 //                               stage, marked until staged
+//     drops: { id: { files, texts } } }
+//                               what was dropped into a card's session
+//                               while it was not typed into, said on its
+//                               card until it is typed into or staged
 //
 // A session gone with the holder keeps its place until it is restored,
 // since the server still lists it.
@@ -55,10 +59,20 @@ export function rang(d, ids) {
   return { ...d, rung: [...rung, ...ids.filter((id) => id !== d.stage && !rung.includes(id))] };
 }
 
-// A mark lasts until its session is staged or leaves its place.
+// A mark lasts until its session is staged or leaves its place; a drop's
+// also until its card is typed into.
 export function unmark(d) {
   const rung = (d.rung ?? []).filter((id) => id !== d.stage && d.slots.includes(id));
-  return rung.length === (d.rung ?? []).length ? d : { ...d, rung };
+  const drops = Object.keys(d.drops ?? {}).filter((id) => id !== d.stage && id !== d.typing && (d.slots.includes(id) || id === d.notes));
+  if (rung.length === (d.rung ?? []).length && drops.length === Object.keys(d.drops ?? {}).length) return d;
+  return { ...d, rung, drops: Object.fromEntries(drops.map((id) => [id, d.drops[id]])) };
+}
+
+// Something dropped into the session `id` while neither staged nor typed
+// into: its card says what (app/renderer.js).
+export function dropped(d, id, { files = 0, text = false }) {
+  const was = d.drops?.[id] ?? { files: 0, texts: 0 };
+  return { ...d, drops: { ...d.drops, [id]: { files: was.files + files, texts: was.texts + (text ? 1 : 0) } } };
 }
 
 function trim(slots) {

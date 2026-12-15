@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, isTick, wheelRows, wheelAction } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -59,4 +59,27 @@ test('rows become wheel reports, arrow keys or scrollback, as the program on scr
   assert.deepEqual(wheelAction(-1, { mouse: false, alternate: true, appCursor: false }), { keys: '\x1b[A' });
   assert.deepEqual(wheelAction(-3, { mouse: false, alternate: false }), { scroll: -3 });
   assert.equal(wheelAction(0, { mouse: true }), null);
+});
+
+// Ghostty 1.4's own cases (macos/Tests/NSPasteboardTests.swift), and every
+// character Ghostty.Shell.escape escapes.
+test('a dropped file is its path escaped as Ghostty escapes it; several are joined by a space', () => {
+  assert.equal(shellEscape('/Users/test/document.txt'), '/Users/test/document.txt');
+  assert.equal(shellEscape('/Users/test/my file (1).txt'), String.raw`/Users/test/my\ file\ \(1\).txt`);
+  assert.equal(shellEscape('\\ ()[]{}<>"\'`!#$&;|*?\t'), String.raw`\\\ \(\)\[\]\{\}\<\>\"\'\`\!\#\$\&\;\|\*\?` + '\\\t');
+  // What a shell leaves alone stays as it is: no quotes, no escaped tilde,
+  // dash, dot, comma, colon, equals, plus, at or percent.
+  assert.equal(shellEscape('/tmp/a-b_c.d,e:f=g+h@i%j~k'), '/tmp/a-b_c.d,e:f=g+h@i%j~k');
+  assert.equal(shellEscape('/tmp/Skjermbilde 2026-12-15 kl. 09.14.02.png'), String.raw`/tmp/Skjermbilde\ 2026-12-15\ kl.\ 09.14.02.png`);
+  assert.equal(dropText({ paths: ['/Users/test/a.txt', '/Users/test/b c.txt'] }), String.raw`/Users/test/a.txt /Users/test/b\ c.txt`);
+  // Dropped text goes in unescaped, as Ghostty pastes a string.
+  assert.equal(dropText({ text: 'echo $HOME' }), 'echo $HOME');
+  assert.equal(dropText({ paths: ['/x'], text: 'ignored' }), '/x');
+  assert.equal(dropText({}), '');
+});
+
+test('a drop goes in as a paste: bracketed when the program asked for it, newlines as CR', () => {
+  assert.equal(pasteData('/tmp/a\\ b.png', true), '\x1b[200~/tmp/a\\ b.png\x1b[201~');
+  assert.equal(pasteData('/tmp/a\\ b.png', false), '/tmp/a\\ b.png');
+  assert.equal(pasteData('one\ntwo\r\nthree', false), 'one\rtwo\rthree');
 });

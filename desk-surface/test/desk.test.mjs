@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark, dropped } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -258,4 +258,15 @@ test('the card typed into goes with its session', () => {
   const d = apply(desk(['a', 'b'], 'a'), { type: 'type', slot: 2 });
   assert.equal(place(d, ['a']).typing, null);
   assert.equal(place(d, ['a', 'b']).typing, 'b');
+});
+
+test('a drop into a card it is not typed into is said on the card until it is typed into or staged', () => {
+  let d = place(desk(['a', 'b', 'c'], 'a'), ['a', 'b', 'c'], 'notes');
+  d = dropped(dropped(d, 'b', { files: 2 }), 'b', { text: true });
+  d = dropped(d, 'notes', { files: 1 });
+  assert.deepEqual(unmark(d).drops, { b: { files: 2, texts: 1 }, notes: { files: 1, texts: 0 } });
+  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', slot: 2 })).drops), ['notes']);
+  assert.deepEqual(Object.keys(unmark(focus(d, 2)).drops), ['notes']);
+  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', slot: 0 })).drops), ['b']);
+  assert.deepEqual(Object.keys(unmark(place(d, ['a', 'c'], 'notes')).drops), ['notes']);
 });
