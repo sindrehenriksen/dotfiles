@@ -13,8 +13,9 @@
 // <state dir> holds holder.sock, server.sock, events.log, restore.json,
 // restore-account.json, the hooks plugin (plugin/) and one hook file per
 // Claude Code session (hooks/<id>.ndjson). The holder is started (detached)
-// when its socket does not answer. The notes pty (lib/notes.mjs) is started
-// whenever it is configured and not running.
+// when its socket does not answer. On a state dir's first start the notes
+// are opened, an editor on the notes file in a terminal like any other
+// (lib/editor.mjs).
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -29,7 +30,8 @@ import { logger, logFile } from './lib/log.mjs';
 import { nodeBinary } from './lib/node.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
-import * as notes from './lib/notes.mjs';
+import * as editors from './lib/editor.mjs';
+import { placeAt } from './lib/desk.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
@@ -126,7 +128,7 @@ let staged = null;
 let typing = null;
 const records = restore.load(dir);
 const saveRecords = () => restore.save(dir, records);
-const notesFile = notes.file(dir);
+const notesFile = editors.notesFile(dir);
 const hooksDir = path.join(dir, 'hooks');
 fs.mkdirSync(hooksDir, { recursive: true, mode: 0o700 });
 const pluginDir = claude.hooksPlugin(dir, [node, path.join(here, 'hook.mjs')]);
@@ -165,9 +167,10 @@ function attachLocal(meta, ring) {
     exited: meta.exited,
     title: '',
     bells: 0,
-    kind: meta.id === notes.ID ? 'notes' : (records[meta.id]?.kind ?? 'claude'),
-    // Whether the slot's shell outlives claude (lib/launch.mjs); a session
-    // started before slots were terminals ends with its claude.
+    kind: records[meta.id]?.kind ?? (meta.id === editors.NOTES_ID ? 'editor' : 'claude'),
+    // Whether the terminal's shell outlives what runs in it (lib/launch.mjs);
+    // a session started before terminals stayed ends with its claude, and
+    // a notes pty from before ran the editor itself.
     terminal: records[meta.id]?.terminal ?? records[meta.id]?.kind === 'shell',
     hookOff: 0,
     hook: null,
@@ -210,7 +213,7 @@ h.onEvent((msg) => {
       rec.exited = s.exited;
       saveRecords();
     }
-    if (s.id === notes.ID) respawnNotes(s);
+    if (s.kind === 'editor' && !s.terminal && rec && !rec.closed) shellAfterEditor(s, rec).catch((e) => log('shell-after-editor-failed', { id: s.id, error: e.message }));
   }
 });
 
@@ -325,7 +328,7 @@ async function recipe(s, kind, params) {
   // A card never writes to the session on the stage or the one typed into
   // from its card: the owner may be typing there. Putting unsent text back
   // is not a card's write, and only goes into an empty box.
-  if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'notes' ? 'notes are' : 'shell is'} not a Claude Code session`, before };
+  if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'editor' ? 'editor' : 'shell'} is not a Claude Code session`, before };
   if (s.id === staged && kind !== 'restore') {
     return { ok: false, refused: true, reason: 'on the stage', before };
   }
@@ -414,8 +417,8 @@ function readHooks(s) {
   if (seen) hookSession(s, seen);
 }
 
-// What the hooks say runs in a slot. A session that started in a shell's
-// slot (`claude` typed there) makes it a Claude Code slot; one that moved
+// What the hooks say runs in a terminal. A session that started in a shell's
+// terminal (`claude` typed there) makes it a Claude Code terminal; one that moved
 // to another session id (/clear, /resume) is followed; one that ended is
 // looked for at once rather than on the next process check.
 function hookSession(s, seen) {
@@ -425,7 +428,7 @@ function hookSession(s, seen) {
     return;
   }
   if (!rec) return;
-  if (s.kind === 'shell' && s.terminal && !s.exited) return claudeArrived(s, rec, seen);
+  if ((s.kind === 'shell' || s.kind === 'editor') && s.terminal && !s.exited) return claudeArrived(s, rec, seen);
   if (s.kind === 'claude' && rec.seat && seen.sid !== rec.sessionId) {
     log('session-moved', { id: s.id, from: rec.sessionId, to: seen.sid, by: 'hook' });
     adoptSession(rec, seen.sid);
@@ -445,17 +448,17 @@ function claudeArrived(s, rec, seen) {
   try {
     transcript ||= claude.transcriptFile(seat, fs.realpathSync(cwd), seen.sid);
   } catch {}
-  // A restore resumes it in a fresh shell in its slot, with launch.json's
+  // A restore resumes it in a fresh shell in its terminal, with launch.json's
   // arguments, as `open` would.
   const args = launches.viaShell(rec.file, [...launches.config(dir).args, '--resume', seen.sid]).args;
-  Object.assign(rec, { kind: 'claude', sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
-  Object.assign(s, { kind: 'claude', claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
+  Object.assign(rec, { kind: 'claude', editing: null, sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
+  Object.assign(s, { kind: 'claude', editorPid: null, claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
   log('claude-arrived', { id: s.id, sessionId: seen.sid });
   saveRecords();
 }
 
-// Claude has ended in a slot whose shell lives on: /exit, Ctrl+C twice, a
-// crash. The slot is a shell again, and comes back as one.
+// Claude has ended in a terminal whose shell lives on: /exit, Ctrl+C twice, a
+// crash. The terminal is a shell again, and comes back as one.
 function claudeLeft(s) {
   const rec = records[s.id];
   log('claude-left', { id: s.id, sessionId: rec?.sessionId ?? null });
@@ -465,7 +468,7 @@ function claudeLeft(s) {
   saveRecords();
 }
 
-// Looks under each terminal slot that runs Claude Code for its claude
+// Looks under each terminal that runs Claude Code for its claude
 // process: gone for two seconds while the shell lives means it ended there.
 // Only once it has been seen, so a shell still loading its profile before
 // claude starts is not taken for one it left. Every other second, and at
@@ -549,7 +552,7 @@ const HOOK_NOW = { permission: (h) => `wants to use ${h?.tool ?? 'a tool'}`, cho
 // "last" comes from the transcript when there is one: the screen shows only
 // what has not scrolled off.
 async function cardOf(s) {
-  if (s.kind === 'notes') return notesCard(s);
+  if (s.kind === 'editor') return editorCard(s);
   if (s.kind === 'shell') return shellCard(s);
   const screen = await readScreen(s);
   const c = claude.card(screen);
@@ -586,7 +589,7 @@ function shortPath(p) {
   return t.length > 40 && parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : t;
 }
 
-// The directory a slot's shell is in now, else the one last recorded.
+// The directory a terminal's shell is in now, else the one last recorded.
 async function whereIs(id) {
   const s = sessions.get(id);
   const now = s && !s.exited ? await launches.cwdOf(s.meta.pid, run) : null;
@@ -614,20 +617,21 @@ async function shellCard(s) {
   };
 }
 
-// A session the restore file has and the holder does not: gone with the
+// A terminal the restore file has and the holder does not: gone with the
 // holder, waiting for `restore`.
 function goneCard(rec) {
   const cache = (goneCard.cache[rec.id] ??= {});
   const lost = restore.lostOf(rec);
+  const claudes = restore.isClaude(rec);
   return {
     id: rec.id,
     kind: rec.kind ?? 'claude',
     cwd: rec.cwd,
-    name: rec.name || (rec.kind === 'shell' ? 'shell' : undefined),
+    name: claudes ? rec.name || undefined : restore.nameOf(rec),
     state: 'gone',
     needsYou: false,
     now: `stopped with the holder${lost ? `; lost ${lost}` : ''}; restore brings it back`,
-    last: rec.kind === 'shell' ? null : (lastFromTranscript(cache, rec) ?? null),
+    last: claudes ? (lastFromTranscript(cache, rec) ?? null) : null,
     tail: [],
     detail: [],
     unsent: rec.unsent || rec.unrestored || '',
@@ -637,16 +641,21 @@ function goneCard(rec) {
 }
 goneCard.cache = {};
 
-async function notesCard(s) {
-  const asks = notes.asks(await readScreen(s));
+// An editor on a file: its name, and the question it stops at after a
+// crash; the window shows the lines around its cursor.
+async function editorCard(s) {
+  const asks = editors.asks(await readScreen(s));
+  const file = records[s.id]?.editing?.file ?? null;
   return {
     ...sessionInfo(s),
-    kind: 'notes',
-    name: path.basename(notesFile),
-    state: s.exited ? (s.respawning ? 'starting' : 'exited') : asks ? 'asking' : 'editing',
+    kind: 'editor',
+    name: file ? path.basename(file) : 'editor',
+    state: s.exited ? 'exited' : asks ? 'asking' : 'editing',
     needsYou: !!asks,
-    now: asks,
-    top: notes.top(notesFile) ?? ['(the notes file cannot be read)'],
+    now: asks ?? (file ? shortPath(path.dirname(file)) : ''),
+    tail: [],
+    detail: [],
+    since: s.meta.startedAt,
     staged: s.id === staged,
   };
 }
@@ -655,7 +664,8 @@ async function notesCard(s) {
 // server already keeps. Only a box read confidently counts; a dialog or an
 // unreadable screen keeps the text saved before it.
 // Also keeps each card's state current without a window, and each plain
-// shell's directory (every few seconds: lsof is not free).
+// shell's and editor's directory and what editor runs in each terminal
+// (every few seconds: lsof is not free).
 let ticks = 0;
 async function tick() {
   let changed = false;
@@ -663,14 +673,16 @@ async function tick() {
   if (ticks % 5 === 0) changed = followSessionIds() || changed;
   try {
     checkLeft();
+    if (ticks % 3 === 0) changed = (await checkEditors()) || changed;
   } catch (e) {
     logError('ps-failed', e);
   }
   for (const s of sessions.values()) {
     const rec = records[s.id];
-    // A `claude` typed in a shell's slot says so through its hooks.
-    if (s.kind === 'shell' && s.terminal && !s.exited) readHooks(s);
-    if (s.kind === 'shell') {
+    const plain = s.kind === 'shell' || s.kind === 'editor';
+    // A `claude` typed in a shell's terminal says so through its hooks.
+    if (plain && s.terminal && !s.exited) readHooks(s);
+    if (plain) {
       if (!rec || s.exited || ticks % 3) continue;
       const cwd = await launches.cwdOf(s.meta.pid, run);
       if (cwd && cwd !== rec.cwd) (rec.cwd = cwd), (changed = true);
@@ -689,8 +701,48 @@ async function tick() {
   if (changed) saveRecords();
 }
 
+// Which terminals run an editor on a file (lib/editor.mjs): a shell's
+// terminal is an editor's while one runs there, and a shell's again once
+// it quits, so a restore brings back what runs now. An editor process's
+// command line and directory are read once. Returns whether a record
+// changed.
+async function checkEditors() {
+  const due = [...sessions.values()].filter((s) => (s.kind === 'shell' || s.kind === 'editor') && !s.exited && records[s.id]);
+  if (!due.length) return false;
+  const table = claude.processTable();
+  let changed = false;
+  for (const s of due) {
+    const rec = records[s.id];
+    const pid = editors.editorPid(s.meta.pid, table);
+    if (pid && pid === s.editorPid) continue;
+    s.editorPid = pid;
+    if (!pid) {
+      // One the desk started is given the time its shell's profile takes.
+      if (s.kind !== 'editor' || !s.terminal || (!s.editorSeen && Date.now() - s.meta.startedAt < 10000)) continue;
+      s.editorSeen = false;
+      Object.assign(s, { kind: 'shell' });
+      Object.assign(rec, { kind: 'shell', editing: null });
+      log('editor-left', { id: s.id });
+      changed = true;
+      continue;
+    }
+    s.editorSeen = true;
+    const [args, cwd] = await Promise.all([run('ps', ['-o', 'args=', '-p', String(pid)]).catch(() => ''), launches.cwdOf(pid, run)]);
+    const file = args && cwd ? editors.fileOf(args, cwd) : null;
+    // An editor on no file has nothing a restore could open again.
+    if (!file) continue;
+    const cmd = path.basename(table.find((p) => p.pid === pid).comm);
+    if (s.kind === 'editor' && rec.editing?.file === file && rec.editing?.cmd === cmd) continue;
+    s.kind = 'editor';
+    Object.assign(rec, { kind: 'editor', editing: { cmd, file } });
+    log('editor-arrived', { id: s.id, cmd });
+    changed = true;
+  }
+  return changed;
+}
+
 function startedRecord(id, launch, meta) {
-  const kind = launch.kind === 'shell' ? 'shell' : 'claude';
+  const kind = launch.kind === 'shell' || launch.kind === 'editor' ? launch.kind : 'claude';
   const sessionId = claude.sessionIdOf(launch.args || []);
   if (kind === 'claude' && !sessionId) return;
   const env = launch.env || process.env;
@@ -704,6 +756,7 @@ function startedRecord(id, launch, meta) {
     seat,
     transcript: seat ? claude.transcriptFile(seat, fs.realpathSync(launch.cwd), sessionId) : null,
     slot: records[id]?.slot ?? null,
+    editing: kind === 'editor' ? launch.editing : null,
     unsent: records[id]?.unsent ?? '',
     unsentAt: records[id]?.unsentAt ?? null,
     file: launch.file,
@@ -737,17 +790,15 @@ function exitReason(rec, exited) {
   return `exit code ${exited.exitCode}`;
 }
 
-// Every slot is told its desk id, where hooks go and the hooks plugin, which
-// the owner's `claude` wrapper passes on to a claude typed there; its hook
-// file is emptied. A Claude Code session the desk starts gets the plugin
-// directly. The record keeps the launch as given.
+// Every terminal is told its desk id, where hooks go and the hooks plugin,
+// which the owner's `claude` wrapper passes on to a claude typed there; its
+// hook file is emptied. A Claude Code session the desk starts gets the
+// plugin directly. The record keeps the launch as given.
 async function spawnSession(launch) {
   let { args = [], env = process.env } = launch;
-  const isClaude = launch.kind !== 'shell' && launch.id !== notes.ID && !!claude.sessionIdOf(args);
-  if (launch.id !== notes.ID) {
-    fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
-    env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir };
-  }
+  const isClaude = launch.kind !== 'shell' && launch.kind !== 'editor' && !!claude.sessionIdOf(args);
+  fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
+  env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir };
   if (isClaude) args = [...args, '--plugin-dir', pluginDir];
   const startingAt = Date.now();
   const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
@@ -756,7 +807,7 @@ async function spawnSession(launch) {
     throw new Error(r.error);
   }
   const s = await attach(launch.id);
-  s.kind = launch.id === notes.ID ? 'notes' : launch.kind === 'shell' ? 'shell' : 'claude';
+  s.kind = launch.kind === 'shell' || launch.kind === 'editor' ? launch.kind : 'claude';
   s.terminal = launches.isTerminal(launch);
   if (isClaude) s.startingAt = s.claudeAt = startingAt;
   log('session-start', { id: launch.id, kind: s.kind, pid: r.session.pid, how: args.includes('--resume') ? 'resume' : 'new' });
@@ -786,7 +837,7 @@ async function restoreOne(rec) {
   // through the shell, Claude Code outlives the shell the holder ran), so a
   // process on its transcript gets ten seconds to go; one still there runs
   // elsewhere.
-  const onIt = () => (rec.kind === 'shell' ? [] : claude.runningOn(rec.seat, rec.sessionId));
+  const onIt = () => (restore.isClaude(rec) ? claude.runningOn(rec.seat, rec.sessionId) : []);
   let running = onIt();
   for (let i = 0; running.length && i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
@@ -808,6 +859,23 @@ async function restoreOne(rec) {
     startedRecord(rec.id, launch, await spawnSession(launch));
     log('restore-spawn', { id: rec.id, how: 'shell' });
     return { ...out, how: `started again in ${rec.cwd}`, upMs: Date.now() - t0 };
+  }
+  // An editor comes back on its file, in a shell in its directory; after a
+  // crash it stops at the swap file the killed one left, which the account
+  // says.
+  if (rec.kind === 'editor') {
+    const launch = { id: rec.id, kind: 'editor', ...launches.relaunch(rec), cwd: rec.cwd, editing: rec.editing, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
+    const meta = await spawnSession(launch);
+    startedRecord(rec.id, launch, meta);
+    log('restore-spawn', { id: rec.id, how: 'editor' });
+    // The login shell may go quiet before the editor draws: wait for the
+    // editor's screen or its swap-file question.
+    const until = Date.now() + 8000;
+    let screen;
+    do screen = await settle(sessions.get(rec.id), 400, 1500, meta.startedAt);
+    while (!editors.asks(screen) && screen.buffer !== 'alternate' && Date.now() < until);
+    const asks = editors.asks(screen);
+    return { ...out, how: `reopened ${path.basename(rec.editing.file)}`, asks, upMs: Date.now() - t0 };
   }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
@@ -960,13 +1028,13 @@ async function checkStale() {
 // its prompt and session-stale.sh's checks pass (nothing running in it, no
 // subagents unless forced, nothing scheduled in the process, flags a resume
 // can carry); then its box text is saved and its claude process gets
-// SIGTERM, as restart-session.sh sends. In a terminal slot only claude
+// SIGTERM, as restart-session.sh sends. In a terminal only claude
 // ends: the shell that started it through the `claude` function resumes it
 // there, from a marker left for it (lib/restart.mjs), and keeps its jobs,
-// variables and history. A slot whose pty is claude itself (one started
-// before slots were terminals, a measurement's) ends with it and is
+// variables and history. A terminal whose pty is claude itself (one started
+// before terminals stayed, a measurement's) ends with it and is
 // started again (restoreOne). Either way the text is put back. From the
-// last look until the session is back nothing typed reaches the slot, and
+// last look until the session is back nothing typed reaches the terminal, and
 // how much was dropped is logged. One at a time.
 const restarting = new Set();
 async function restartSession(s, { force = false, auto = null, pickedAt = null } = {}) {
@@ -1063,7 +1131,7 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
   }
 }
 
-// After a restart's signal in a terminal slot: the slot's shell takes the
+// After a restart's signal in a terminal: the terminal's shell takes the
 // marker and runs the resume; then the new claude, on the same session,
 // reaches its prompt box and gets its text back.
 async function resumedInShell(s, rec, oldPid, marker, command) {
@@ -1204,24 +1272,43 @@ async function exitGracefully(why) {
 }
 process.on('SIGTERM', () => exitGracefully('SIGTERM'));
 
-// The notes pty, started when configured and not running. An editor that
-// quits is started again, unless it quit within seconds of starting (a bad
-// $EDITOR), which leaves a red card.
-async function startNotes() {
-  if (!notesFile || (sessions.has(notes.ID) && !sessions.get(notes.ID).exited)) return;
-  if (sessions.has(notes.ID)) {
-    await h.request({ op: 'forget', id: notes.ID });
-    sessions.delete(notes.ID);
-  }
-  const grid = staged && sessions.get(staged)?.term;
-  await spawnSession({ ...notes.launch(notesFile), cols: grid?.cols || 120, rows: grid?.rows || 40 });
-  log('notes-start', {});
+// The notes, opened on a state dir's first start (nothing in the restore
+// file, nothing the holder runs): an editor on the notes file, in a
+// terminal like any other. From then on it is one: quitting the editor
+// leaves its shell, a restore brings the editor back, and closed it stays
+// closed.
+async function openNotes() {
+  if (!notesFile) return;
+  const cfg = launches.config(dir);
+  const launch = { ...launches.editorLaunch({ id: editors.NOTES_ID, file: notesFile, shell: cfg.shell, setEnv: cfg.env }), cols: 120, rows: 40 };
+  startedRecord(launch.id, launch, await spawnSession(launch));
+  log('notes-open', {});
 }
 
-function respawnNotes(s) {
-  if (s.exited.at - s.meta.startedAt < 5000) return;
-  s.respawning = true;
-  setTimeout(() => startNotes().catch((e) => log('notes-error', { error: e.message })), 500);
+// COMPAT: a notes pty started before the notes were a terminal like any
+// other runs the editor itself and has no record. It gets one, as an editor
+// on the notes file, so it comes back on a restore as any editor does (in a
+// shell), and when its editor quits a shell takes its place
+// (shellAfterEditor), as quitting one does now. Goes once no holder runs
+// such a pty: after the owner's next holder restart.
+function adoptOldNotes() {
+  const s = sessions.get(editors.NOTES_ID);
+  if (!s || records[s.id] || !notesFile) return;
+  const cfg = launches.config(dir);
+  const launch = { ...launches.editorLaunch({ id: s.id, file: notesFile, shell: cfg.shell, cmd: path.basename(s.meta.file), setEnv: cfg.env }), cols: s.meta.cols, rows: s.meta.rows };
+  startedRecord(s.id, launch, s.meta);
+  Object.assign(s, { kind: 'editor', terminal: false });
+  log('notes-adopted', { id: s.id, exited: !!s.exited });
+  if (s.exited) shellAfterEditor(s, records[s.id]).catch((e) => log('shell-after-editor-failed', { id: s.id, error: e.message }));
+}
+
+async function shellAfterEditor(s, rec) {
+  await h.request({ op: 'forget', id: s.id });
+  sessions.delete(s.id);
+  const cfg = launches.config(dir);
+  const launch = { ...launches.shellLaunch({ id: s.id, cwd: rec.cwd, shell: cfg.shell, setEnv: cfg.env }), cols: s.term.cols, rows: s.term.rows };
+  startedRecord(s.id, launch, await spawnSession(launch));
+  log('shell-after-editor', { id: s.id });
 }
 
 // A ring the holder has trimmed starts mid-stream, so a screen rebuilt from
@@ -1297,7 +1384,6 @@ async function handle(sock, msg) {
         return reply({ result: await restartSession(s, { force: !!msg.force }) });
       }
       case 'spawn': {
-        if (msg.id === notes.ID) throw new Error(`id reserved for the notes: ${msg.id}`);
         const launch = { id: msg.id, kind: msg.kind, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
         const session = await spawnSession(launch);
         startedRecord(msg.id, launch, session);
@@ -1320,7 +1406,7 @@ async function handle(sock, msg) {
         return reply({ session });
       }
       case 'shell': {
-        // A new slot, a shell: in `cwd`, else where slot `from` is now (the
+        // A new terminal, a shell: in `cwd`, else where terminal `from` is now (the
         // window's Cmd + t), else home.
         const id = msg.id || `sh${Date.now().toString(36)}`;
         const cfg = launches.config(dir);
@@ -1355,7 +1441,8 @@ async function handle(sock, msg) {
         if (msg.slots) {
           let changed = false;
           for (const rec of Object.values(records)) {
-            const slot = msg.slots.indexOf(rec.id) + 1 || null;
+            const i = msg.slots.indexOf(rec.id);
+            const slot = i < 0 ? null : placeAt(i);
             if (rec.slot !== slot) (rec.slot = slot), (changed = true);
           }
           if (changed) saveRecords();
@@ -1368,11 +1455,7 @@ async function handle(sock, msg) {
         const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter((r) => !r.closed && !isEnd(r.exited));
         const before = structuredClone(records);
         const results = await Promise.all(want.map((rec) => restoreOne(rec).catch((e) => ({ id: rec.id, error: e.message }))));
-        // The notes come back with the server, not by restore; what their
-        // editor asks after a crash belongs in the same account.
-        const notesPty = sessions.get(notes.ID);
-        const notesAsk = notesPty && !notesPty.exited ? notes.asks(await readScreen(notesPty)) : null;
-        account = { at: Date.now(), line: restore.account(results, before) + (notesAsk ? ` · notes: ${notesAsk}` : '') };
+        account = { at: Date.now(), line: restore.account(results, before) };
         fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
         for (const { unsent, ...r } of results) log('restore-result', r);
         log('restore', { asked: msg.ids ?? 'all', account: account.line });
@@ -1388,7 +1471,7 @@ async function handle(sock, msg) {
         // provocations. Card answers go through `act`.
         const s = get(msg.id);
         const focus = /^\x1b\[[IO]$/.test(msg.data);
-        // During a restart nothing reaches the slot: it would land at the
+        // During a restart nothing reaches the terminal: it would land at the
         // shell prompt between claude ending and the resume, or in the box
         // the resume draws. Typing is counted and logged (restartSession).
         if (s.hold) {
@@ -1411,11 +1494,10 @@ async function handle(sock, msg) {
         return reply({});
       }
       case 'kill': {
-        // Closes a slot, as Cmd + w does: what runs there is hung up, which
+        // Closes a terminal, as Cmd + w does: what runs there is hung up, which
         // counts as closed on purpose, and its place is freed. A restore
         // brings it back only when asked for by id.
         const s = get(msg.id);
-        if (s.kind === 'notes') throw new Error('the notes do not close; their editor is started again when it quits');
         if (records[msg.id]) {
           records[msg.id].closed = Date.now();
           saveRecords();
@@ -1456,6 +1538,7 @@ async function handle(sock, msg) {
 // in the restore file that the holder does not have went with an earlier
 // holder.
 const existing = await h.request({ op: 'list' });
+const firstStart = !existing.sessions.length && !Object.keys(records).length;
 await Promise.all(existing.sessions.map(async (m) => redrawIfTrimmed(await attach(m.id), m.trimmed, 'attach')));
 const attachedAt = Date.now();
 let gone = 0;
@@ -1475,7 +1558,8 @@ try {
   throw e;
 }
 log('server-start', { pid: process.pid, node, holderStarted, holderMs, attached: existing.sessions.length, attachMs: attachedAt - t0, upMs: Date.now() - t0, gone });
-await startNotes().catch((e) => log('notes-error', { error: e.message }));
+adoptOldNotes();
+if (firstStart) await openNotes().catch((e) => log('notes-error', { error: e.message }));
 setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);
 setInterval(() => checkReady().catch((e) => logError('ready-error', e)), 250);
 // The restart hint and the automatic restart: one pass at a time.

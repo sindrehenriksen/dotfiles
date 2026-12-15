@@ -117,24 +117,34 @@ export async function scratchSession(h, root, id, ev, opts = {}) {
 }
 
 // A scratch notes file with invented content, marked as a notes file the
-// way the editor config in these dotfiles looks for one, and the
-// environment for a server whose notes pty opens it. The editor's desk
-// state, status file, window helper and its own state (swap, undo, shada)
-// are pointed into `root`, so nothing reaches the owner's real ones.
-export function scratchNotes(root, lines = ['# Notes', '', '- buy rope for the boat', '- call the harbour office about the berth', '- check the tide table for Saturday', '']) {
+// way the editor config in these dotfiles looks for one, for a server on
+// the state dir `state` that opens it on its first start. The editor runs
+// in a terminal, under a fresh login shell, so what points its desk state,
+// status file, window helper and its own state (swap, undo, shada) into
+// `root` goes in that state dir's launch.json `env`, which every terminal
+// gets, and nothing reaches the owner's real ones. The login profile still
+// sets DESK_CONFIG, which the editor only reads.
+export function scratchNotes(root, state, lines = ['# Notes', '', '- buy rope for the boat', '- call the harbour office about the berth', '- check the tide table for Saturday', '']) {
   const dir = path.join(root, 'notes');
   const file = path.join(dir, 'notes.md');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, '.desk-notes'), '');
   fs.writeFileSync(file, lines.join('\n'));
-  Object.assign(process.env, {
-    DESK_SURFACE_NOTES: file,
+  const env = {
     DESK_STATE_DIR: path.join(root, 'desk-state'),
     DESK_STATUS_FILE: path.join(root, 'desk-status'),
     DESK_TICKET_CACHE: path.join(root, 'desk-tickets'),
     DESK_WINDOW_BIN: '/usr/bin/true',
     XDG_STATE_HOME: path.join(root, 'xdg-state'),
-  });
+  };
+  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+  const launchFile = path.join(state, 'launch.json');
+  let launch = {};
+  try {
+    launch = JSON.parse(fs.readFileSync(launchFile, 'utf8'));
+  } catch {}
+  fs.writeFileSync(launchFile, JSON.stringify({ ...launch, env: { ...launch.env, ...env } }));
+  Object.assign(process.env, { DESK_SURFACE_NOTES: file, ...env });
   delete process.env.DESK_CONFIG;
   return file;
 }

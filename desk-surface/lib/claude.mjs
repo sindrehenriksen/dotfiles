@@ -549,9 +549,9 @@ export function lastFromTranscript(text) {
 // Hooks. Each hosted session reports its own state: it runs with
 // `--plugin-dir` on a plugin whose hooks run hook.mjs, which appends one
 // line per event to <state dir>/hooks/<desk id>.ndjson. The server passes
-// the flag to what it starts; for `claude` typed in a slot, the owner's
+// the flag to what it starts; for `claude` typed in a terminal, the owner's
 // `claude` wrapper adds it on seeing $DESK_SURFACE_PLUGIN, which the server
-// sets for every slot's shell. A plugin, not `--settings`: a second
+// sets for every terminal's shell. A plugin, not `--settings`: a second
 // `--settings` replaces the first whole, and the owner's wrapper already
 // passes one. Plugin hooks run beside the seat's.
 export const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'];
@@ -614,7 +614,7 @@ export function lastHook(text) {
 // The session the last hook lines are about, as { sid, ended, seat, cwd,
 // transcript, shell, restartDir }: the last line naming a session, with
 // what its SessionStart gave (null when not among these lines). What tells
-// the server which session runs in a slot, whoever typed `claude` there,
+// the server which session runs in a terminal, whoever typed `claude` there,
 // and which shell resumes it after a restart (lib/restart.mjs).
 export function sessionOfHooks(text) {
   const rows = text.split('\n');

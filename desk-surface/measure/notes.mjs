@@ -20,7 +20,7 @@ const opt = parseArgs(process.argv.slice(2), {});
 const root = scratchRoot('notes');
 const stateDir = path.join(root, 'state');
 const ev = evidence(opt.out || path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'runs', `notes-${Date.now()}`));
-const notesFile = scratchNotes(root);
+const notesFile = scratchNotes(root, stateDir);
 
 await startServer(stateDir);
 let c = await client(stateDir);
@@ -121,6 +121,9 @@ await esc();
   const t0 = Date.now();
   await startServer(stateDir);
   c = await client(stateDir);
+  // A terminal gone with the holder comes back on a restore, as any does.
+  const restored = await c.call({ op: 'restore', ids: ['notes'] });
+  result.restoreLine = restored.account.line;
   const back = await waitFor(/buy rope for the boat|E325: ATTENTION/, 15000);
   const s = back.s;
   result.crash = {

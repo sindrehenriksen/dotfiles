@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, cycle, move, toggleOpen, slotOfId, apply, notesExited, stageId, bellsRung, rang, unmark, dropped, typeId } from '../lib/desk.mjs';
+import { empty, place, focus, cycle, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -48,12 +48,16 @@ test('cycling walks the held places, skips holes and wraps both ways', () => {
   assert.equal(d.stage, 'c');
 });
 
-test('cycling reaches places past ten', () => {
+test('place 0 is the tenth, after 9 as on the number row; places past it have no key and count on from 11', () => {
   const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
-  let d = focus(desk(ids), 10);
+  let d = focus(desk(ids), 0);
+  assert.equal(d.stage, 's10');
+  assert.equal(placeOfId(d, 's10'), 0);
   d = cycle(d, 1);
   assert.equal(d.stage, 's11');
-  assert.equal(slotOfId(d, 's11'), 11);
+  assert.equal(placeOfId(d, 's11'), 11);
+  assert.equal(placeOfId(d, 's9'), 9);
+  assert.equal(idAt(d, 10), null);
 });
 
 test('move: the first step waits, the slot key trades the staged session\'s place with that one', () => {
@@ -65,7 +69,7 @@ test('move: the first step waits, the slot key trades the staged session\'s plac
   assert.equal(d.moving, false);
   assert.deepEqual(d.slots, ['a', 'b', 'e', 'd', 'c']);
   assert.equal(d.stage, 'e');
-  assert.equal(slotOfId(d, 'e'), 3);
+  assert.equal(placeOfId(d, 'e'), 3);
   assert.equal(d.said, 'swapped places 5 and 3');
 });
 
@@ -78,30 +82,27 @@ test('a move into an empty place moves the session there', () => {
   assert.deepEqual(d.slots, [null, null, 'c', null, 'a']);
 });
 
-test('a move to its own place, to the notes\' place 0, or with the notes staged, moves nothing and says why', () => {
+test('a move to its own place moves nothing and says so; one to place 0 goes to the tenth place, and back', () => {
   const d = desk(['a', 'b']);
   const same = move(move(d), 1);
   assert.deepEqual(same.slots, ['a', 'b']);
   assert.equal(same.moving, false);
   assert.equal(same.said, 'already in place 1');
-  const toNotes = move(move(place(d, ['a', 'b', 'notes'], 'notes')), 0);
-  assert.deepEqual(toNotes.slots, ['a', 'b']);
-  assert.equal(toNotes.stage, 'a');
-  assert.equal(toNotes.moving, false);
-  assert.equal(toNotes.said, 'the notes can\'t be moved');
-  const n = apply(place(empty(), ['a', 'notes'], 'notes'), { type: 'notes' });
-  const r = move(n);
-  assert.equal(r.moving, false);
-  assert.equal(r.said, 'the notes can\'t be moved');
+  const zero = move(move(d), 0);
+  assert.deepEqual(zero.slots, [null, 'b', null, null, null, null, null, null, null, 'a']);
+  assert.equal(zero.said, 'moved to place 0');
+  const back = move(move(focus(zero, 2)), 0);
+  assert.equal(back.said, 'swapped places 2 and 0');
+  assert.deepEqual(back.slots, [null, 'a', null, null, null, null, null, null, null, 'b']);
 });
 
 test('any other action ends a waiting move', () => {
   const d = move(desk(['a', 'b']));
   assert.equal(focus(d, 2).moving, false);
   assert.equal(cycle(d, 1).moving, false);
-  assert.equal(apply(d, { type: 'open', slot: 2 }).moving, false);
-  assert.equal(apply(d, { type: 'notes' }).moving, false);
-  assert.equal(apply(d, { type: 'focus', slot: 9 }).moving, false);
+  assert.equal(apply(d, { type: 'open', place: 2 }).moving, false);
+  assert.equal(apply(d, { type: 'focus', place: 0 }).moving, false);
+  assert.equal(apply(d, { type: 'focus', place: 9 }).moving, false);
   // A key-up or a held repeat is no action.
   assert.equal(apply(d, { type: 'none' }).moving, true);
 });
@@ -116,17 +117,17 @@ test('a card opens and closes by its slot, and stays open with its session throu
   assert.deepEqual(d.open, []);
 });
 
-test('the notes card opens and closes as place 0', () => {
-  let d = place(empty(), ['a', 'notes'], 'notes');
-  d = toggleOpen(d, 0);
-  assert.deepEqual(d.open, ['notes']);
+test('place 0\'s card opens and closes by its key', () => {
+  let d = move(move(desk(['a', 'notes'])), 0);
+  d = toggleOpen(focus(d, 2), 0);
+  assert.deepEqual(d.open, ['a']);
   assert.deepEqual(toggleOpen(d, 0).open, []);
   assert.deepEqual(toggleOpen(place(empty(), ['a']), 0).open, []);
 });
 
 test('apply routes key actions; none and unknown leave the desk as it was', () => {
   const d = desk(['a', 'b']);
-  assert.equal(apply(d, { type: 'focus', slot: 2 }).stage, 'b');
+  assert.equal(apply(d, { type: 'focus', place: 2 }).stage, 'b');
   assert.equal(apply(d, { type: 'cycle', dir: -1 }).stage, 'b');
   assert.equal(apply(d, { type: 'none' }), d);
 });
@@ -136,25 +137,12 @@ test('a move step through apply, and Esc (cancel) ends it and says so', () => {
   const waiting = apply(d, { type: 'move' });
   assert.equal(waiting.moving, true);
   assert.equal(waiting.said, null);
-  assert.equal(apply(waiting, { type: 'move', slot: 3 }).said, 'swapped places 1 and 3');
+  assert.equal(apply(waiting, { type: 'move', place: 3 }).said, 'swapped places 1 and 3');
   const off = apply(waiting, { type: 'cancel' });
   assert.equal(off.moving, false);
   assert.equal(off.said, 'move cancelled');
-  assert.equal(apply(off, { type: 'focus', slot: 2 }).said, null);
+  assert.equal(apply(off, { type: 'focus', place: 2 }).said, null);
   assert.equal(apply(d, { type: 'cancel' }).said, null);
-});
-
-test('the notes take no place, can be staged, and stay staged while they exist', () => {
-  let d = place(empty(), ['a', 'notes', 'b'], 'notes');
-  assert.deepEqual(d.slots, ['a', 'b']);
-  assert.equal(d.notes, 'notes');
-  d = apply(d, { type: 'notes' });
-  assert.equal(d.stage, 'notes');
-  d = place(d, ['a', 'b'], 'notes');
-  assert.equal(d.stage, 'notes');
-  assert.equal(cycle(d, 1).stage, 'a');
-  assert.equal(place(d, ['a', 'b'], null).stage, 'a');
-  assert.equal(apply(place(empty(), ['a']), { type: 'notes' }).stage, 'a');
 });
 
 test('the key strip starts shown and one action flips it', () => {
@@ -164,26 +152,12 @@ test('the key strip starts shown and one action flips it', () => {
   assert.equal(apply(apply(d, { type: 'strip' }), { type: 'strip' }).strip, true);
 });
 
-test('when the notes editor exits, the stage goes back to the session staged before the notes', () => {
-  let d = focus(place(empty(), ['a', 'b', 'c', 'notes'], 'notes'), 2);
-  d = apply(d, { type: 'notes' });
-  assert.equal(d.stage, 'notes');
-  assert.equal(notesExited(d).stage, 'b');
-  // Notes staged twice in a row still go back to the session before them.
-  assert.equal(notesExited(apply(d, { type: 'notes' })).stage, 'b');
-  // That session gone meanwhile: the first place held.
-  assert.equal(notesExited(place(d, ['a', 'c'], 'notes')).stage, 'a');
-  // Notes not on the stage: nothing moves.
-  const other = focus(d, 3);
-  assert.equal(notesExited(other), other);
-});
-
 test('a restart or update waits armed until its letter, any other action, or Esc', () => {
   const d = desk(['a', 'b'], 'a');
   const armed = apply(d, { type: 'arm', what: 'restart' });
   assert.equal(armed.armed, 'restart');
   assert.equal(apply(armed, { type: 'restart' }).armed, null);
-  assert.equal(apply(armed, { type: 'focus', slot: 2 }).armed, null);
+  assert.equal(apply(armed, { type: 'focus', place: 2 }).armed, null);
   const cancelled = apply(armed, { type: 'cancel' });
   assert.equal(cancelled.armed, null);
   assert.equal(cancelled.said, 'restart cancelled');
@@ -232,49 +206,64 @@ test('a session is staged by id only when it holds a place', () => {
 });
 
 test('a clicked card takes the typing and the stage keeps its session; clicking it again, or the stage, gives it back', () => {
-  let d = place(desk(['a', 'b'], 'a'), ['a', 'b'], 'notes');
-  d = apply(d, { type: 'type', slot: 2 });
+  let d = desk(['a', 'b', 'notes'], 'a');
+  d = apply(d, { type: 'type', place: 2 });
   assert.equal(d.typing, 'b');
   assert.equal(d.stage, 'a');
-  assert.equal(apply(d, { type: 'type', slot: 2 }).typing, null);
+  assert.equal(apply(d, { type: 'type', place: 2 }).typing, null);
   assert.equal(apply(d, { type: 'untype' }).typing, null);
-  // Another card, or the notes on place 0, takes it over.
-  assert.equal(apply(d, { type: 'type', slot: 0 }).typing, 'notes');
+  // Another card, or the one on place 3, takes it over.
+  assert.equal(apply(d, { type: 'type', place: 3 }).typing, 'notes');
   // The staged session's card and an empty place have nothing to type into.
-  assert.equal(apply(d, { type: 'type', slot: 1 }).typing, null);
-  assert.equal(apply(d, { type: 'type', slot: 7 }).typing, null);
+  assert.equal(apply(d, { type: 'type', place: 1 }).typing, null);
+  assert.equal(apply(d, { type: 'type', place: 7 }).typing, null);
 });
 
 test('typing into a card ends with anything that stages, and lasts through the keys that stage nothing', () => {
-  const d = apply(place(desk(['a', 'b', 'c'], 'a'), ['a', 'b', 'c'], 'notes'), { type: 'type', slot: 2 });
-  for (const a of [{ type: 'focus', slot: 3 }, { type: 'focus', slot: 2 }, { type: 'cycle', dir: 1 }, { type: 'notes' }]) assert.equal(apply(d, a).typing, null, a.type);
+  const d = apply(desk(['a', 'b', 'c', 'notes'], 'a'), { type: 'type', place: 2 });
+  for (const a of [{ type: 'focus', place: 3 }, { type: 'focus', place: 2 }, { type: 'cycle', dir: 1 }, { type: 'focus', place: 0 }]) assert.equal(apply(d, a).typing, null, a.type);
   assert.equal(stageId(d, 'c').typing, null);
-  for (const a of [{ type: 'open', slot: 2 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);
+  for (const a of [{ type: 'open', place: 2 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);
   // A move trades the staged session's place; the card typed into stays it.
-  assert.equal(apply(apply(d, { type: 'move' }), { type: 'move', slot: 2 }).typing, 'b');
+  assert.equal(apply(apply(d, { type: 'move' }), { type: 'move', place: 2 }).typing, 'b');
 });
 
 test('the card typed into goes with its session', () => {
-  const d = apply(desk(['a', 'b'], 'a'), { type: 'type', slot: 2 });
+  const d = apply(desk(['a', 'b'], 'a'), { type: 'type', place: 2 });
   assert.equal(place(d, ['a']).typing, null);
   assert.equal(place(d, ['a', 'b']).typing, 'b');
 });
 
 test('a drop into a card it is not typed into is said on the card until it is typed into or staged', () => {
-  let d = place(desk(['a', 'b', 'c'], 'a'), ['a', 'b', 'c'], 'notes');
+  let d = desk(['a', 'b', 'c', 'notes'], 'a');
   d = dropped(dropped(d, 'b', { files: 2 }), 'b', { text: true });
   d = dropped(d, 'notes', { files: 1 });
   assert.deepEqual(unmark(d).drops, { b: { files: 2, texts: 1 }, notes: { files: 1, texts: 0 } });
-  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', slot: 2 })).drops), ['notes']);
+  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', place: 2 })).drops), ['notes']);
   assert.deepEqual(Object.keys(unmark(focus(d, 2)).drops), ['notes']);
-  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', slot: 0 })).drops), ['b']);
-  assert.deepEqual(Object.keys(unmark(place(d, ['a', 'c'], 'notes')).drops), ['notes']);
+  assert.deepEqual(Object.keys(unmark(apply(d, { type: 'type', place: 4 })).drops), ['b']);
+  assert.deepEqual(Object.keys(unmark(place(d, ['a', 'c', 'notes'])).drops), ['notes']);
 });
 
 test('the card typed into comes back by id after a window restart, unless its session is staged or gone', () => {
-  const d = place(desk(['a', 'b'], 'a'), ['a', 'b'], 'notes');
+  const d = desk(['a', 'b', 'notes'], 'a');
   assert.equal(typeId(d, 'b').typing, 'b');
   assert.equal(typeId(d, 'notes').typing, 'notes');
   assert.equal(typeId(d, 'a').typing, null);
   assert.equal(typeId(d, 'zz').typing, null);
+});
+
+test('a desk saved before the notes were a terminal puts them on place 0, where they were, when it is free', () => {
+  const old = { slots: ['a', 'b'], stage: 'a' };
+  assert.deepEqual(fromSaved(old, 'notes').slots, ['a', 'b', null, null, null, null, null, null, null, 'notes']);
+  // Where a window of that time put them, once the server called them a terminal.
+  assert.deepEqual(fromSaved({ slots: ['a', 'notes', 'b'] }, 'notes').slots, ['a', null, 'b', null, null, null, null, null, null, 'notes']);
+  // Place 0 held: left as saved, and the notes take the first free place.
+  const full = { slots: Array.from({ length: 10 }, (_, i) => `s${i}`) };
+  assert.equal(fromSaved(full, 'notes'), full);
+  // Saved since: as it is.
+  const now = { v: 2, slots: ['notes', 'a'] };
+  assert.equal(fromSaved(now, 'notes'), now);
+  // No notes terminal: place 0 empties on the first poll.
+  assert.deepEqual(place({ ...empty(), ...fromSaved(old, 'notes') }, ['a', 'b']).slots, ['a', 'b']);
 });

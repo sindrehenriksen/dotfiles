@@ -26,9 +26,9 @@ export function fit(box, cell) {
   };
 }
 
-// Typing that arrives while a new slot is being made (Cmd + t, until the
-// slot exists): held, then sent on to the new slot in order, never to the
-// slot staged before it. `hold` says whether it took the input.
+// Typing that arrives while a new terminal is being made (Cmd + t, until the
+// terminal exists): held, then sent on to the new terminal in order, never to the
+// terminal staged before it. `hold` says whether it took the input.
 export function typeahead() {
   let held = null;
   return {

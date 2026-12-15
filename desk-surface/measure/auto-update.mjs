@@ -41,7 +41,7 @@ git('init', '-q');
 fs.appendFileSync(path.join(root, 'checkout', '.git', 'info', 'exclude'), 'node_modules\nclaude\n');
 const commit = (msg) => (git('add', '-A'), git('commit', '-q', '-m', msg));
 commit('scratch copy');
-const notesFile = scratchNotes(root);
+const notesFile = scratchNotes(root, state);
 const notesBefore = fs.readFileSync(notesFile, 'utf8');
 
 fs.mkdirSync(state, { recursive: true });

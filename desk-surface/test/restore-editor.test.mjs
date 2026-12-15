@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as restore from '../lib/restore.mjs';
-import * as notes from '../lib/notes.mjs';
+import * as editors from '../lib/editor.mjs';
+import { account, lostOf } from '../lib/restore.mjs';
 import { runningOn, processStart } from '../lib/claude.mjs';
-import { loginBase } from '../lib/launch.mjs';
+import { loginBase, relaunch, editorLaunch, isTerminal } from '../lib/launch.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
 
@@ -74,31 +75,66 @@ test('this process\'s start time reads as ps prints it, and a gone pid has none'
 
 test('the notes file comes from the environment, else notes.json, else nowhere', () => {
   const dir = tmp();
-  assert.equal(notes.file(dir, {}), null);
+  assert.equal(editors.notesFile(dir, {}), null);
   fs.writeFileSync(path.join(dir, 'notes.json'), JSON.stringify({ file: '/n/notes.md' }));
-  assert.equal(notes.file(dir, {}), '/n/notes.md');
-  assert.equal(notes.file(dir, { DESK_SURFACE_NOTES: '/e/notes.md' }), '/e/notes.md');
+  assert.equal(editors.notesFile(dir, {}), '/n/notes.md');
+  assert.equal(editors.notesFile(dir, { DESK_SURFACE_NOTES: '/e/notes.md' }), '/e/notes.md');
   fs.rmSync(dir, { recursive: true });
 });
 
-test('the notes run $VISUAL, then $EDITOR, then vim, in the file\'s directory', () => {
-  assert.deepEqual(notes.launch('/n/notes.md', { VISUAL: 'nvim', EDITOR: 'nano' }).file, 'nvim');
-  const l = notes.launch('/n/notes.md', { EDITOR: 'code -w' });
-  assert.deepEqual([l.file, l.args, l.cwd], ['code', ['-w', '/n/notes.md'], '/n']);
-  assert.equal(notes.launch('/n/notes.md', {}).file, 'vim');
+test('the notes open as an editor in a terminal: the login shell runs $VISUAL, else $EDITOR, else vim, then stays', () => {
+  const l = editorLaunch({ id: 'notes', file: '/n/notes.md', shell: '/bin/zsh', env: {} });
+  assert.equal(l.kind, 'editor');
+  assert.equal(l.cwd, '/n');
+  assert.deepEqual(l.editing, { cmd: null, file: '/n/notes.md' });
+  assert.equal(l.file, '/bin/zsh');
+  assert.deepEqual(l.args, ['-l', '-i', '-c', `eval "\${VISUAL:-\${EDITOR:-vim}}" '"$@"'; exec '/bin/zsh' -l -i`, 'editor', '/n/notes.md']);
+  assert.equal(isTerminal(l), true);
 });
 
-test('the notes card carries the swap-file question a crash leaves, and nothing otherwise', () => {
+test('an editor comes back on its file, the editor it ran, in a fresh shell that stays', () => {
+  const rec = { kind: 'editor', file: '/bin/zsh', args: ['-l', '-i'], editing: { cmd: 'nvim', file: '/w/plans/it\'s.md' } };
+  assert.deepEqual(relaunch(rec), { file: '/bin/zsh', args: ['-l', '-i', '-c', `'nvim' "$@"; exec '/bin/zsh' -l -i`, 'editor', '/w/plans/it\'s.md'] });
+});
+
+test('the editor in a terminal is vim or nvim run by its shell, never one another program started', () => {
+  const table = [
+    { pid: 10, ppid: 1, comm: '/bin/zsh' },
+    { pid: 11, ppid: 10, comm: '/opt/homebrew/bin/nvim' },
+    { pid: 12, ppid: 11, comm: '/opt/homebrew/bin/nvim' },
+    { pid: 20, ppid: 1, comm: '-zsh' },
+    { pid: 21, ppid: 20, comm: 'git' },
+    { pid: 22, ppid: 21, comm: 'vim' },
+    { pid: 30, ppid: 1, comm: 'nvim' },
+    { pid: 40, ppid: 1, comm: '/bin/zsh' },
+    { pid: 41, ppid: 40, comm: 'claude' },
+  ];
+  assert.equal(editors.editorPid(10, table), 11);
+  assert.equal(editors.editorPid(20, table), null);
+  // A notes pty from before ran the editor itself.
+  assert.equal(editors.editorPid(30, table), 30);
+  assert.equal(editors.editorPid(40, table), null);
+});
+
+test('the file an editor\'s command line opens: options and their values skipped, against its directory', () => {
+  const none = () => false;
+  assert.equal(editors.fileOf('nvim notes.md', '/n', none), '/n/notes.md');
+  assert.equal(editors.fileOf('/opt/homebrew/bin/nvim +12 -u NONE ../plans/a.md', '/n/x', none), '/n/plans/a.md');
+  assert.equal(editors.fileOf('vim -- -odd.md', '/n', none), '/n/-odd.md');
+  assert.equal(editors.fileOf('nvim', '/n', none), null);
+  assert.equal(editors.fileOf('nvim -R', '/n', none), null);
+  // ps joins argv with spaces: a path with one is taken whole when its first word names no file.
+  assert.equal(editors.fileOf('nvim my notes.md', '/n', (f) => f === '/n/my notes.md'), '/n/my notes.md');
+});
+
+test('the swap-file question a crash leaves is what an editor asks, and nothing otherwise', () => {
   const swap = { lines: ['E325: ATTENTION', 'Found a swap file by the name "x.swp"', '[O]pen Read-Only, (E)dit anyway, (R)ecover, (D)elete it, (Q)uit, (A)bort:'] };
-  assert.match(notes.asks(swap), /R recovers/);
-  assert.equal(notes.asks({ lines: ['# Notes', '- E325: ATTENTION is a vim message'] }), null);
+  assert.match(editors.asks(swap), /R recovers/);
+  assert.equal(editors.asks({ lines: ['# Notes', '- E325: ATTENTION is a vim message'] }), null);
 });
 
-test('the notes card shows the top of the file', () => {
-  const dir = tmp();
-  const f = path.join(dir, 'notes.md');
-  fs.writeFileSync(f, Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n'));
-  assert.deepEqual(notes.top(f, 3), ['line 1', 'line 2', 'line 3']);
-  assert.equal(notes.top(path.join(dir, 'missing.md')), null);
-  fs.rmSync(dir, { recursive: true });
+test('a restore says where an editor came back, on place 0 too, and what it asks', () => {
+  const recs = { notes: { id: 'notes', kind: 'editor', slot: 0, editing: { cmd: 'nvim', file: '/n/notes.md' } } };
+  assert.equal(lostOf(recs.notes), null);
+  assert.equal(account([{ id: 'notes', how: 'reopened notes.md', asks: 'found a swap file: R recovers it, E edits the file as it is' }], recs), 'back: notes.md in 0 (asks: found a swap file: R recovers it, E edits the file as it is)');
 });

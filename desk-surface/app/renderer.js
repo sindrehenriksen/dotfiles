@@ -1,14 +1,17 @@
-// The page: one xterm.js terminal per session, fed by the server's view of
-// its pty, the staged one shown; and a card per numbered place. It decides
-// nothing: the desk (places, stage, open cards, the card typed into) comes
-// from the main process, and keys the window binds never reach this page.
-// Typing goes to the terminal of the session it is for, the staged one or
-// the one whose card was clicked, which encodes it for that session's modes.
+// The page: one xterm.js terminal per hosted terminal, fed by the server's
+// view of its pty, the staged one shown; and a card per numbered place. It
+// decides nothing: the desk (places, stage, open cards, the card typed into)
+// comes from the main process, and keys the window binds never reach this
+// page. Typing goes to the page terminal it is for, the staged one or the
+// one whose card was clicked, which encodes it for what runs there.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
 const terms = new Map();
 let d = { slots: [], stage: null, moving: false, open: [] };
+// Place N's number for position i in d.slots (lib/desk.mjs, placeAt).
+const placeAt = (i) => (i === 9 ? 0 : i + 1);
+const idAt = (place) => d.slots[place === 0 ? 9 : place - 1] ?? null;
 let cards = new Map();
 let grid = null;
 const seenNow = new Map();
@@ -214,7 +217,7 @@ window.desk.on('desk', (next) => {
 
 window.desk.on('cards', (list) => {
   cards = new Map(list.map((c) => [c.id, c]));
-  // A closed slot's terminal goes with it.
+  // A closed terminal's page terminal goes with it.
   for (const [id, t] of terms) {
     if (cards.has(id)) continue;
     t.term.dispose();
@@ -264,12 +267,9 @@ $('update').addEventListener('click', () => {
   focusTyping();
 });
 
-// The notes' place number, shown where a session shows its slot.
-let notesPlace = '0';
 // One line, each kind of key named once: N stands for every place's number
 // key. The hide key leads, so a window too narrow for the rest still shows it.
-window.desk.on('legend', ({ notes, strip, move, arm, holder, newKey, closeKey }) => {
-  notesPlace = String(notes.slot);
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   $('strip').innerHTML = [
@@ -282,7 +282,7 @@ window.desk.on('legend', ({ notes, strip, move, arm, holder, newKey, closeKey })
     `<span>Cmd + ${esc(newKey)}: new terminal</span>`,
     `<span>Cmd + ${esc(closeKey)}, Cmd + ${esc(closeKey)}: close</span>`,
     ...Object.entries(arm || {}).map(([k, what]) => `<span>Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: the holder` : ''}</span>`),
-    `<span>${N}: a place's number, ${kbd(notesPlace)} the notes</span>`,
+    `<span>${N}: the key whose Shift gives a place's number</span>`,
   ].join('<span class="sep">·</span>');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
   draw();
@@ -329,29 +329,10 @@ function moveLine() {
   return `<span class="say">${esc(d.said)}</span>`;
 }
 
-// Closed, the notes card shows the top of the file; open or typed into, the
-// editor's screen around its cursor.
-function notesCard() {
-  const c = cards.get(d.notes);
-  if (!c) return '';
-  const cls = ['card', 'notes'];
-  const typing = d.typing === d.notes;
-  if (d.stage === d.notes) cls.push('staged');
-  if (c.state === 'exited') cls.push('exited');
-  if (c.needsYou && d.stage !== d.notes) cls.push('needs');
-  if (d.open.includes(d.notes)) cls.push('open');
-  if (typing) cls.push('typing');
-  const st = d.stage === d.notes ? 'on the stage' : typing ? 'typing here' : LABEL[c.state] || c.state;
-  const now = c.needsYou && d.stage !== d.notes ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
-  const dropped = d.stage === d.notes ? '' : droppedNote(d.notes);
-  const body = d.stage === d.notes ? '' : typing || d.open.includes(d.notes) ? liveTail(d.notes) : `<div class="tail top">${(c.top || []).map(esc).join('\n')}</div>`;
-  return `<div class="${cls.join(' ')}" data-notes="1"><div class="h"><span class="sl">${esc(notesPlace)}</span><b>${esc(c.name)}</b><span class="st">${esc(st)}</span></div>${now}${dropped}${body}</div>`;
-}
-
 // A card's live view of its session's screen, from this page's own terminal
 // for it: the rows around the cursor, as low on the screen as still shows
 // the cursor, so a Claude Code session shows its last lines, the prompt box
-// and the status line, and the notes the lines being edited. Filled in by
+// and the status line, and an editor the lines being edited. Filled in by
 // fillLive, apart from the card's own drawing, so that a keystroke redraws
 // only this.
 const live = new Set();
@@ -410,7 +391,8 @@ function put(id, html) {
 
 function draw() {
   const staged = cards.get(d.stage);
-  const n = d.stage === d.notes ? notesPlace : d.slots.indexOf(d.stage) + 1;
+  const at = d.slots.indexOf(d.stage);
+  const n = at < 0 ? '' : placeAt(at);
   const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
@@ -419,20 +401,20 @@ function draw() {
   $('strip-off').hidden = !!d.strip;
 
   const html = d.slots.map((id, i) => {
-    const slot = i + 1;
+    const place = placeAt(i);
     const cls = ['card'];
-    if (id == null) return `<div class="${cls.concat('hole').join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><span class="dim">empty</span></div></div>`;
+    if (id == null) return `<div class="${cls.concat('hole').join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><span class="dim">empty</span></div></div>`;
     const c = cards.get(id);
-    if (!c) return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${esc(id)}</b></div></div>`;
+    if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
       if (d.moving) cls.push('moving');
-      return `<div class="${cls.join(' ')}" data-slot="${slot}"><div class="h"><span class="sl">${slot}</span><b>${name}</b><span class="st">on the stage</span></div></div>`;
+      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${name}</b><span class="st">on the stage</span></div></div>`;
     }
     if (c.needsYou) cls.push('needs');
-    // Its slot rang the bell off the stage: marked until staged.
+    // Its terminal rang the bell off the stage: marked until staged.
     const rung = d.rung?.includes(id);
     if (rung) cls.push('rung');
     const bell = rung ? '<span class="bell">🔔</span> ' : '';
@@ -455,30 +437,34 @@ function draw() {
       : c.stale
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart: ${esc(c.stale[0])}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
-    const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     const st = typing ? 'typing here' : LABEL[c.state] || c.state;
-    if (c.kind === 'shell') {
-      return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span></div>
-      <div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>${droppedNote(id)}${failed}${tail}
+    // A shell's card shows its last lines and an editor's the lines around
+    // its cursor, always: both are what its screen holds. A session's shows
+    // its summary, and its screen's last lines when opened or typed into.
+    if (c.kind === 'shell' || c.kind === 'editor') {
+      const where = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : `<div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>`;
+      return `<div class="${cls.join(' ')} plain" data-place="${place}">
+      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span></div>
+      ${where}${droppedNote(id)}${failed}${c.state === 'gone' ? '' : liveTail(id)}
     </div>`;
     }
-    return `<div class="${cls.join(' ')}" data-slot="${slot}">
-      <div class="h"><span class="sl">${slot}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
+    const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    return `<div class="${cls.join(' ')}" data-place="${place}">
+      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>
       <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
-  put('slots', html.join('') + notesCard());
+  put('places', html.join(''));
   fillLive();
 }
 
-// A click on a card types into its session, and a second click, or one on
+// A click on a card types into its terminal, and a second click, or one on
 // the stage, comes back; a drag that selects text in a card is no click.
-$('slots').addEventListener('click', (e) => {
+$('places').addEventListener('click', (e) => {
   const el = e.target.closest('.card');
   if (!el || window.getSelection().toString()) return;
-  window.desk.click(el.dataset.notes ? 0 : Number(el.dataset.slot), 'type');
+  window.desk.click(Number(el.dataset.place), 'type');
   focusTyping();
 });
 $('stage-wrap').addEventListener('mousedown', () => d.typing && window.desk.click(null, 'untype'));
@@ -513,14 +499,14 @@ document.addEventListener(
     e.stopPropagation();
     dropMark(null);
     const card = dropCard(e);
-    const slot = !card ? null : card.dataset.notes ? 0 : Number(card.dataset.slot);
-    const id = slot == null ? d.stage : slot === 0 ? d.notes : d.slots[slot - 1];
+    const place = card ? Number(card.dataset.place) : null;
+    const id = place == null ? d.stage : idAt(place);
     const files = [...e.dataTransfer.files];
     const paths = files.map((f) => window.desk.pathOf(f)).filter(Boolean);
     const text = files.length ? '' : e.dataTransfer.getData('text/plain');
     const term = terms.get(id)?.term;
     const data = input && term ? input.pasteData(input.dropText({ paths, text }), term.modes.bracketedPasteMode) : '';
-    window.desk.drop({ slot, id, data, files: paths.length, unread: files.length - paths.length, chars: paths.length ? 0 : text.length });
+    window.desk.drop({ place, id, data, files: paths.length, unread: files.length - paths.length, chars: paths.length ? 0 : text.length });
   },
   true,
 );

@@ -15,7 +15,7 @@
 // Keys are taken in `before-input-event`, before the page sees them, by
 // physical position (lib/keys.mjs). Everything else goes to the stage.
 // --log-keys appends every press with Ctrl, Opt or Cmd held, every Tab and
-// every plain key the window takes (a move's slot key) to F as NDJSON, with
+// every plain key the window takes (a move's place key) to F as NDJSON, with
 // the action it made; plain typing and lone modifiers are never logged. The
 // log goes to the file only, never on screen.
 // --shot draws the window at WxH (in CSS px; --scale sets the pixels per
@@ -39,8 +39,9 @@ import { startServer, defaultDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, NOTES_KEY, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
+import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
@@ -175,7 +176,7 @@ function updateLine() {
 }
 
 // Comes forward and takes focus: the owner asked for it (the launcher, a
-// jump from the notes). A screenshot run only logs it.
+// jump from an editor). A screenshot run only logs it.
 function front(why) {
   log('window-front', { why, shot: !!shot });
   if (shot || !win || win.isDestroyed()) return;
@@ -185,14 +186,14 @@ function front(why) {
 
 let d = desk.empty();
 try {
-  d = { ...d, ...JSON.parse(fs.readFileSync(deskFile, 'utf8')), moving: false, said: null };
+  d = { ...d, ...desk.fromSaved(JSON.parse(fs.readFileSync(deskFile, 'utf8')), NOTES_ID), moving: false, said: null };
 } catch {}
 let win = null;
 let server = null;
 let grid = null;
 let lastCards = [];
 // The pty watched for each session id, by pid: a session started again
-// under the same id (the notes after the editor quits, a restore) is a new
+// under the same id (a restore, a shell after an old notes pty) is a new
 // pty to watch.
 const watched = new Map();
 
@@ -200,7 +201,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 2, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung }), { mode: 0o600 });
 }
 
 function placement() {
@@ -294,7 +295,6 @@ async function connectServer() {
 // Server events are the pty views asked for with `watch`: a ring, then data.
 function onServerEvent(m) {
   if (m.ev === 'ring' || m.ev === 'data' || m.ev === 'exit' || m.ev === 'gone') toPage('pty', m);
-  if (m.ev === 'exit' && m.id === d.notes) update(desk.notesExited(d));
 }
 
 async function attach() {
@@ -336,8 +336,7 @@ async function poll() {
     lastAskAt = a.at;
     onAsk(a);
   }
-  const ids = r.cards.filter((c) => c.kind !== 'notes').map((c) => c.id);
-  const notesId = r.cards.find((c) => c.kind === 'notes')?.id ?? null;
+  const ids = r.cards.map((c) => c.id);
   // A session gone with the holder has no pty to watch until it is restored;
   // a closed one none at all.
   for (const id of watched.keys()) if (!r.cards.some((c) => c.id === id)) watched.delete(id);
@@ -351,7 +350,7 @@ async function poll() {
   // else the last restore's account until it is clicked away.
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   toPage('account', r.gone ? { gone: r.gone } : unseen);
-  let next = desk.place(d, ids, notesId);
+  let next = desk.place(d, ids);
   if (stageNext && next.slots.includes(stageNext)) {
     next = desk.stageId(next, stageNext);
     stageNext = null;
@@ -393,23 +392,23 @@ function onInput(event, input) {
     const next = desk.apply(d, a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
-    log('key', { action: a.type, what: a.what, slot: a.slot, dir: a.dir, stage: d.stage });
+    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage });
     if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
     if (a.type === 'restart') restartStaged();
     if (a.type === 'update') runUpdate();
     if (a.type === 'holder') holderConfirmed(again);
-    if (a.type === 'new') newSlot();
+    if (a.type === 'new') newTerminal();
     if (a.type === 'close') closeStaged();
   }
   logKey(input, a);
 }
 
-// Cmd + t: a new slot, a shell in the staged slot's folder, staged once the
+// Cmd + t: a new terminal, a shell in the staged terminal's folder, staged once the
 // next poll gives it its place. What is typed meanwhile goes to it, in
 // order, once it exists (lib/stage.mjs, typeahead).
 let stageNext = null;
 const ahead = typeahead();
-async function newSlot() {
+async function newTerminal() {
   ahead.start();
   let id = null;
   try {
@@ -429,13 +428,13 @@ async function newSlot() {
   }
 }
 
-// Cmd + w, Cmd + w: the staged slot closes, ending what runs there, and the
-// next slot takes the stage.
+// Cmd + w, Cmd + w: the staged terminal closes, ending what runs there, and the
+// next terminal takes the stage.
 async function closeStaged() {
   const id = d.stage;
-  if (id == null || id === d.notes) return;
+  if (id == null) return;
   const name = lastCards.find((x) => x.id === id)?.name || id;
-  const next = desk.cycle(d, 1).stage;
+  const next = desk.neighbour(d, id);
   say(`closing ${name}…`);
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
@@ -459,7 +458,6 @@ async function armed(what) {
   if (what === 'close') {
     const c = lastCards.find((x) => x.id === d.stage);
     if (!c) return hold('nothing on the stage to close');
-    if (c.kind === 'notes') return hold("the notes don't close · any key goes on");
     return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id} · any other key cancels`);
   }
   if (what === 'restart') {
@@ -597,6 +595,14 @@ ipcMain.on('input', (_e, { id, data }) => {
   if (!server) return dropped(id, data, 'no server');
   if (!watched.has(id)) return dropped(id, data, 'session not shown');
   if (id !== d.stage && id !== d.typing && !focus) return dropped(id, data, 'not on the stage or typed into');
+  // A terminal whose process ended takes nothing: said in the stage's head,
+  // so typing never vanishes without a word.
+  const c = lastCards.find((x) => x.id === id);
+  if (!focus && (c?.state === 'exited' || c?.state === 'gone')) {
+    dropped(id, data, c.state);
+    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${c.name || id} has ended: typing goes nowhere · ${c.state === 'gone' ? 'restore brings it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
+    return;
+  }
   if (!focus && typed?.id === id) (typed.keys++, (typed.chars += data.length));
   send(id, data);
 });
@@ -611,8 +617,8 @@ ipcMain.on('size', async (_e, { box, cell }) => {
   for (const id of watched.keys()) await server?.request({ op: 'resize', id, ...grid }).catch(() => {});
 });
 
-ipcMain.on('click', (_e, { slot, kind, at }) => {
-  if (kind === 'type') typeInto(slot);
+ipcMain.on('click', (_e, { place, kind, at }) => {
+  if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
   // The restore account stays until clicked away.
   if (kind === 'account') {
@@ -630,14 +636,14 @@ ipcMain.on('click', (_e, { slot, kind, at }) => {
 
 // A click on a card: its session takes the typing, or gives it back when it
 // had it. One without a pty to type into says so instead.
-function typeInto(slot) {
-  const id = slot === 0 ? d.notes : d.slots[slot - 1];
+function typeInto(place) {
+  const id = desk.idAt(d, place);
   const c = lastCards.find((x) => x.id === id);
   if (id != null && id !== d.typing && id !== d.stage && (!c || c.state === 'gone' || !watched.has(id))) {
     log('card-typing-refused', { id, state: c?.state ?? null });
     return say(`${c?.name || id} is not running${c?.state === 'gone' ? '; restore brings it back' : ''}`);
   }
-  update(desk.apply(d, { type: 'type', slot }));
+  update(desk.apply(d, { type: 'type', place }));
 }
 
 // A link Cmd + clicked in a terminal, opened in the default browser or mail
@@ -664,12 +670,12 @@ ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
 // by how many files, or characters of text, and where, never what.
 ipcMain.on('drop', (_e, m) => {
   usedAt = Date.now();
-  const { slot = null, id = null, data = '', files = 0, unread = 0, chars = 0 } = m ?? {};
-  const where = slot == null ? d.stage : slot === 0 ? d.notes : (d.slots[slot - 1] ?? null);
+  const { place = null, id = null, data = '', files = 0, unread = 0, chars = 0 } = m ?? {};
+  const where = place == null ? d.stage : desk.idAt(d, place);
   const target = where != null && where === d.stage ? 'stage' : where != null && where === d.typing ? 'typing' : 'card';
-  const fields = { slot, id: where, target, files, unread, chars };
+  const fields = { place, id: where, target, files, unread, chars };
   const refuse = (why, text) => (log('drop', { ...fields, refused: why }), say(text));
-  if (where == null) return refuse('nothing there', slot == null ? 'nothing on the stage to drop into' : `place ${slot} is empty`);
+  if (where == null) return refuse('nothing there', place == null ? 'nothing on the stage to drop into' : `place ${place} is empty`);
   if (where !== id) return refuse('desk changed', 'the desk changed under the drop; drop again');
   const c = lastCards.find((x) => x.id === where);
   if (!c || c.state === 'gone' || !watched.has(where)) return refuse('not running', `${c?.name || where} is not running`);
@@ -753,7 +759,7 @@ function createWindow() {
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
     sendLook();
-    toPage('legend', { notes: NOTES_KEY, strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY });
     toPage('desk', d);
     shownLine = null;
     updateLine();
@@ -767,7 +773,7 @@ function createWindow() {
   });
   win.loadFile(path.join(here, 'index.html'));
   // Takes focus only when started to (--focus: the launcher, a jump from
-  // the notes); otherwise it is clicked into when wanted, so nobody's
+  // an editor); otherwise it is clicked into when wanted, so nobody's
   // typing lands in it by surprise.
   win.once('ready-to-show', () => {
     log('window-shown', { ms: ms(), shot: !!shot, focus: !!opt.focus, bounds: win.getBounds() });
@@ -840,7 +846,7 @@ function recordFrames(framesDir, t0) {
     let replaced = 0;
     new MutationObserver((ms) => { for (const m of ms) replaced += m.addedNodes.length; }).observe(document.body, { childList: true, subtree: true });
     setInterval(() => {
-      const anims = document.getAnimations().map((a) => (a.animationName || a.transitionProperty) + ' ' + (a.effect?.target?.closest?.('[data-slot]')?.dataset.slot ?? a.effect?.target?.id ?? ''));
+      const anims = document.getAnimations().map((a) => (a.animationName || a.transitionProperty) + ' ' + (a.effect?.target?.closest?.('[data-place]')?.dataset.place ?? a.effect?.target?.id ?? ''));
       window.__frames.push({ at: Date.now(), anims, replaced });
       replaced = 0;
     }, 50);
@@ -882,7 +888,7 @@ async function clipboardCheck() {
 }
 
 async function takeShot() {
-  if (opt.open) d = { ...d, open: opt.open.split(',').map((n) => d.slots[Number(n) - 1]).filter(Boolean) };
+  if (opt.open) d = { ...d, open: opt.open.split(',').map((n) => desk.idAt(d, Number(n))).filter(Boolean) };
   toPage('desk', d);
   let pressedAt = null;
   const framesDir = opt.frames && path.resolve(opt.frames);

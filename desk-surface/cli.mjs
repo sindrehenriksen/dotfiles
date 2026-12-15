@@ -6,9 +6,9 @@
 //   cli.mjs open   --dir D --cwd C [--seat S] [--resume ID] [--name N]
 //                  [--prompt P] [--id X]        a Claude Code session, started as
 //                                               a terminal on this seat starts one,
-//                                               in a slot whose shell stays; the
+//                                               in a terminal whose shell stays; the
 //                                               seat defaults to $CLAUDE_CONFIG_DIR
-//   cli.mjs shell  --dir D [--cwd C] [--id X]   a new slot, its shell starting nothing
+//   cli.mjs shell  --dir D [--cwd C] [--id X]   a new terminal, its shell starting nothing
 //   cli.mjs spawn  --dir D --id X --config C [--settings F] [--root R]
 //                                               a scratch Claude Code session
 //   cli.mjs list   --dir D
@@ -22,7 +22,7 @@
 //                                               fixture test/fixtures/N.json
 //                                               (scratch sessions only)
 //   cli.mjs keys   --dir D --id X --data JSON   raw keystrokes (a JSON string)
-//   cli.mjs kill   --dir D --id X               close a slot, ending what runs there
+//   cli.mjs kill   --dir D --id X               close a terminal, ending what runs there
 //   cli.mjs stop   --dir D                      end every session and the holder
 //   cli.mjs restore --dir D [--ids X,Y]         bring back what the restore file
 //                                               has and the holder does not,
@@ -43,7 +43,7 @@
 //                                               that would start again for
 //                                               the key
 //   cli.mjs restart --dir D (--id X | --session SID) [--force]
-//                                               end its claude, which the slot's
+//                                               end its claude, which the terminal's
 //                                               shell resumes in place, unsent
 //                                               text put back; --force over
 //                                               subagents still running

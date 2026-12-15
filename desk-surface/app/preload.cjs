@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('desk', {
   },
   input: (id, data) => ipcRenderer.send('input', { id, data }),
   size: (box, cell) => ipcRenderer.send('size', { box, cell }),
-  click: (slot, kind, at) => ipcRenderer.send('click', { slot, kind, at }),
+  click: (place, kind, at) => ipcRenderer.send('click', { place, kind, at }),
   copy: (text) => ipcRenderer.send('copy', text),
   note: (event, fields) => ipcRenderer.send('note', { event, fields }),
   drop: (msg) => ipcRenderer.send('drop', msg),

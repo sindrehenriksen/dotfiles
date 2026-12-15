@@ -1,4 +1,4 @@
-// The restore file: enough per session to bring it back after the holder
+// The restore file: enough per terminal to bring it back after the holder
 // is gone (a crash, a Mac restart), by `cli.mjs restore` or by hand. The
 // server keeps it current; nothing reads it while things run.
 //
@@ -6,7 +6,8 @@
 //   { sessions: { <id>: {
 //       id, sessionId   the desk's id, and Claude Code's (its transcript)
 //       cwd, seat       the directory, and the config dir it runs under
-//       slot            its numbered place in the window, as last told
+//       slot            its numbered place in the window, as last told:
+//                       1 to 9, 0 (the tenth), then 11 and up
 //       name            the session's name, as its card last read it
 //       unsent          the prompt box's text, as last read off screen
 //       unsentAt        when that was read
@@ -16,8 +17,11 @@
 //       env             { set, unset }: how its environment differed from
 //                       a fresh login shell's base (sessionEnv), names
 //                       only for what it dropped
-//       kind            'claude', or 'shell' for a plain shell (no
-//                       session id; comes back in `cwd`, kept current)
+//       kind            'claude'; 'shell' for a plain shell (no
+//                       session id; comes back in `cwd`, kept current);
+//                       'editor' for vim or nvim on a file in its shell
+//       editing         an editor's { cmd, file }: what comes back, in a
+//                       shell in `cwd` (lib/editor.mjs)
 //       state, stateTool, stateAt
 //                       what its card last said it was doing (and the
 //                       tool, for a permission prompt): what a restore
@@ -55,7 +59,10 @@ export function save(dir, sessions) {
   fs.renameSync(tmp, file);
 }
 
-const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : rec?.id);
+// A record of a Claude Code session; one from before kinds were kept is one.
+export const isClaude = (rec) => (rec?.kind ?? 'claude') === 'claude';
+
+export const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : rec?.kind === 'editor' && rec.editing?.file ? path.basename(rec.editing.file) : rec?.id);
 
 // An exit that reads as the owner's /exit rather than a kill: code 0, no
 // signal (SIGTERM, as at a logout, exits 143).
@@ -71,7 +78,7 @@ export const comesBack = (rec) => !rec.closed && !isEnd(rec.exited);
 // a restart: `restore` brings it back); null when the desk does not have
 // it. What the session tools ask before acting on a Ghostty tab.
 export function where(records, sessionId, running = new Set()) {
-  const recs = Object.values(records).filter((r) => r.kind !== 'shell' && r.sessionId === sessionId);
+  const recs = Object.values(records).filter((r) => isClaude(r) && r.sessionId === sessionId);
   const live = recs.find((r) => running.has(r.id));
   if (live) return { id: live.id, state: 'running' };
   const back = recs.find(comesBack);
@@ -86,9 +93,12 @@ export function runningId(records, sessionId, running) {
   return w?.state === 'running' ? w.id : null;
 }
 
-// What a session loses with its process, from the state it was last in.
+// What a terminal loses with its process, from the state it was last in.
+// An editor's unsaved edits are in its swap file, which it asks about when
+// it comes back.
 export function lostOf(rec) {
   if (rec.kind === 'shell') return 'what ran in it';
+  if (rec.kind === 'editor') return null;
   if (rec.state === 'working') return 'a turn in progress';
   if (rec.state === 'permission') return `a permission prompt${rec.stateTool ? ` for ${rec.stateTool}` : ''}`;
   if (rec.state === 'choice') return 'a question it asked';
@@ -114,9 +124,10 @@ export function account(results, records) {
       notBack.push(`${name} (${r.refused || r.error})`);
       continue;
     }
-    const where = rec.slot ? `in ${rec.slot}` : 'in no place';
+    const where = rec.slot != null ? `in ${rec.slot}` : 'in no place';
     const dir = rec.kind === 'shell' && rec.cwd ? ` (${path.basename(rec.cwd)})` : '';
-    back.push(`${name} ${where}${dir}${r.restored === true ? ' (text put back)' : ''}`);
+    const asks = r.asks ? ` (asks: ${r.asks})` : '';
+    back.push(`${name} ${where}${dir}${r.restored === true ? ' (text put back)' : ''}${asks}`);
     const parts = [lostOf(rec), r.restored === false ? 'unsent text, kept on its card' : null].filter(Boolean);
     if (parts.length) lost.push(`${name}: ${parts.join(' and ')}`);
   }
@@ -124,14 +135,14 @@ export function account(results, records) {
   return [back.length && `back: ${back.join(', ')}`, notBack.length && `not back: ${notBack.join(', ')}`, lost.length && `lost: ${lost.join('; ')}`].filter(Boolean).join(' · ');
 }
 
-// What the window says while sessions are gone with the holder: what is
+// What the window says while terminals are gone with the holder: what is
 // lost, what a restore puts back, and the command.
 export function goneLine(gone, command) {
   const n = gone.length;
   const lost = gone.map((rec) => [rec, lostOf(rec)]).filter(([, l]) => l).map(([rec, l]) => `${nameOf(rec)}: ${l}`);
   const saved = gone.filter((rec) => rec.unsent || rec.unrestored).map(nameOf);
   return [
-    `${n} ${n === 1 ? 'session' : 'sessions'} stopped with the holder.`,
+    `${n} ${n === 1 ? 'terminal' : 'terminals'} stopped with the holder.`,
     lost.length ? `Lost: ${lost.join('; ')}.` : 'Nothing lost.',
     saved.length ? `Unsent text is saved for ${saved.join(', ')} and goes back.` : null,
     `${command} brings ${n === 1 ? 'it' : 'them'} back.`,
@@ -160,6 +171,6 @@ export function envFrom(delta, base = process.env) {
 // (server.mjs, startedRecord).
 export function sessionEnv(rec, env = process.env) {
   const out = envFrom(rec.env ?? { set: {}, unset: [] }, loginBase(env));
-  if (rec.kind !== 'shell' && rec.seat) out.CLAUDE_CONFIG_DIR = rec.seat;
+  if (isClaude(rec) && rec.seat) out.CLAUDE_CONFIG_DIR = rec.seat;
   return out;
 }

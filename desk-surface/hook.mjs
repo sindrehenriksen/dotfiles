@@ -5,7 +5,7 @@
 // notification type, tool name, ids, the session's seat, directory and
 // transcript path, and why it started or ended go in, never a tool's input.
 // The seat and paths are how the server learns a session `claude` typed in
-// a slot runs, which it then resumes there on a restore; the shell the
+// a terminal runs, which it then resumes there on a restore; the shell the
 // owner's `claude` function started it from, and where that shell looks for
 // a restart marker, are how a restart resumes it in that shell
 // (lib/restart.mjs).

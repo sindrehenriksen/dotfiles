@@ -36,7 +36,7 @@ if (cmd === 'start') {
     root = path.resolve(opt.root);
     fs.mkdirSync(root, { recursive: false, mode: 0o700 });
   } else root = scratchRoot('desk');
-  scratchNotes(root, [
+  scratchNotes(root, dir, [
     '# Notes',
     '',
     '## Today',

@@ -33,9 +33,9 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
    never seen; the card shows what it holds. */
 .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
 
-/* The slot column fills its height: cards share it, open ones get more, the
+/* The card column fills its height: cards share it, open ones get more, the
    staged session's place shrinks to a row. */
-#slots { width: clamp(320px, 30%, 620px); display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#places { width: clamp(320px, 30%, 620px); display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card { flex: 2 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
 .card.open { flex: 5 1 0; }
 .card.staged, .card.hole { flex: 0 0 auto; }
@@ -61,11 +61,6 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .dim { color: var(--dim); }
 .tail { flex: 1; min-height: 0; overflow: hidden; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); font: 12px/1.35 var(--font); color: #c9c2b4; white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 
-/* The notes sit below the numbered places, and show the top of the file. */
-.card.notes { flex: 2 1 0; min-height: 7em; border-color: #5b6470; }
-.card.notes.open { flex: 5 1 0; }
-.card.notes.staged { flex: 0 0 auto; min-height: 0; border-color: var(--stage); }
-.tail.top { justify-content: flex-start; border-top: none; margin-top: 0; }
 /* A card's live view of its screen: rows as the terminal has them, a long
    one wrapped, a box's rule drawn as a line with its label. */
 .tail.live .cur { background: var(--typing); color: var(--term); }

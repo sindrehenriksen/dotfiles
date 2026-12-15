@@ -41,7 +41,7 @@ test('with the holder gone the window says plainly what is lost and what comes b
   const gone = [recs.s1, { ...recs.s2, unsent: 'half typed' }, recs.s3];
   assert.equal(
     goneLine(gone, 'node cli.mjs restore'),
-    '3 sessions stopped with the holder. Lost: tides: a permission prompt for Bash; s3: a turn in progress. Unsent text is saved for tides and goes back. node cli.mjs restore brings them back.',
+    '3 terminals stopped with the holder. Lost: tides: a permission prompt for Bash; s3: a turn in progress. Unsent text is saved for tides and goes back. node cli.mjs restore brings them back.',
   );
-  assert.equal(goneLine([recs.s1], 'R'), '1 session stopped with the holder. Nothing lost. R brings it back.');
+  assert.equal(goneLine([recs.s1], 'R'), '1 terminal stopped with the holder. Nothing lost. R brings it back.');
 });

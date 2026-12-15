@@ -1,7 +1,7 @@
-// Restarting a Claude Code session in its slot, the parts that decide
+// Restarting a Claude Code session in its terminal, the parts that decide
 // rather than act (server.mjs, restartSession and autoRestart, acts).
 //
-// A slot is a terminal, and a restart ends only the claude process in it:
+// Every place holds a terminal, and a restart ends only the claude process in it:
 // before the signal the server leaves a marker for the shell that started
 // claude through the owner's `claude` function, which, once claude has
 // ended, reads it and runs the resume there, in the same shell (the
@@ -44,7 +44,7 @@ export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt
   return null;
 }
 
-// The command the slot's shell runs to resume the session: in its
+// The command the terminal's shell runs to resume the session: in its
 // directory, on its seat, through the `claude` function (which picks the
 // account from the seat and adds the desk's plugin again), with the flags
 // claude was started with that a resume carries (session-stale.sh --flags).
