@@ -16,8 +16,10 @@
 //         "open": 2,                      how many are open
 //         "newest": [                     newest first; the first three show
 //           { "at": "…", "title": "…", "claimedBy": "a name" | null,
-//             "status": "open" | "in progress" | "done" | "live",
-//             "endUsersAffected": true, "url": "https://…" } ] } },
+//             "status": "open" | "looking" | "in progress" | "done" | "live",
+//             "endUsersAffected": true,
+//             "impact": "what a bot judged it does, in its words",
+//             "url": "https://…" } ] } },
 //     "usage": {
 //       "title": "what is counted", "url": "https://…",
 //       "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } }
@@ -27,7 +29,7 @@
 
 export const VERSION = 1;
 const STATUS = new Set(['ok', 'degraded', 'down']);
-const ALERT_STATUS = new Set(['open', 'in progress', 'done', 'live']);
+const ALERT_STATUS = new Set(['open', 'looking', 'in progress', 'done', 'live']);
 
 const text = (v, max = 160) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const time = (v) => {
@@ -67,6 +69,7 @@ export function parse(raw, now = Date.now()) {
         claimedBy: text(x.claimedBy, 40),
         status: ALERT_STATUS.has(x.status) ? x.status : 'open',
         endUsersAffected: x.endUsersAffected === true,
+        impact: text(x.impact),
         url: link(x.url),
       }));
     out.health = {

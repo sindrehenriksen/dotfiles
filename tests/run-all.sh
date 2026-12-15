@@ -76,6 +76,7 @@ BASH_SUITES=(
 	nvim/tests/desk-validate-test.sh
 	nvim/tests/desk-follow-test.sh
 	nvim/tests/desk-slack-text-test.sh
+	nvim/tests/desk-alerts-test.sh
 	claude/tests/close-session-test.sh
 	claude/tests/restart-session-test.sh
 	claude/tests/ghostty-update-test.sh

@@ -972,8 +972,9 @@ function adoptSession(rec, sid) {
 // autoRestartIdleMinutes (60), staleCheckSeconds (60), autoUpdate (true),
 // autoUpdateQuietMinutes (5), dashboardSource (a file, relative to the
 // state dir or absolute, or an http(s) URL; none by default),
-// dashboardEverySeconds (60) }. Read on each use, so a change applies
-// without a restart.
+// dashboardEverySeconds (60), alerts (the alerts tile from Slack, read
+// by claude/desk-alerts, which says what it takes; none by default) }. Read
+// on each use, so a change applies without a restart.
 function settings() {
   let s = {};
   try {
@@ -987,6 +988,8 @@ function settings() {
     quietMs: (s.autoUpdateQuietMinutes ?? 5) * 60000,
     dashboard: s.dashboardSource ?? null,
     dashboardMs: Math.max(10, Number(s.dashboardEverySeconds) || 60) * 1000,
+    alerts: Array.isArray(s.alerts?.channels) && s.alerts.channels.length ? s.alerts : null,
+    alertsMs: Math.max(2, Number(s.alerts?.everyMinutes) || 10) * 60000,
   };
 }
 
@@ -1067,8 +1070,20 @@ async function readTiles(force = false) {
         error = e.message;
       }
     }
+    // The alerts' health stands in for the dashboard's.
+    if (set.alerts) {
+      let health = { title: 'alerts', status: null, summary: 'not read yet', url: null, open: 0, newest: [] };
+      try {
+        const a = tiles.parse(await fs.promises.readFile(alertsFile, 'utf8'));
+        if (a.error) throw new Error(a.error);
+        if (a.health) health = a.health;
+      } catch (e) {
+        if (e.code !== 'ENOENT') health = { ...health, summary: `alerts.json: ${e.message}` };
+      }
+      data = { ...(data ?? {}), health };
+    }
     const seats = await readSeats().catch((e) => (log('seats-failed', { error: e.message }), null));
-    const next = { source: src ? (src.url ?? src.file ?? set.dashboard) : null, data, error, seats };
+    const next = { source: src ? (src.url ?? src.file ?? set.dashboard) : set.alerts ? 'alerts' : null, data, error, seats };
     const { version, readAt, ...was } = tileState;
     if (JSON.stringify(next) !== JSON.stringify(was)) {
       if (next.error !== was.error) log('tiles', { source: next.source, error: next.error ?? undefined });
@@ -1077,6 +1092,30 @@ async function readTiles(force = false) {
   } finally {
     tilesRunning = false;
   }
+}
+
+// The alerts tile's reads (claude/desk-alerts): every alerts.everyMinutes
+// (10) while a window is open, never two at once. Its line of counts and
+// cost is logged; it writes no message text, nor does this.
+const alertsBin = process.env.DESK_SURFACE_ALERTS_BIN || path.join(here, '..', 'claude', 'desk-alerts');
+const alertsFile = path.join(dir, 'alerts.json');
+let alertsRunning = false;
+let alertsRanAt = 0;
+function readAlerts() {
+  const set = settings();
+  if (!set.alerts || alertsRunning || !windowUp() || Date.now() - alertsRanAt < set.alertsMs) return;
+  alertsRunning = true;
+  alertsRanAt = Date.now();
+  const t0 = Date.now();
+  execFile('/bin/bash', [alertsBin, '--dir', dir], { timeout: 15 * 60000, encoding: 'utf8', maxBuffer: 1 << 20 }, (err, stdout) => {
+    alertsRunning = false;
+    let said = {};
+    try {
+      said = JSON.parse(stdout.trim().split('\n').at(-1) || '{}');
+    } catch {}
+    log('alerts', { ms: Date.now() - t0, code: err ? (err.code ?? err.signal) : 0, ...said });
+    readTiles(true).catch((e) => logError('tiles-error', e));
+  });
 }
 
 // Why a session is worth restarting, as claude/session-stale.sh says
@@ -1686,4 +1725,5 @@ setInterval(async () => {
 }, 5000);
 setInterval(() => !exiting && readTiles().catch((e) => logError('tiles-error', e)), 5000);
 readTiles(true).catch((e) => logError('tiles-error', e));
+setInterval(() => !exiting && readAlerts(), 30000);
 setInterval(() => !exiting && autoUpdate().catch((e) => logError('auto-update-error', e)), AUTO_UPDATE_EVERY_MS);

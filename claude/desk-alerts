@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# desk-alerts: the desk surface's alerts tile, read from Slack through the
+# account's own Slack connector (desk-surface/README.md, "Tiles"). The
+# desk surface's server runs it on a timer while its window is open.
+#
+#   desk-alerts --dir <desk surface state dir>
+#
+# Reads the `alerts` block of <dir>/settings.json:
+#   channels        the channel ids to read (required)
+#   lookbackHours   how far back an alert counts (168)
+#   model           the read call's model (haiku)
+#   configDir       the Claude config dir whose Slack connector reads
+#                   ($CLAUDE_CONFIG_DIR, else ~/.claude)
+#   workspaceUrl    https://<workspace>.slack.com, for links to the alerts
+#   maxBudgetUsd    the spend ceiling per call (1)
+#   timeoutSeconds  per call (300)
+#   connectorUrl, channelTool, threadTool, reactionsTool
+#                   the connector and its read tools (claude.ai's Slack)
+# and writes <dir>/alerts.json, in the tile contract (desk-surface/lib/
+# tiles.mjs) with health only, and its own state, <dir>/alerts-state.json.
+# Prints one line of JSON for the server's log: how many alerts, how many
+# open, what else the channels held by kind, the reads that failed and the
+# cost. Never a message's text. Exits 1 when a read failed (what it would
+# have said is kept from the last run), 2 when it cannot run.
+#
+# Read-only: one restricted call reads the channels, a second, when needed,
+# the reactions and threads that moved (desk-lib/slack-read.sh), every
+# read pinned by the deny hook to arguments built here.
+set -u
+
+_src="${BASH_SOURCE[0]}"
+while [ -h "$_src" ]; do
+	_dir="$(cd -P "$(dirname "$_src")" && pwd)"
+	_src="$(readlink "$_src")"
+	[[ "$_src" != /* ]] && _src="$_dir/$_src"
+done
+here="$(cd -P "$(dirname "$_src")" && pwd)"
+
+dir=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--dir) [ $# -ge 2 ] || break; dir="$2"; shift 2 ;;
+		*) break ;;
+	esac
+done
+if [ -z "$dir" ] || [ $# -gt 0 ] || [ ! -d "$dir" ]; then
+	sed -n '5,7p' "$here/desk-alerts" | sed 's/^#   //' >&2
+	exit 2
+fi
+settings="$(jq -c '.alerts // {}' "$dir/settings.json" 2> /dev/null)" || settings='{}'
+if ! jq -e '(.channels | type) == "array" and (.channels | length) > 0 and all(.channels[]; type == "string" and test("^[CG][A-Z0-9]{6,}$"))' > /dev/null <<< "$settings"; then
+	echo '{"error":"alerts.channels in settings.json is not a list of channel ids"}'
+	exit 2
+fi
+
+# The desk runner's helpers keep their scratch and logs under the surface's
+# state dir, never desk's own.
+unset DESK_SCRATCH_ROOT DESK_RUNS_ROOT DESK_LOG_DIR DESK_LOCK_ROOT DESK_DENY_HOOK_SCRIPT
+export DESK_STATE_DIR="$dir/alerts-run"
+export DESK_CONFIG=""
+for f in common timeout model-call tool-results steps slack-read; do
+	# shellcheck disable=SC1090
+	source "$here/desk-lib/$f.sh"
+done
+
+work="$(desk_scratch_dir alerts)"
+trap 'rm -rf "$work"' EXIT
+# The run's own copy of the hook, so a pull mid-run cannot change it.
+cp "$DESK_LIB_DIR/deny-unlisted-tool.sh" "$work/deny-unlisted-tool.sh" || { echo '{"error":"no deny hook"}'; exit 2; }
+export DESK_DENY_HOOK_SCRIPT="$work/deny-unlisted-tool.sh"
+export CLAUDE_CONFIG_DIR
+CLAUDE_CONFIG_DIR="$(jq -r '.configDir // empty' <<< "$settings")"
+CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR/#\~/$HOME}"
+CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-${DESK_ALERTS_CONFIG_DIR:-$HOME/.claude}}"
+
+cfg="$(jq -c --arg prompt "$DESK_LIB_DIR/slack-read-prompt.md" '{
+	channel_tool: (.channelTool // "mcp__claude_ai_Slack__slack_read_channel"),
+	thread_tool: (.threadTool // "mcp__claude_ai_Slack__slack_read_thread"),
+	reactions_tool: (.reactionsTool // "mcp__claude_ai_Slack__slack_get_reactions"),
+	connector_url: (.connectorUrl // "https://mcp.slack.com/*"),
+	prompt: $prompt, model: (.model // "haiku"),
+	max_budget_usd: (.maxBudgetUsd // 1), timeout: (.timeoutSeconds // 300)}' <<< "$settings")"
+
+state="$(cat "$dir/alerts-state.json" 2> /dev/null)"
+jq -e 'type == "object"' > /dev/null 2>&1 <<< "$state" || state='{}'
+jq -n --argjson s "$settings" --argjson state "$state" --argjson now "$(desk_now)" \
+	'{channels: $s.channels, state: $state, now: $now, lookback_hours: ($s.lookbackHours // 168),
+	  workspace_url: ($s.workspaceUrl // null)}' > "$work/input.json"
+: > "$work/slack-uses.jsonl"
+: > "$work/slack-results-raw.jsonl"
+
+digest() { # final
+	desk_slack_resolve "$work"
+	jq -c --argjson final "$1" \
+		--slurpfile cp <(desk_slack_pairs "$cfg" "$work" channel) \
+		--slurpfile tp <(desk_slack_pairs "$cfg" "$work" thread) \
+		--slurpfile rp <(desk_slack_pairs "$cfg" "$work" reactions) \
+		'. + {channel_pairs: $cp[0], thread_pairs: $tp[0], reactions_pairs: $rp[0], final: $final}' "$work/input.json" \
+		| jq -c -L "$DESK_LIB_DIR" -f "$DESK_LIB_DIR/alerts-slack.jq" 2> "$work/digest.err"
+}
+
+# The channels, then the reactions and threads they show have moved (a
+# channel read that failed is tried once more with them), then the reading
+# of it all.
+n=0 cost=0 result=""
+for final in false false true; do
+	result="$(digest "$final")"
+	[ -n "$result" ] || break
+	calls="$(jq -c '.calls' <<< "$result")"
+	[ "$final" = true ] || [ "$(jq 'length' <<< "$calls")" -eq 0 ] && break
+	n=$((n + 1))
+	desk_slack_read alerts "$cfg" "$calls" "$work" "$n"
+	c="$(desk_extract_total_cost_usd "$work/slack-$n-stream.jsonl")"
+	cost="$(jq -n --argjson a "$cost" --argjson b "${c:-0}" '$a + $b')"
+done
+if [ -z "$result" ]; then
+	jq -nc --arg e "$(head -c 300 "$work/digest.err" 2> /dev/null)" --argjson cost "$cost" --argjson calls "$n" \
+		'{error: ("the reads could not be worked out: " + $e), calls: $calls, cost: $cost}'
+	exit 2
+fi
+desk_write_atomic "$dir/alerts.json" "$(jq '.tile' <<< "$result")"
+desk_write_atomic "$dir/alerts-state.json" "$(jq '.state' <<< "$result")"
+jq -c --argjson cost "$cost" --argjson calls "$n" '.log + {calls: $calls, cost: $cost}' <<< "$result"
+jq -e '.log.failed | .channels + .reactions + .threads == 0' > /dev/null <<< "$result"

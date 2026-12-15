@@ -47,6 +47,7 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 .health.degraded { background: #4a3d1b; color: var(--ask); }
 .health.down { background: #4a1f1f; color: var(--stopped); }
 .alert.done { opacity: 0.6; }
+.alert.impact { padding-left: 2em; }
 .hurt { color: var(--stopped); font-weight: 600; }
 .bad { color: var(--stopped); }
 .bars { flex: 1; min-height: 20px; display: flex; align-items: flex-end; gap: 2px; }

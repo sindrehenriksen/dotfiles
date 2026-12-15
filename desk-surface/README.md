@@ -102,7 +102,8 @@ The source is JSON, every field optional but `version`:
       "open": 2,
       "newest": [
         { "at": "2026-12-15T08:35:00Z", "title": "…", "claimedBy": "a name or null",
-          "status": "open | in progress | done | live", "endUsersAffected": true, "url": "https://…" }
+          "status": "open | looking | in progress | done | live", "endUsersAffected": true,
+          "impact": "what a bot judged it does", "url": "https://…" }
       ]
     }
   },
@@ -114,7 +115,9 @@ The source is JSON, every field optional but `version`:
 }
 ```
 
-Alerts are newest first and the first three show, each with when, its status, who claimed it and whether end users are affected. Hours are counted up to the last full hour: the one still running is left out, and the last 24 show. Only http and https links are kept (`lib/tiles.mjs`).
+Alerts are newest first and the first three show, each with when, its status, who claimed it and whether end users are affected, and under it a bot's read of its impact where there is one. Hours are counted up to the last full hour: the one still running is left out, and the last 24 show. Only http and https links are kept (`lib/tiles.mjs`).
+
+The health can come from Slack instead: with `alerts` in `settings.json` (`{"channels": ["<channel id>", …]}`, the other keys in `claude/desk-alerts`), the server runs `claude/desk-alerts` every `alerts.everyMinutes` (10) while a window is open, and its health stands in for the dashboard's, whose usage still shows. An alert is a top-level post that says a monitor rule "fired (…)" or starts with `:rotating_light:`; escalations, Slackbot's copies of mails, Service Health notices and reports are left out. Its status is the furthest reaction on it (`:eyes:` looking, `:hammer_and_wrench:` in progress, a check done) and who claimed it is who added that reaction; the bot's read is the headline of an "Ops bot" finding in its thread. The reads are one restricted call to the account's own Slack connector, on haiku unless `alerts.model` says otherwise, pinned by the deny hook to the reads built for it (`claude/desk-lib/slack-read.sh`), plus a second for the reactions and threads that moved since the last run. It writes `alerts.json` in the contract above, open alerts ahead of done ones so one still open is never hidden behind three done, and the log gets its counts and cost (`alerts`), never a message's text.
 
 The seats' line is read from the files the statusline writes (`usage-<seat>.json` under `$XDG_STATE_HOME/claude`), as the statusline shows it: per seat (w1, w2, …) the five-hour and the week's window as time left and share used, with `!` where `claude/usage-pace.sh` says it runs ahead of pace. A seat's file over six hours old says how old.
 

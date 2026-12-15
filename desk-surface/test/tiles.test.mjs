@@ -16,8 +16,8 @@ test('a source of the contract: health with its newest three alerts, usage by fi
         open: 2,
         newest: [
           { at: '2026-12-15T09:15:00Z', title: 'Slow answers', claimedBy: 'Kari', status: 'in progress', endUsersAffected: true, url: 'javascript:alert(1)' },
-          { at: '2026-12-15T06:00:00Z', title: 'Index refresh failed', status: 'weird' },
-          { title: 'Third', status: 'done' },
+          { at: '2026-12-15T06:00:00Z', title: 'Index refresh failed', status: 'weird', impact: '  the nightly index is a day old  ' },
+          { title: 'Third', status: 'looking' },
           { title: 'Fourth' },
         ],
       },
@@ -37,11 +37,11 @@ test('a source of the contract: health with its newest three alerts, usage by fi
   assert.equal(t.health.status, 'degraded');
   assert.equal(t.health.open, 2);
   assert.deepEqual(
-    t.health.newest.map((a) => [a.title, a.claimedBy, a.status, a.endUsersAffected, a.url]),
+    t.health.newest.map((a) => [a.title, a.claimedBy, a.status, a.endUsersAffected, a.impact, a.url]),
     [
-      ['Slow answers', 'Kari', 'in progress', true, null],
-      ['Index refresh failed', null, 'open', false, null],
-      ['Third', null, 'done', false, null],
+      ['Slow answers', 'Kari', 'in progress', true, null, null],
+      ['Index refresh failed', null, 'open', false, 'the nightly index is a day old', null],
+      ['Third', null, 'looking', false, null, null],
     ],
   );
   // The hour still running (09:00) is left out; the rest in order.

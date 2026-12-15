@@ -236,7 +236,9 @@ function healthTile(h) {
       const bits = [esc(a.status), a.claimedBy ? esc(a.claimedBy) : 'unclaimed'].join(' · ');
       const hurt = a.endUsersAffected ? ' <b class="hurt">end users affected</b>' : '';
       const title = a.url ? `<a data-href="${esc(a.url)}">${esc(a.title)}</a>` : esc(a.title);
-      return `<div class="alert ${a.status.replace(' ', '-')}"><span class="dim">${a.at ? tileTime(a.at) : ''} ${bits}</span>${hurt} ${title}</div>`;
+      // A bot's judgement of what it does, in its words and marked as its.
+      const impact = a.impact ? `<div class="alert impact dim">bot's read: ${esc(a.impact)}</div>` : '';
+      return `<div class="alert ${a.status.replace(' ', '-')}"><span class="dim">${a.at ? tileTime(a.at) : ''} ${bits}</span>${hurt} ${title}</div>${impact}`;
     })
     .join('');
   const status = h.status ? `<span class="health ${h.status}">${h.status}</span>` : '';
@@ -253,11 +255,9 @@ function usageTile(u) {
 window.desk.on('tiles', (t) => {
   const parts = [];
   if (!t.source) parts.push('<div class="tile quiet dim">no dashboard source set · dashboardSource in settings.json</div>');
-  else if (t.error) parts.push(`<div class="tile quiet"><span class="bad">dashboard: ${esc(t.error)}</span> <span class="dim">${esc(t.source)}</span></div>`);
-  else {
-    if (t.data.health) parts.push(healthTile(t.data.health));
-    if (t.data.usage) parts.push(usageTile(t.data.usage));
-  }
+  if (t.data?.health) parts.push(healthTile(t.data.health));
+  if (t.data?.usage) parts.push(usageTile(t.data.usage));
+  if (t.error) parts.push(`<div class="tile quiet"><span class="bad">dashboard: ${esc(t.error)}</span> <span class="dim">${esc(t.source)}</span></div>`);
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
   $('tiles').innerHTML = `<div class="row">${parts.join('')}</div>${seats}`;
 });
