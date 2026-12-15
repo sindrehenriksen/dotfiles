@@ -744,6 +744,11 @@ function createWindow() {
       offscreen: shot ? (opt.scale ? { deviceScaleFactor: Number(opt.scale) } : true) : false,
     },
   });
+  // macOS fits a new window to the screen it is made on, the primary one,
+  // whatever bounds it was given: a window saved on a larger screen came
+  // back at the primary screen's size. Set again once it exists, it is fitted
+  // to its own screen.
+  if (placed) win.setBounds(placed.bounds);
   // No remote content: nothing navigates away, nothing opens a window.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -782,7 +787,20 @@ function createWindow() {
     if (shot) return;
     if (opt.focus) front('started to');
     else win.showInactive();
+    checkPlaced();
   });
+}
+
+// Logs a shown window that is not where placement put it, and puts it
+// there once more.
+function checkPlaced() {
+  if (!placed) return;
+  const same = (b) => ['x', 'y', 'width', 'height'].every((k) => b[k] === placed.bounds[k]);
+  const shown = win.getBounds();
+  if (same(shown)) return;
+  win.setBounds(placed.bounds);
+  const after = win.getBounds();
+  log('window-misplaced', { asked: placed.bounds, how: placed.how, shown, after, fixed: same(after) });
 }
 
 // "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
