@@ -11,6 +11,12 @@
       }
     },
     {
+      "context": "Chat",
+      "bindings": {
+        "shift+tab": null
+      }
+    },
+    {
       "context": "Settings",
       "bindings": {
         "enter": "settings:close",
