@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead, ptySize, resizes, ringSizes } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, resizes, ringSizes, strayed } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -79,4 +79,18 @@ test("a ring replays at the sizes it was written at, as far as the server's reco
   assert.deepEqual(ringSizes(known, 1000, 1000), [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }]);
   // Output after the last resize the record knows of.
   assert.deepEqual(ringSizes(known, 1500, 400), [{ at: 0, cols: 120, rows: 40 }]);
+});
+
+test('a pty another window resized is given its size again once the difference has held for two polls', () => {
+  const applied = new Map([['notes', { cols: 144, rows: 66 }], ['c', { cols: 144, rows: 66 }]]);
+  const cards = [{ id: 'notes', cols: 71, rows: 53 }, { id: 'c', cols: 144, rows: 66 }];
+  const first = strayed(cards, applied, new Map());
+  assert.deepEqual(first.heal, []);
+  const second = strayed(cards, applied, first.seen);
+  assert.deepEqual(second.heal, [['notes', '71x53']]);
+  // A redraw nudge, there and back between two polls, is left alone.
+  const nudged = strayed([{ id: 'c', cols: 143, rows: 66 }], applied, new Map());
+  assert.deepEqual(strayed([{ id: 'c', cols: 144, rows: 66 }], applied, nudged.seen).heal, []);
+  // A pty this window has not sized is not its to heal.
+  assert.deepEqual(strayed([{ id: 'x', cols: 10, rows: 5 }], applied, new Map([['x', '10x5']])).heal, []);
 });

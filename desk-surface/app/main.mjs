@@ -43,7 +43,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
-import { isReport, fit, typeahead, ptySize, resizes } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, resizes, strayed } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import { openable } from '../lib/input.mjs';
@@ -284,6 +284,19 @@ function update(next) {
 // Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
 // the stage's, or its card's. Only what changed is resized, once, and the
 // page told the sizes its own terminals take.
+// A pty found at a size other than the one this window gave it is given it
+// again (lib/stage.mjs, strayed).
+let differs = new Map();
+function healSizes(list) {
+  const r = strayed(list, applied, differs);
+  differs = r.seen;
+  for (const [id, found] of r.heal) {
+    const want = applied.get(id);
+    log('pty-size-differs', { id, found, size: `${want.cols}x${want.rows}` });
+    applied.delete(id);
+  }
+}
+
 // A window being dragged to a new size, or a card column settling, resizes
 // once it has held still for a moment (applySoon), not on every frame.
 let sizing = Promise.resolve();
@@ -392,7 +405,17 @@ async function attach() {
     reconnecting = false;
   });
   toPage('status', '');
-  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode }).catch(() => {});
+  // A screenshot run never drives a desk a window is open on: it would
+  // stage, resize and poll as that window's rival.
+  if (shot) {
+    const p = await server.request({ op: 'ping' }).catch(() => null);
+    if (p?.window && !p.window.shot && p.window.pid !== process.pid) {
+      console.error(`shot run refused: a window (pid ${p.window.pid}) is open on ${dir}`);
+      app.exit(3);
+      return;
+    }
+  }
+  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, shot: !!shot }).catch(() => {});
   await tellServer();
 }
 let reconnecting = false;
@@ -445,6 +468,7 @@ async function poll() {
   if (rung.ids.length) onBells(rung.ids);
   lastCards = r.cards;
   toPage('cards', r.cards);
+  healSizes(r.cards);
   await applySizes('poll');
   updateLine();
   if (!poll.first) {

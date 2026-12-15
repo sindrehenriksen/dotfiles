@@ -57,6 +57,26 @@ export function resizes(ids, applied, sizeOf) {
   return out;
 }
 
+// The ptys found at a size other than the one the window gave them
+// (`applied`): another window resized them, or a resize was lost. One is
+// given its size again once the same difference has held for two polls
+// (`seen` from the last call), since the server's redraw nudge
+// (server.mjs, redraw) resizes there and back between two. `cards` carry
+// each pty's size as the server has it. Returns { heal: [[id, found]],
+// seen } for the next call.
+export function strayed(cards, applied, seen) {
+  const heal = [];
+  const next = new Map();
+  for (const c of cards) {
+    const want = applied.get(c.id);
+    if (!want || !Number.isInteger(c.cols) || !Number.isInteger(c.rows) || (c.cols === want.cols && c.rows === want.rows)) continue;
+    const found = `${c.cols}x${c.rows}`;
+    if (seen.get(c.id) === found) heal.push([c.id, found]);
+    else next.set(c.id, found);
+  }
+  return { heal, seen: next };
+}
+
 // Where in a ring the pty changed size, so that a window replaying it
 // draws each stretch at the size it was written at: a shell's output and
 // its prompt, redrawn at each resize, garble when replayed at one size.

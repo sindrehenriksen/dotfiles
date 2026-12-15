@@ -375,7 +375,7 @@ async function recipe(s, kind, params) {
 }
 
 function sessionInfo(s) {
-  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells };
+  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells, cols: s.term.cols, rows: s.term.rows };
 }
 
 // The transcript's last message, re-read only when the file has changed.
@@ -1467,8 +1467,10 @@ async function handle(sock, msg) {
         await exitGracefully(msg.why || 'asked');
         return;
       case 'window-hello':
-        lastWindow = { pid: msg.pid, code: msg.code, polledAt: Date.now() };
-        log('window-hello', { pid: msg.pid });
+        // A screenshot run says so: one never drives a desk a window is
+        // open on (app/main.mjs, attach).
+        lastWindow = { pid: msg.pid, code: msg.code, shot: !!msg.shot, polledAt: Date.now() };
+        log('window-hello', { pid: msg.pid, shot: !!msg.shot });
         return reply({ asks: asks.map((a) => a.at) });
       case 'ask':
         // update: the window checks its own code; show: it stages `id`
