@@ -24,7 +24,9 @@
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
-// before-input-event sees them as typed), which needs no focus. --clipboard
+// before-input-event sees them as typed), which needs no focus;
+// Wheel:x:y:deltaY[:p] is a wheel tick or a trackpad move (main.mjs,
+// press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
@@ -594,6 +596,15 @@ ipcMain.on('click', (_e, { slot, kind, at }) => {
   }
 });
 
+// What the page notes for the log: a scroll gesture's numbers, and nothing
+// it was not asked for.
+const NOTE_FIELDS = { wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'cell', 'dpr'] };
+ipcMain.on('note', (_e, { event, fields }) => {
+  const keys = NOTE_FIELDS[event];
+  if (!keys || !fields) return;
+  log(event, Object.fromEntries(keys.filter((k) => typeof fields[k] === 'number' || (k === 'as' && typeof fields[k] === 'string')).map((k) => [k, fields[k]])));
+});
+
 // The stage's look, read from the Ghostty config each time the page loads
 // (lib/ghostty.mjs), with where it came from in the log.
 function sendLook() {
@@ -680,6 +691,15 @@ function createWindow() {
 // "Text:abc" types abc as characters.
 const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
 function press(spec) {
+  // Wheel:x:y:deltaY, as the page's event has it (negative: up), a wheel
+  // tick as Chromium on macOS makes one; Wheel:x:y:deltaY:p, a trackpad's.
+  if (spec.startsWith('Wheel:')) {
+    const [x, y, dy, p] = spec.slice(6).split(':');
+    const deltaY = -Number(dy);
+    const precise = p === 'p';
+    win.webContents.sendInputEvent({ type: 'mouseWheel', x: Number(x), y: Number(y), deltaX: 0, deltaY, wheelTicksY: precise ? deltaY / 40 : Math.sign(deltaY), hasPreciseScrollingDeltas: precise, canScroll: true });
+    return;
+  }
   if (spec.startsWith('Text:')) {
     for (const ch of spec.slice(5)) win.webContents.sendInputEvent({ type: 'char', keyCode: ch });
     return;

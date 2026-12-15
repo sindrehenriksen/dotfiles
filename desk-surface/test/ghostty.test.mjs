@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { read, parse, featureSettings, themeFile, bellFeatures, FALLBACK } from '../lib/ghostty.mjs';
+import { read, parse, featureSettings, themeFile, bellFeatures, scrollMultiplier, FALLBACK } from '../lib/ghostty.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'ghostty');
 // The fixture stands in for the machine: nothing outside it is looked at.
@@ -86,10 +86,15 @@ test('the bell does what Ghostty\'s bell-features says, on top of its defaults',
   assert.equal(read({ env, exists }).look.bell.attention, true);
 });
 
-test('font-thicken comes from the config, else Ghostty\'s default', () => {
+test('font-thicken and the wheel\'s multiplier come from the config, else Ghostty\'s defaults', () => {
   assert.equal(read({ env, exists }).look.fontThicken, false);
-  const readFile = (f) => fs.readFileSync(f, 'utf8').replace('cursor-style = bar', 'cursor-style = bar\nfont-thicken = true');
-  assert.equal(read({ env, exists, readFile }).look.fontThicken, true);
+  assert.deepEqual(read({ env, exists }).look.scroll, { discrete: 3, precision: 1 });
+  const readFile = (f) => fs.readFileSync(f, 'utf8').replace('cursor-style = bar', 'cursor-style = bar\nfont-thicken = true\nmouse-scroll-multiplier = precision:0.5');
+  const r = read({ env, exists, readFile });
+  assert.equal(r.look.fontThicken, true);
+  assert.deepEqual(r.look.scroll, { discrete: 3, precision: 0.5 });
+  assert.deepEqual(scrollMultiplier('2'), { discrete: 2, precision: 2 });
+  assert.deepEqual(scrollMultiplier('discrete:0,precision:x'), { discrete: 0.01, precision: 1 });
 });
 
 test('a light and dark theme pair picks by the system\'s appearance; a name with a slash is no theme', () => {

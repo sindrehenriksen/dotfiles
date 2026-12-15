@@ -39,8 +39,8 @@ function withLigatures(term) {
 }
 
 // Where xterm.js, left to itself, does not do what Ghostty does: Shift +
-// Return in Claude Code (lib/input.mjs). Until it has loaded, xterm.js's
-// own handling stands.
+// Return in Claude Code, and how far the wheel scrolls (lib/input.mjs).
+// Until it has loaded, xterm.js's own handling stands.
 let input = null;
 import('../lib/input.mjs')
   .then((m) => (input = m))
@@ -75,6 +75,8 @@ function termFor(id) {
     if (e.type === 'keydown') window.desk.input(id, data);
     return false;
   });
+  // Taken before xterm.js's own wheel handling, which never sees it.
+  el.addEventListener('wheel', (e) => wheel(id, term, e), { capture: true, passive: false });
   // Copy-on-select, as Ghostty's copy-on-select says.
   term.onSelectionChange(() => look?.copyOnSelect && term.hasSelection() && window.desk.copy(term.getSelection()));
   t = { term, el };
@@ -82,6 +84,53 @@ function termFor(id) {
   if (id === d.stage) show();
   measure();
   return t;
+}
+
+// The wheel and the trackpad scroll as far as they do in Ghostty, in each of
+// its three ways (lib/input.mjs). A wheel report goes through xterm.js's own
+// encoder, for the encoding the program asked for; that and the pointer's
+// cell are internal API, as cellSize's cell is, and without them the event
+// stays xterm.js's. Sideways and Shift scrolling stay xterm.js's too.
+const wheelLeft = new Map();
+function wheel(id, term, e) {
+  if (!input || e.shiftKey || !e.deltaY) return;
+  const core = term._core;
+  const mouse = term.modes.mouseTrackingMode !== 'none';
+  if (mouse && !(core?.coreMouseService?.triggerMouseEvent && core._mouseService?.getMouseReportCoords)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const cell = cellSize(term).height;
+  const r = input.wheelRows(wheelLeft.get(id) ?? 0, e, { cell, dpr: window.devicePixelRatio || 1, scroll: look?.scroll, rows: term.rows });
+  wheelLeft.set(id, r.pending);
+  const a = input.wheelAction(r.rows, { mouse, alternate: term.buffer.active.type === 'alternate', appCursor: term.modes.applicationCursorKeysMode });
+  gesture(e, r.rows, mouse ? 'reports' : a?.keys ? 'keys' : 'scrollback', cell);
+  if (!a) return;
+  if (a.scroll) term.scrollLines(a.scroll);
+  else if (a.keys) term.input(a.keys, true);
+  else {
+    const at = core._mouseService.getMouseReportCoords(e, core.screenElement);
+    if (!at) return;
+    for (let i = 0; i < a.reports; i++) core.coreMouseService.triggerMouseEvent({ col: at.col, row: at.row, x: at.x, y: at.y, button: 4, action: a.up ? 0 : 1, ctrl: e.ctrlKey, alt: e.altKey, shift: false });
+  }
+}
+
+// One log line per scroll gesture (events less than half a second apart):
+// what the device sent and the rows it made, so a scroll that feels wrong
+// can be checked against the numbers.
+let scrolled = null;
+function gesture(e, rows, as, cell) {
+  const g = (scrolled ??= { events: 0, ticks: 0, deltaY: 0, rows: 0, maxDeltaY: 0, wheelDeltaY: e.wheelDeltaY, deltaMode: e.deltaMode, as, cell, dpr: window.devicePixelRatio || 1 });
+  g.events++;
+  if (input.isTick(e)) g.ticks++;
+  g.deltaY += e.deltaY;
+  g.rows += rows;
+  g.maxDeltaY = Math.max(g.maxDeltaY, Math.abs(e.deltaY));
+  clearTimeout(g.timer);
+  g.timer = setTimeout(() => {
+    const { timer, ...fields } = g;
+    scrolled = null;
+    window.desk.note('wheel', { ...fields, deltaY: Math.round(fields.deltaY * 10) / 10 });
+  }, 500);
 }
 
 // The size the stage offers, and the cell size xterm.js drew with. The cell

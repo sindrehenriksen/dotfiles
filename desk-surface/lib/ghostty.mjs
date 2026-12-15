@@ -1,8 +1,8 @@
-// The stage terminal's look, read from the owner's Ghostty config rather
-// than copied from it: font, size, font features, font-thicken, theme
-// colours, cursor, padding, copy-on-select and what the bell does. Read when
-// the window's page loads, so a changed config shows on the next window
-// start or reload.
+// The stage terminal's look and feel, read from the owner's Ghostty config
+// rather than copied from it: font, size, font features, font-thicken, theme
+// colours, cursor, padding, copy-on-select, what the bell does and how far
+// the wheel scrolls. Read when the window's page loads, so a changed config
+// shows on the next window start or reload.
 //
 // Config files, in the order Ghostty reads them on macOS: the XDG one, then
 // Application Support's; in each `config`, then `config.ghostty`. A
@@ -33,8 +33,9 @@ export const FALLBACK = {
   cursorBlink: false,
   padding: { top: 6, right: 4, bottom: 4, left: 10 },
   copyOnSelect: false,
-  // Ghostty's own default for font-thicken.
+  // Ghostty's own defaults for font-thicken and mouse-scroll-multiplier.
   fontThicken: false,
+  scroll: { discrete: 3, precision: 1 },
   // Ghostty's own default bell-features.
   bell: { system: false, audio: false, attention: true, title: true, border: false },
 };
@@ -192,8 +193,22 @@ export function look(state, themeState = null) {
     // On macOS `true` is the system clipboard; `primary` is Linux's alone.
     copyOnSelect: copy === 'clipboard' || copy === 'both' || copy === 'true',
     fontThicken: state['font-thicken'] === 'true',
+    scroll: scrollMultiplier(state['mouse-scroll-multiplier']),
     bell: bellFeatures(state['bell-features']),
   };
+}
+
+// Ghostty's `mouse-scroll-multiplier`: one number for both kinds of device,
+// or `precision:` and `discrete:` parts; clamped as Ghostty clamps it.
+export function scrollMultiplier(value) {
+  const out = { ...FALLBACK.scroll };
+  const clamp = (n) => Math.min(10000, Math.max(0.01, n));
+  for (const part of String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(?:(precision|discrete):)?\s*([\d.]+)$/.exec(part);
+    if (!m || !Number.isFinite(Number(m[2]))) continue;
+    for (const k of m[1] ? [m[1]] : ['precision', 'discrete']) out[k] = clamp(Number(m[2]));
+  }
+  return out;
 }
 
 // Ghostty's `bell-features`: a feature left out keeps its default, `no-`

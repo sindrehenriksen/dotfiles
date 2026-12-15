@@ -1,6 +1,6 @@
 // What the page's terminals send where xterm.js, left to itself, does not do
 // what Ghostty does with the same gesture: Shift + Return in a Claude Code
-// session. Pure, for the tests;
+// session, and how far a wheel or a trackpad scrolls. Pure, for the tests;
 // the page loads it as a module (app/renderer.js), and lib/update.mjs counts
 // it as the page's code.
 
@@ -19,4 +19,45 @@ export const isShiftEnter = (e) => e.key === 'Enter' && e.shiftKey && !e.ctrlKey
 // encoding, or null for xterm.js's.
 export function keyData(e, kind) {
   return kind === 'claude' && isShiftEnter(e) ? SHIFT_ENTER : null;
+}
+
+// Chromium on macOS gives a mouse wheel 40 px per line of (accelerated)
+// travel and wheelDeltaY 120 per whole tick, so a slow tick is a few px; a
+// trackpad gives its travel in px, with wheelDeltaY three times deltaY. A
+// trackpad move of exactly 40 px (or 80, ...) reads as a tick, a rare
+// event that scrolls a row or two more than it would.
+export function isTick(e) {
+  if (e.deltaMode !== 0) return true;
+  const w = Math.abs(e.wheelDeltaY ?? 0);
+  return w > 0 && w % 120 === 0;
+}
+
+// Rows a wheel event scrolls (negative: towards the top), and the fraction
+// left for the next one, as Ghostty's scrollCallback counts them: a wheel's
+// lines, each tick at least one, times `scroll.discrete` rows; a trackpad's
+// travel doubled (Ghostty's macOS view does that) times `scroll.precision`,
+// in the screen's pixels, one row per cell height. So a trackpad moves a row
+// per cell height of travel on a Retina screen and per half of one on a 1x
+// screen, as it does in Ghostty. `cell` is the cell height in CSS px.
+export function wheelRows(pending, e, { cell, dpr = 1, scroll = { discrete: 3, precision: 1 }, rows = 24 }) {
+  if (!e.deltaY || !(cell > 0)) return { rows: 0, pending };
+  const devCell = cell * dpr;
+  let px;
+  if (e.deltaMode === 1) px = Math.max(1, Math.abs(e.deltaY)) * devCell * scroll.discrete;
+  else if (e.deltaMode === 2) px = Math.abs(e.deltaY) * rows * devCell;
+  else if (isTick(e)) px = Math.max(1, Math.abs(e.deltaY) / 40) * devCell * scroll.discrete;
+  else px = Math.abs(e.deltaY) * 2 * scroll.precision;
+  const total = pending + (Math.sign(e.deltaY) * px) / devCell;
+  const whole = Math.trunc(total);
+  return { rows: whole, pending: total - whole };
+}
+
+// What the rows become, as in Ghostty: a wheel report per row to a program
+// that asked for the mouse (Claude Code does); an arrow key per row to one on
+// the alternate screen that did not; else the scrollback moves.
+export function wheelAction(rows, { mouse, alternate, appCursor }) {
+  if (!rows) return null;
+  if (mouse) return { reports: Math.abs(rows), up: rows < 0 };
+  if (alternate) return { keys: `\x1b${appCursor ? 'O' : '['}${rows < 0 ? 'A' : 'B'}`.repeat(Math.abs(rows)) };
+  return { scroll: rows };
 }
