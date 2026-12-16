@@ -989,7 +989,8 @@ function draw() {
     if (size === 'compact') cls.push('compact');
     const screen = typing || secondary || heat?.room(c) === 'some';
     const tail = !screen && size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
-    const last = screen ? '' : `<div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>`;
+    // One line at most, its whole text in a tip on hover.
+    const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
     const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
     return item(
       `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}`,

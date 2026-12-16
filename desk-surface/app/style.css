@@ -114,7 +114,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .staged .sl, #stage-head .sl { background: var(--stage); color: #000; }
 .t { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .t .k { color: var(--dim); }
-.now { -webkit-line-clamp: 1; }
+.now, .last { -webkit-line-clamp: 1; }
 .needs .now { color: var(--ask); }
 .dim { color: var(--dim); }
 /* Text left in a session's prompt box: a mark in its card's head, and its
