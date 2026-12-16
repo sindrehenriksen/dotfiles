@@ -120,3 +120,17 @@ export function nextDue(shown, holdMs = HOLD_MS) {
     .map((x) => x.since + holdMs);
   return due.length ? Math.min(...due) : null;
 }
+
+// How much of the column's height a card takes, as the page sizes it
+// (style.css): `staged` one row, the stage's entry; `more` a card the owner
+// is reading or typing in (typed into, or opened with Opt + N); `some` one
+// with something to show as it changes (a running session's last lines, a
+// shell's or an editor's screen); `compact` a session at rest, its head and
+// last message and nothing below, so the room goes to the cards that use it.
+export function room(card, { staged = false, typing = false, open = false } = {}) {
+  if (staged) return 'staged';
+  if (typing || open) return 'more';
+  if (card?.kind && card.kind !== 'claude') return 'some';
+  const running = card?.heat === 'running' || BUSY.has(card?.state) || !!card?.needsYou;
+  return running ? 'some' : 'compact';
+}

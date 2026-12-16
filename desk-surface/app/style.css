@@ -80,12 +80,16 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
    never seen; the card shows what it holds. */
 .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
 
-/* The card column fills its height: cards share it, open ones get more, the
-   staged session's place shrinks to a row. */
+/* The card column fills its height: the cards that show something as it
+   changes share it (a running session's last lines, a screen), one opened
+   or typed into gets more, a session at rest is as tall as its head and last
+   message, and the staged terminal's place shrinks to a row
+   (lib/heat.mjs, room). */
 #places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card { flex: 2 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
 .card.open { flex: 5 1 0; }
 .card.staged { flex: 0 0 auto; }
+.card.compact { flex: 0 1 auto; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }

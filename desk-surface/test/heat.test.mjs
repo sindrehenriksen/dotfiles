@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, HOLD_MS } from '../lib/heat.mjs';
+import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, room, HOLD_MS } from '../lib/heat.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -117,4 +117,19 @@ test('a session not read yet keeps its group, and takes one at once when first r
   assert.equal(shown.a.group, 'running');
   shown = settle(shown, [card('a', null), card('b', 'warm')], NOW + 2000);
   assert.equal(shown.a.group, 'running');
+});
+
+test('room: a session at rest is compact, running ones and screens get some, a card read or typed in more', () => {
+  const at = (heat, state = 'idle', kind = 'claude') => ({ kind, heat, state });
+  assert.equal(room(at('warm')), 'compact');
+  assert.equal(room(at('cold')), 'compact');
+  assert.equal(room(at(null, 'gone')), 'compact');
+  assert.equal(room(at('running')), 'some');
+  assert.equal(room(at(null, 'working')), 'some');
+  assert.equal(room({ ...at('warm', 'permission'), needsYou: true }), 'some');
+  assert.equal(room(at(null, 'shell', 'shell')), 'some');
+  assert.equal(room(at(null, 'editing', 'editor')), 'some');
+  assert.equal(room(at('cold'), { typing: true }), 'more');
+  assert.equal(room(at('cold'), { open: true }), 'more');
+  assert.equal(room(at('running'), { staged: true }), 'staged');
 });

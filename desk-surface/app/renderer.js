@@ -829,11 +829,17 @@ function draw() {
       ${where}${droppedNote(id)}${failed}${c.state === 'gone' ? '' : liveTail(id)}
     </div>`;
     }
-    const tail = typing ? liveTail(id) : open ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    // At rest, a session's card is compact: its head and last message, with
+    // no room below (lib/heat.mjs, room). A running one shows its last
+    // lines, as an open one does, and one typed into its screen.
+    const size = heat?.room(c, { typing, open }) ?? (typing || open ? 'more' : 'some');
+    if (size === 'compact') cls.push('compact');
+    const tail = typing ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const now = size === 'compact' && c.state === 'idle' && !unsent ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>`;
     return `<div class="${cls.join(' ')}" data-place="${place}">
       <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span></div>
       <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
-      <div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>${droppedNote(id)}${kept}${failed}${note}${tail}
+      ${now}${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
   put('places', html.join(''));
