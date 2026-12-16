@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker } from '../lib/restart.mjs';
+import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker, noteShown, NOTE_MS } from '../lib/restart.mjs';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-')));
 const HOUR = 3600000;
@@ -111,4 +111,14 @@ fi
   await done;
   assert.equal(out, [`ran --model x seat=${seat} foo=kept`, `ran --model x --resume u1 seat=${seat} foo=kept`, 'rc=0 foo=kept bg=alive', ''].join('\n'));
   assert.deepEqual(fs.readdirSync(markers), []);
+});
+
+test('what a restart did shows on its card for an hour, then goes', () => {
+  const at = 10 * HOUR;
+  const note = { at, reason: 'version: 2.1.347 running, 2.1.348 installed' };
+  assert.equal(NOTE_MS, HOUR);
+  assert.equal(noteShown(note, at + 59 * 60000), note);
+  assert.equal(noteShown(note, at + HOUR), null);
+  assert.equal(noteShown({ at, why: 'refused' }, at + 2 * HOUR), null);
+  assert.equal(noteShown(null, at), null);
 });

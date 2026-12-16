@@ -44,6 +44,13 @@ export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt
   return null;
 }
 
+// What a card says a restart did, "restarted for …" or "restart failed:
+// …", is news, not state: shown for NOTE_MS after it happened, and gone
+// sooner at the session's next turn (server.mjs, track). `note` is the
+// record's { at, ... }; null once it is no longer shown.
+export const NOTE_MS = 3600000;
+export const noteShown = (note, now = Date.now()) => (note?.at != null && now - note.at < NOTE_MS ? note : null);
+
 // The command the terminal's shell runs to resume the session: in its
 // directory, on its seat, through the `claude` function (which picks the
 // account from the seat and adds the desk's plugin again), with the flags

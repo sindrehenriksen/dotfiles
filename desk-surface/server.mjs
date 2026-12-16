@@ -519,8 +519,8 @@ function track(s, c) {
     s.cardSince = now;
     log('state', { id: s.id, state: r.state, from: r.from, screen: c.state, hook: s.hook?.state ?? null });
     const rec = records[s.id];
-    // "Restarted for …" and "restart failed: …" stay on the card until the
-    // next turn.
+    // "Restarted for …" and "restart failed: …" go from the card at the
+    // next turn, or an hour after (restarts.noteShown).
     if (rec?.autoRestart && r.state === 'working') rec.autoRestart = null;
     if (rec?.restartFailed && r.state === 'working') rec.restartFailed = null;
     if (rec && !s.exited) {
@@ -585,8 +585,8 @@ async function cardOf(s) {
       saveRecords();
     }
     c.unrestored = rec.unrestored ?? null;
-    c.restarted = rec.autoRestart ?? null;
-    c.restartFailed = rec.restartFailed ?? null;
+    c.restarted = restarts.noteShown(rec.autoRestart);
+    c.restartFailed = restarts.noteShown(rec.restartFailed);
   }
   c.stale = s.stale?.reasons.length ? s.stale.reasons : null;
   return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged, ...heatOf(s, state, s.cardSince) };
@@ -625,7 +625,7 @@ async function shellCard(s) {
     unsent: '',
     since: s.meta.startedAt,
     staged: s.id === staged,
-    restartFailed: rec?.restartFailed ?? null,
+    restartFailed: restarts.noteShown(rec?.restartFailed),
   };
 }
 

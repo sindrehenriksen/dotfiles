@@ -874,10 +874,13 @@ function put(id, html) {
 
 // Why a restart is worth it, or what one was for, short: the version it
 // brings in, or the kind of reason; the whole reason goes in its title.
+// An automatic restart's reason is its reasons joined by "; ": the first
+// names it.
 function staleShort(reason) {
-  const v = /^version: \S+ running, (\S+) installed$/.exec(reason ?? '');
+  const first = String(reason ?? '').split('; ')[0];
+  const v = /^version: \S+ running, (\S+) installed$/.exec(first);
   if (v) return `for ${v[1]}`;
-  const kind = String(reason ?? '').split(':')[0];
+  const kind = first.split(':')[0];
   return kind === 'account' ? 'for another account' : kind === 'shell' ? 'for a changed shell' : `for ${kind}`;
 }
 
