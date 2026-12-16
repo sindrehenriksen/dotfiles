@@ -329,15 +329,21 @@ async function sizeNow(why) {
     if (!c || c.state === 'gone' || c.state === 'exited') return null;
     return ptySize({ id, stage: d.stage, grid, card: cardGrids[id] ?? null });
   };
-  const resized = [];
+  const sized = [];
   for (const id of watched.keys()) {
     const size = sizeOf(id);
     if (!size) continue;
     applied.set(id, size);
+    sized.push([id, size]);
+  }
+  // The page's terminals take their sizes first, so what a program draws
+  // once its pty is resized lands in a terminal already at that size.
+  toPage('sizes', { grid, byId: Object.fromEntries(applied) });
+  const resized = [];
+  for (const [id, size] of sized) {
     const r = await server.request({ op: 'resize', id, ...size }).catch((e) => (logError('resize-failed', e, { id }), null));
     if (r && !r.same) resized.push(`${id} ${size.cols}x${size.rows}`);
   }
-  toPage('sizes', { grid, byId: Object.fromEntries(applied) });
   if (resized.length) log('pty-size', { why, resized });
 }
 
@@ -763,11 +769,13 @@ ipcMain.on('size', (_e, { box, cell }) => {
 });
 
 // The cards that show their terminal's screen, each as { cols, rows } that
-// fit it, measured by the page once its layout settles.
+// fit it, measured by the page once its layout settles (it waits out a
+// window being dragged to a new size), applied at once: a card that comes
+// to show its screen shows nothing new until its pty has taken its size.
 ipcMain.on('card-sizes', (_e, m) => {
   const ok = (x) => x && Number.isInteger(x.cols) && Number.isInteger(x.rows) && x.cols > 0 && x.rows > 0;
   cardGrids = Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([, x]) => ok(x)).map(([id, x]) => [id, { cols: x.cols, rows: x.rows }]));
-  applySoon('cards');
+  applySizes('cards');
 });
 
 ipcMain.on('click', (_e, { place, kind, at }) => {

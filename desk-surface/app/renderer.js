@@ -21,6 +21,7 @@ let grid = null;
 let sizes = {};
 const sizeOf = (id) => sizes[id] ?? grid;
 const seenNow = new Map();
+const FRESH_MS = 2400;
 
 // The look comes from the Ghostty config (lib/ghostty.mjs), sent by the main
 // process as the page loads; until then, nothing is drawn with it.
@@ -119,7 +120,12 @@ function termFor(id) {
   });
   // Taken before xterm.js's own wheel handling, which never sees it.
   el.addEventListener('wheel', (e) => wheel(id, term, e), { capture: true, passive: false });
-  term.onWriteParsed(() => live.has(id) && fillLiveSoon());
+  term.onWriteParsed(() => {
+    // What a program writes after a resize is its redraw at the new size;
+    // the frame after it is the one to show.
+    if (settling.has(id)) requestAnimationFrame(() => settled(id));
+    if (live.has(id)) fillLiveSoon();
+  });
   // Copy-on-select, as Ghostty's copy-on-select says.
   // Not a find's match, which is selected to be shown.
   term.onSelectionChange(() => look?.copyOnSelect && finding?.id !== id && term.hasSelection() && window.desk.copy(term.getSelection()));
@@ -328,14 +334,33 @@ layout();
 // The staged terminal is shown. The one whose card is typed into is laid
 // out unseen beneath it, since a terminal that is not laid out cannot take
 // focus, and takes the typing.
+// A terminal staged at another size (its card's) is laid out unseen as
+// well, taking the typing, while the one staged before stays shown until
+// the new one has drawn at the stage's size (holding, above), or
+// STAGE_WAIT_MS has passed.
+const STAGE_WAIT_MS = 600;
+let onStage = null;
+let stageWait = null;
+function stageReady(id) {
+  const t = terms.get(id)?.term;
+  const c = cards.get(id);
+  if (!t || !grid || !terms.has(onStage) || c?.state === 'exited' || c?.state === 'gone') return true;
+  return t.cols === grid.cols && t.rows === grid.rows && !settling.has(id);
+}
 function show() {
   if (finding && finding.id !== (d.typing ?? d.stage)) closeFind(false);
+  if (d.stage === onStage || stageReady(d.stage)) onStage = d.stage;
+  else if (stageWait?.id !== d.stage) {
+    clearTimeout(stageWait?.timer);
+    const id = d.stage;
+    stageWait = { id, timer: setTimeout(() => d.stage === id && ((onStage = id), show()), STAGE_WAIT_MS) };
+  }
   for (const [id, t] of terms) {
-    t.el.classList.toggle('on', id === d.stage);
-    t.el.classList.toggle('typing', id === d.typing);
+    t.el.classList.toggle('on', id === onStage);
+    t.el.classList.toggle('typing', id === d.typing || (id === d.stage && id !== onStage));
   }
   // Shown after being hidden: draw what was written meanwhile.
-  const t = terms.get(d.stage);
+  const t = terms.get(onStage);
   if (t) t.term.refresh(0, t.term.rows - 1);
   focusTyping();
 }
@@ -424,6 +449,7 @@ window.desk.on('pty', (m) => {
       if (i >= parts.length) {
         const z = sizeOf(m.id);
         if (z) term.resize(z.cols, z.rows);
+        if (m.id === d.stage && m.id !== onStage) show();
         return;
       }
       term.resize(parts[i].cols, parts[i].rows);
@@ -440,9 +466,12 @@ window.desk.on('sizes', (m) => {
   sizes = m.byId ?? {};
   for (const [id, { term }] of terms) {
     const z = sizeOf(id);
-    if (z && (term.cols !== z.cols || term.rows !== z.rows)) term.resize(z.cols, z.rows);
+    if (!z || (term.cols === z.cols && term.rows === z.rows)) continue;
+    term.resize(z.cols, z.rows);
+    resizedHere(id);
   }
   fillLiveSoon();
+  if (d.stage !== onStage) show();
 });
 
 window.desk.on('desk', (next) => {
@@ -598,11 +627,10 @@ function moveLine() {
 // the pty has taken the card's size, or for one that cannot (it ended), the
 // rows shown are those around the cursor, cut at the card's edge. Filled in
 // by fillLive, apart from the card's own drawing, so that a keystroke
-// redraws only this.
+// redraws only this. The ids of the cards that show one:
 const live = new Set();
 // The screen row each live view starts at, for the wheel's cell.
 const liveStart = new Map();
-const liveTail = (id) => (live.add(id), `<div class="tail live" data-live="${esc(id)}"></div>`);
 
 function liveHtml(id, fits) {
   const term = terms.get(id)?.term;
@@ -652,11 +680,51 @@ import('../lib/cells.mjs')
 
 function fillLive() {
   for (const el of document.querySelectorAll('[data-live]')) {
+    if (holding(el.dataset.live)) continue;
     const html = liveHtml(el.dataset.live, cardFits.get(el.dataset.live));
     if (el.dataset.html === html) continue;
     el.dataset.html = html;
     el.innerHTML = html;
   }
+}
+
+// A terminal changing size shows its last frame until its program has
+// drawn at the new size, on the stage and in a card alike: in between, the
+// page's terminal holds the old screen cut or padded to the new size, and
+// a card coming to show its screen has the stage's size until its pty takes
+// the card's. Without this, each step was a frame of its own, a flash on
+// every change of typing or staging. A card with no frame yet stays empty
+// meanwhile. `settling`: terminals resized here whose program has not
+// written since, each until it does or SETTLE_MS has passed. `waiting`:
+// cards showing their screen whose terminal is not yet at the card's size,
+// since when, given up after WAIT_MS (a pty that cannot take it, ended).
+const SETTLE_MS = 400;
+const WAIT_MS = 1000;
+const settling = new Map();
+const waiting = new Map();
+function resizedHere(id) {
+  clearTimeout(settling.get(id));
+  settling.set(id, setTimeout(() => settled(id), SETTLE_MS));
+}
+function settled(id) {
+  if (!settling.has(id)) return;
+  clearTimeout(settling.get(id));
+  settling.delete(id);
+  fillLiveSoon();
+  if (id === d.stage && id !== onStage) show();
+}
+function holding(id) {
+  if (settling.has(id)) return true;
+  const t = terms.get(id)?.term;
+  const f = cardFits.get(id);
+  const c = cards.get(id);
+  const want = f && cardSize(f);
+  if (!t || !want || c?.state === 'exited' || c?.state === 'gone' || (t.cols === want.cols && t.rows === want.rows)) return void waiting.delete(id);
+  if (!waiting.has(id)) {
+    waiting.set(id, Date.now());
+    setTimeout(fillLiveSoon, WAIT_MS + 20);
+  }
+  return Date.now() - waiting.get(id) < WAIT_MS;
 }
 let liveFrame = null;
 const fillLiveSoon = () => (liveFrame ??= requestAnimationFrame(() => ((liveFrame = null), fillLive())));
@@ -667,6 +735,7 @@ const fillLiveSoon = () => (liveFrame ??= requestAnimationFrame(() => ((liveFram
 // given at least 20 columns and 5 rows, as on the stage (lib/stage.mjs,
 // fit); a smaller view shows the rows around the cursor.
 const cardFits = new Map();
+const cardSize = (fits) => ({ cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) });
 let cardCell = null;
 let cardsSent = null;
 function liveCell(el) {
@@ -690,7 +759,7 @@ function measureCards() {
     if (!(w > 0 && h > 0 && cardCell.width > 0 && cardCell.height > 0)) continue;
     const fits = { cols: Math.floor(w / cardCell.width), rows: Math.floor(h / cardCell.height) };
     cardFits.set(el.dataset.live, fits);
-    next[el.dataset.live] = { cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) };
+    next[el.dataset.live] = cardSize(fits);
   }
   const json = JSON.stringify(next);
   if (json !== cardsSent) {
@@ -805,14 +874,13 @@ function draw() {
   const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
   const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
   put('stage-head', head + moveLine());
-  live.clear();
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
   // A place gets a card when a terminal is in it; an empty one keeps its
   // number and key, and shows nothing.
   let group = null;
-  const html = columnOrder().map((id) => {
+  const items = columnOrder().map((id) => {
     const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
@@ -822,14 +890,15 @@ function draw() {
     const g = id === d.slots[0] ? 'lead' : secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
     if (group != null && g !== group) cls.push('group-start');
     group = g;
-    if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;
+    const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen });
+    if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     const pin = pinMark(secondary);
     if (id === d.stage) {
       cls.push('staged');
       if (d.moving) cls.push('moving');
-      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span>${pin}</div></div>`;
+      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span>${pin}</div>`);
     }
     if (secondary) cls.push('secondary');
     if (c.needsYou) cls.push('needs');
@@ -842,10 +911,13 @@ function draw() {
     const open = d.open.includes(id);
     if (open) cls.push('open');
     if (typing) cls.push('typing');
-    // A "now" that changed since the last draw is caught by the eye once.
+    // A "now" that changed is caught by the eye once, its two flashes
+    // (style.css, .fresh) left to run through the draws that follow.
     const prev = seenNow.get(id);
-    if (prev !== undefined && prev !== c.now && c.needsYou) cls.push('fresh');
-    seenNow.set(id, c.now);
+    if (prev && prev.now !== c.now) prev.at = c.needsYou ? Date.now() : 0;
+    if (!prev) seenNow.set(id, { now: c.now, at: 0 });
+    else prev.now = c.now;
+    if (Date.now() - (seenNow.get(id).at || -Infinity) < FRESH_MS) cls.push('fresh');
     // Text left in its prompt box: marked in the head, and its start in a
     // quiet line where no screen shows the box itself. Never logged.
     const draftMark = c.unsent ? '<span class="draft-mark">✎ draft</span>' : '';
@@ -865,10 +937,8 @@ function draw() {
     // its summary, and its screen's last lines when opened or typed into.
     if (c.kind === 'shell' || c.kind === 'editor') {
       const where = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : `<div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>`;
-      return `<div class="${cls.join(' ')} plain" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${pin}</div>
-      ${where}${droppedNote(id)}${failed}${c.state === 'gone' ? '' : liveTail(id)}
-    </div>`;
+      cls.push('plain');
+      return item(`<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${pin}</div>${where}${droppedNote(id)}${failed}`, c.state !== 'gone');
     }
     // At rest, a session's card is compact: its head and last message, with
     // no room below (lib/heat.mjs, room); opened (Opt + N), its last lines.
@@ -879,17 +949,70 @@ function draw() {
     const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
     const screen = typing || secondary || heat?.room(c) === 'some';
-    const tail = screen ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const tail = !screen && size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     const last = screen ? '' : `<div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>`;
     const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
-    return `<div class="${cls.join(' ')}" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>
-      ${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}
-    </div>`;
+    return item(
+      `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}`,
+      screen,
+    );
   });
-  put('places', html.join(''));
-  fillLive();
-  measureCardsSoon();
+  // A column that changed is measured at once, so a live view shows the
+  // rows that fit it from its first frame, and the ptys take their new
+  // sizes without waiting.
+  if (putCards(items)) measureCards();
+  else fillLive();
+}
+
+// The cards, kept by their terminal's id: each is changed only where its
+// drawing changed (its classes, its place, its text), and moved only when
+// the order changed, so an unchanged card is left alone and a live view is
+// the same element from draw to draw, keeping its last frame and a
+// selection in it. A card's text sits in a `display: contents` box, so its
+// lines and its live view stay the card's own rows. Returns whether
+// anything changed, which can change every card's height.
+const cardEls = new Map();
+function putCards(items) {
+  const box = $('places');
+  const keep = new Set(items.map((x) => x.id));
+  let changed = false;
+  for (const [id, c] of cardEls) {
+    if (keep.has(id)) continue;
+    c.el.remove();
+    cardEls.delete(id);
+    changed = true;
+  }
+  live.clear();
+  items.forEach((x, i) => {
+    let c = cardEls.get(x.id);
+    if (!c) {
+      const el = document.createElement('div');
+      const text = document.createElement('div');
+      text.className = 'text';
+      el.appendChild(text);
+      c = { el, text, view: null };
+      cardEls.set(x.id, c);
+    }
+    if (c.cls !== x.cls || c.html !== x.html || !!c.view !== x.screen) changed = true;
+    if (c.cls !== x.cls) c.el.className = c.cls = x.cls;
+    if (c.place !== x.place) c.el.dataset.place = c.place = x.place;
+    if (c.html !== x.html) c.text.innerHTML = c.html = x.html;
+    if (x.screen && !c.view) {
+      c.view = document.createElement('div');
+      c.view.className = 'tail live';
+      c.view.dataset.live = x.id;
+      c.el.appendChild(c.view);
+    } else if (!x.screen && c.view) {
+      c.view.remove();
+      c.view = null;
+    }
+    if (x.screen) live.add(x.id);
+    if (box.children[i] !== c.el) {
+      box.insertBefore(c.el, box.children[i] ?? null);
+      changed = true;
+    }
+  });
+  return changed;
 }
 
 // A click on a card types into its terminal, and a click on the stage comes
