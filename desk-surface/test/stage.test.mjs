@@ -40,27 +40,15 @@ test('typing between Cmd + t and the new slot is held for the new slot, in order
   assert.deepEqual(t.end(), []);
 });
 
-test("an editor's or a shell's pty takes its card's size off the stage, and the stage's on it", () => {
+test("a pty takes its card's size while the card shows its screen, and the stage's on the stage", () => {
   const grid = { cols: 140, rows: 60 };
   const card = { cols: 150, rows: 20 };
-  for (const kind of ['editor', 'shell']) {
-    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'a', typing: null, grid, card }), card, kind);
-    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'a', typing: 'n', grid, card }), card, `${kind} typed into`);
-    assert.deepEqual(ptySize({ id: 'n', kind, stage: 'n', typing: null, grid, card }), grid, `${kind} staged`);
-  }
-  // A card not measured yet keeps the stage's size.
-  assert.deepEqual(ptySize({ id: 'n', kind: 'editor', stage: 'a', typing: null, grid, card: null }), grid);
-});
-
-test("a Claude Code session's pty takes its card's size only while its card is typed into", () => {
-  const grid = { cols: 140, rows: 60 };
-  const card = { cols: 150, rows: 20 };
-  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'c', grid, card }), card);
-  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: null, grid, card }), grid);
-  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'other', grid, card }), grid);
-  // The secondary card shows its screen, typed into or not; on the stage, the stage's.
-  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: null, secondary: 'c', grid, card }), card);
-  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'c', typing: null, secondary: 'c', grid, card }), grid);
+  assert.deepEqual(ptySize({ id: 'n', stage: 'a', grid, card }), card);
+  assert.deepEqual(ptySize({ id: 'n', stage: 'n', grid, card }), grid);
+  // A card not measured, or not showing its screen (a session's summary),
+  // keeps the stage's size.
+  assert.deepEqual(ptySize({ id: 'n', stage: 'a', grid, card: null }), grid);
+  assert.equal(ptySize({ id: 'n', stage: 'a', grid: null, card }), null);
 });
 
 test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {

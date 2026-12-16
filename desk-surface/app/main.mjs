@@ -323,11 +323,11 @@ function applySoon(why) {
 }
 async function sizeNow(why) {
   if (!server || !grid) return;
-  const kinds = new Map(lastCards.map((c) => [c.id, c]));
+  const byId = new Map(lastCards.map((c) => [c.id, c]));
   const sizeOf = (id) => {
-    const c = kinds.get(id);
+    const c = byId.get(id);
     if (!c || c.state === 'gone' || c.state === 'exited') return null;
-    return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, secondary: d.secondary, grid, card: cardGrids[id] ?? null });
+    return ptySize({ id, stage: d.stage, grid, card: cardGrids[id] ?? null });
   };
   const resized = [];
   for (const id of watched.keys()) {

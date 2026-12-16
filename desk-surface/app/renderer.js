@@ -871,14 +871,14 @@ function draw() {
     </div>`;
     }
     // At rest, a session's card is compact: its head and last message, with
-    // no room below (lib/heat.mjs, room). A running one shows its last
-    // lines, as an open one does, and one typed into its screen, as the
-    // secondary card does whether typed into or not (its pty is drawn for
-    // the card, lib/stage.mjs, ptySize). A card showing its screen has no
-    // "last:" or "now:" line: the screen says both.
+    // no room below (lib/heat.mjs, room); opened (Opt + N), its last lines.
+    // A running one shows its screen, filling the card, as one typed into
+    // does, and the secondary card whether typed into or not (its pty is
+    // drawn for the card, lib/stage.mjs, ptySize). A card showing its screen
+    // has no "last:" or "now:" line: the screen says both.
     const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
-    const screen = typing || secondary;
+    const screen = typing || secondary || heat?.room(c) === 'some';
     const tail = screen ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     const last = screen ? '' : `<div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>`;
     const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;

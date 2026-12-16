@@ -127,8 +127,8 @@ export function nextDue(shown, holdMs = HOLD_MS) {
 // (style.css): `staged` one row, the stage's entry; `more` a card the owner
 // is reading or typing in (typed into, opened with Opt + N, or pinned as the
 // secondary card); `some` one
-// with something to show as it changes (a running session's last lines, a
-// shell's or an editor's screen); `compact` a session at rest, its head and
+// with something to show as it changes (a running session's screen, a
+// shell's or an editor's); `compact` a session at rest, its head and
 // last message and nothing below, so the room goes to the cards that use it.
 export function room(card, { staged = false, typing = false, open = false, secondary = false } = {}) {
   if (staged) return 'staged';
