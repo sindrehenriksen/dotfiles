@@ -53,14 +53,23 @@ const card = (id, heat, kind = 'claude') => ({ id, kind, heat });
 test('the column: running, warm, cold, then shells and editors, each by place', () => {
   const cards = [card('a', 'cold'), card('b', null, 'shell'), card('c', 'running'), card('d', 'warm'), card('e', 'running'), card('f', null, 'editor')];
   const shown = settle(null, cards, NOW);
-  assert.deepEqual(order(['a', 'b', null, 'c', 'd', 'e', 'f'], shown), ['c', 'e', 'd', 'a', 'b', 'f']);
+  assert.deepEqual(order([null, 'a', 'b', null, 'c', 'd', 'e', 'f'], shown), ['c', 'e', 'd', 'a', 'b', 'f']);
 });
 
 test('a swap of places changes the order within a group only', () => {
   const cards = [card('a', 'warm'), card('b', 'warm'), card('c', 'running')];
   const shown = settle(null, cards, NOW);
-  assert.deepEqual(order(['a', 'b', 'c'], shown), ['c', 'a', 'b']);
-  assert.deepEqual(order(['b', 'a', 'c'], shown), ['c', 'b', 'a']);
+  assert.deepEqual(order([null, 'a', 'b', 'c'], shown), ['c', 'a', 'b']);
+  assert.deepEqual(order([null, 'b', 'a', 'c'], shown), ['c', 'b', 'a']);
+});
+
+test('place 1 leads the column whatever its warmth, above the secondary card', () => {
+  const cards = [card('a', 'cold'), card('b', 'running'), card('c', null, 'shell')];
+  const shown = settle(null, cards, NOW);
+  assert.deepEqual(order(['a', 'b', 'c'], shown), ['a', 'b', 'c']);
+  assert.deepEqual(order(['a', 'b', 'c'], shown, 'c'), ['a', 'c', 'b']);
+  assert.deepEqual(order(['c', 'b', 'a'], shown, 'a'), ['c', 'a', 'b']);
+  assert.deepEqual(order([null, 'a', 'b'], shown), ['b', 'a']);
 });
 
 test('a card moves to its new group only once that has held', () => {
@@ -112,7 +121,7 @@ test('heat.sh reads the clock from the last main-thread call, as the follow pass
 test('a session not read yet keeps its group, and takes one at once when first read', () => {
   let shown = settle(null, [card('a', null), card('b', 'warm')], NOW);
   assert.equal(shown.a, undefined);
-  assert.deepEqual(order(['a', 'b'], shown), ['b', 'a']);
+  assert.deepEqual(order([null, 'a', 'b'], shown), ['b', 'a']);
   shown = settle(shown, [card('a', 'running'), card('b', 'warm')], NOW + 1000);
   assert.equal(shown.a.group, 'running');
   shown = settle(shown, [card('a', null), card('b', 'warm')], NOW + 2000);
@@ -137,8 +146,8 @@ test('room: a session at rest is compact, running ones and screens get some, a c
 test('order: the secondary card leads the column, outside its group', () => {
   const cards = [{ id: 'a', kind: 'claude', heat: 'running' }, { id: 'b', kind: 'claude', heat: 'cold' }, { id: 'c', kind: 'shell' }];
   const shown = settle(null, cards, NOW);
-  assert.deepEqual(order(['a', 'b', 'c'], shown), ['a', 'b', 'c']);
-  assert.deepEqual(order(['a', 'b', 'c'], shown, 'c'), ['c', 'a', 'b']);
-  assert.deepEqual(order(['a', 'b', 'c'], shown, 'b'), ['b', 'a', 'c']);
+  assert.deepEqual(order([null, 'a', 'b', 'c'], shown), ['a', 'b', 'c']);
+  assert.deepEqual(order([null, 'a', 'b', 'c'], shown, 'c'), ['c', 'a', 'b']);
+  assert.deepEqual(order([null, 'a', 'b', 'c'], shown, 'b'), ['b', 'a', 'c']);
   assert.equal(room({ kind: 'claude', heat: 'cold', state: 'idle' }, { secondary: true }), 'more');
 });

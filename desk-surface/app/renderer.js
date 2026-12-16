@@ -718,8 +718,9 @@ const measureCardsSoon = () => {
 };
 new ResizeObserver(measureCardsSoon).observe($('places'));
 
-// The card column is ordered by how warm each session is (lib/heat.mjs):
-// running, warm, cold, then shells and editors, each group by place. A card
+// The card column is ordered by how warm each session is (lib/heat.mjs),
+// under place 1's card, which always leads: running, warm, cold, then
+// shells and editors, each group by place. A card
 // moves to a new group once that has held for a few seconds, and never
 // while a card is typed into, a move waits for its place, or the pointer is
 // moving over the column, where a click may be on its way. Until the module
@@ -827,10 +828,10 @@ function draw() {
     const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
-    // A little more room where a group starts. The secondary card leads
-    // the column, outside the groups.
+    // A little more room where a group starts. Place 1's card leads the
+    // column, then the secondary card, both outside the groups.
     const secondary = id === d.secondary;
-    const g = secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
+    const g = id === d.slots[0] ? 'lead' : secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
     if (group != null && g !== group) cls.push('group-start');
     group = g;
     if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;

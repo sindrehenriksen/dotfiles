@@ -100,16 +100,17 @@ export function settle(shown, cards, now = Date.now(), { holdMs = HOLD_MS, froze
   return next;
 }
 
-// The ids of the places' terminals in the column's order: the secondary
-// card first, outside the groups, then by shown group, then by place, as
-// the slots have them.
+// The ids of the places' terminals in the column's order: place 1's first
+// (the central session, whatever its state), then the secondary card, both
+// outside the groups, then by shown group, then by place, as the slots
+// have them.
 export function order(slots, shown, secondary = null) {
   // One not read yet goes with the cold until it has been.
-  const rank = (id) => (id === secondary ? -1 : GROUPS.indexOf(shown?.[id]?.group ?? 'cold'));
+  const rank = (id, i) => (i === 0 ? -2 : id === secondary ? -1 : GROUPS.indexOf(shown?.[id]?.group ?? 'cold'));
   return slots
     .map((id, i) => ({ id, i }))
     .filter((x) => x.id != null)
-    .sort((a, b) => rank(a.id) - rank(b.id) || a.i - b.i)
+    .sort((a, b) => rank(a.id, a.i) - rank(b.id, b.i) || a.i - b.i)
     .map((x) => x.id);
 }
 
