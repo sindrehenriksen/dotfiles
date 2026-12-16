@@ -650,18 +650,6 @@ import('../lib/cells.mjs')
   .then((m) => ((cells = m), fillLiveSoon()))
   .catch((e) => ($('status').textContent = `cells: ${e.message}`));
 
-// URLs in a line of text, as links a click opens: a Claude Code session's
-// last message on its card typed into.
-function linked(s) {
-  if (!cells) return esc(s);
-  let out = '';
-  let i = 0;
-  for (const m of s.matchAll(cells.URLS)) {
-    out += `${esc(s.slice(i, m.index))}<a class="link" data-href="${esc(m[0])}">${esc(m[0])}</a>`;
-    i = m.index + m[0].length;
-  }
-  return out + esc(s.slice(i));
-}
 function fillLive() {
   for (const el of document.querySelectorAll('[data-live]')) {
     const html = liveHtml(el.dataset.live, cardFits.get(el.dataset.live));
@@ -886,15 +874,17 @@ function draw() {
     // no room below (lib/heat.mjs, room). A running one shows its last
     // lines, as an open one does, and one typed into its screen, as the
     // secondary card does whether typed into or not (its pty is drawn for
-    // the card, lib/stage.mjs, ptySize).
+    // the card, lib/stage.mjs, ptySize). A card showing its screen has no
+    // "last:" or "now:" line: the screen says both.
     const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
-    const tail = typing || secondary ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
-    const now = size === 'compact' && c.state === 'idle' ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
+    const screen = typing || secondary;
+    const tail = screen ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const last = screen ? '' : `<div class="t"><span class="k">last:</span> ${c.last ? esc(c.last) : '<span class="dim">no message yet</span>'}</div>`;
+    const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
     return `<div class="${cls.join(' ')}" data-place="${place}">
       <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>
-      <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
-      ${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}
+      ${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
   put('places', html.join(''));
