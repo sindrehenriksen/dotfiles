@@ -746,20 +746,52 @@ function columnOrder() {
 let columnSent = null;
 
 // A session's warmth, marked by a dot (style.css, .heat): with `words`, as
-// the stage's head says it, else what the card's title says on hover.
+// the stage's head says it, else what its tip says on hover.
 function heatMark(c, words = false) {
   if (c?.kind !== 'claude' || !c.heat) return '';
   const until = c.warmUntil ? hhmm(c.warmUntil) : null;
   const say = c.heat === 'running' ? (c.heatWhy ? `running: ${c.heatWhy}` : 'running') : c.heat === 'warm' ? `warm${until ? ` until ${until}` : ''}` : 'cold';
   const title = c.heat === 'running' ? (c.heatWhyLong ?? say) : c.heat === 'warm' ? `warm: its prompt cache lasts until ${until}` : until ? `cold: its prompt cache ran out at ${until}` : 'cold: no model call to tell its cache by';
-  const dot = `<span class="heat ${c.heat}" title="${esc(title)}"></span>`;
+  const dot = `<span class="heat ${c.heat}" data-tip="${esc(title)}"></span>`;
   return words ? `${dot}<span class="dim heat-say">${esc(say)}</span>` : dot;
 }
 
 // A card's pin, at the end of its head: shown on the secondary card, and on
 // any other while the pointer is over it. A click on it pins or unpins
 // (lib/desk.mjs, pin), and types into nothing.
-const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin title="${on ? 'secondary: stays open at the top · click to unpin' : 'pin as the secondary card: open at the top · Ctrl + Shift + Return'}">${on ? '◆' : '◇'}</span>`;
+const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin data-tip="${on ? 'secondary: stays open at the top · click to unpin' : 'pin as the secondary card: open at the top · Ctrl + Shift + Return'}">${on ? '◆' : '◇'}</span>`;
+
+// A tip, shown at once on hover over anything with `data-tip` (a warmth dot,
+// a pin), in the window's own style: a native title waits a second or so.
+// Under the element, or over it where the window ends; gone on leaving it
+// or a press. A redraw that replaces it moves the tip to its successor
+// under the pointer.
+let tipFor = null;
+let pointer = null;
+function tip(el) {
+  tipFor = el;
+  const t = $('tip');
+  if (!el) return void (t.hidden = true);
+  t.textContent = el.dataset.tip;
+  t.hidden = false;
+  const box = el.getBoundingClientRect();
+  const w = t.offsetWidth;
+  const h = t.offsetHeight;
+  const below = box.bottom + 6 + h <= window.innerHeight;
+  t.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, box.left + box.width / 2 - w / 2))}px`;
+  t.style.top = `${below ? box.bottom + 6 : box.top - 6 - h}px`;
+}
+document.addEventListener('mouseover', (e) => {
+  pointer = { x: e.clientX, y: e.clientY };
+  const el = e.target.closest?.('[data-tip]') ?? null;
+  if (el !== tipFor) tip(el);
+});
+document.addEventListener('mousedown', () => tip(null), true);
+const tipMoved = new MutationObserver(() => {
+  if (!tipFor || tipFor.isConnected) return;
+  tip((pointer && document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-tip]')) ?? null);
+});
+for (const id of ['places', 'stage-head']) tipMoved.observe($(id), { childList: true, subtree: true });
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.

@@ -170,3 +170,7 @@ footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; c
 /* Where a drag over the window would drop, and what a card was dropped. */
 .drop-over { outline: 2px dashed var(--typing); outline-offset: -2px; }
 .dropped { color: var(--typing); -webkit-line-clamp: 1; }
+
+/* A tip, shown at once on hover (app/renderer.js, tip). */
+#tip { position: fixed; z-index: 10; max-width: 380px; padding: 3px 7px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 12px; pointer-events: none; }
+#tip[hidden] { display: none; }

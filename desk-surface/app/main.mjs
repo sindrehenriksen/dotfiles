@@ -27,7 +27,8 @@
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus; Click:x:y
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
-// click, Down:x:y and Up:x:y a press and a release apart), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
+// pointer moved there), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
@@ -967,6 +968,12 @@ async function press(spec) {
       if (clickCount > 1) await new Promise((r) => setTimeout(r, 120));
       for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Number(x), y: Number(y), button: 'left', clickCount, modifiers });
     }
+    return;
+  }
+  // Hover:x:y, the pointer moved there.
+  if (spec.startsWith('Hover:')) {
+    const [x, y] = spec.slice(6).split(':').map(Number);
+    win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
     return;
   }
   // Down:x:y and Up:x:y, a press and its release apart, with no move
