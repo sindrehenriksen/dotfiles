@@ -41,6 +41,7 @@ import { ringSizes } from './lib/stage.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
+const { UnicodeGraphemesAddon } = require('@xterm/addon-unicode-graphemes');
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The code this server runs, for `cli.mjs update` (lib/update.mjs).
 const myCode = update.code(here, 'server');
@@ -157,6 +158,9 @@ function attachLocal(meta, ring) {
     allowProposedApi: true,
     scrollback: 2000,
   });
+  // Character widths as Claude Code counts them, as the window's terminals
+  // do (README, Decisions): a screen read at other widths misplaces text.
+  term.loadAddon(new UnicodeGraphemesAddon());
   const s = {
     id: meta.id,
     meta,

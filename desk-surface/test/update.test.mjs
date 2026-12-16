@@ -37,7 +37,7 @@ function checkout() {
 test('multi-line imports are followed, packages by their pinned version', () => {
   const { root } = checkout();
   const c = code(root, 'server');
-  assert.deepEqual(Object.keys(c).sort(), ['lib/claude.mjs', 'lib/wire.mjs', 'npm:@xterm/headless', 'server.mjs']);
+  assert.deepEqual(Object.keys(c).sort(), ['lib/claude.mjs', 'lib/wire.mjs', 'npm:@xterm/addon-unicode-graphemes', 'npm:@xterm/headless', 'server.mjs']);
   assert.equal(code(root, 'holder')['npm:node-pty'], '1.1.0');
   fs.rmSync(root, { recursive: true });
 });

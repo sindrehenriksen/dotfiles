@@ -101,6 +101,10 @@ function termFor(id) {
   $('stage').appendChild(el);
   const term = new Terminal({ ...termOptions(), scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
   term.open(el);
+  // Character widths as Claude Code counts them (README, Decisions), before
+  // anything is written: xterm.js's own Unicode 6 widths put a VS16 emoji,
+  // a skin tone or a ZWJ family in fewer cells than Claude Code moves past.
+  if (window.UnicodeGraphemesAddon) term.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   withLigatures(term);
   if (window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(e, uri, 'text')));
   // What the wheel sends a card's terminal goes its own way (cardWheel).

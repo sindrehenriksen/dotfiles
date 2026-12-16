@@ -34,7 +34,7 @@ const ENTRIES = {
   page: ['app/index.html', 'lib/layout.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/heat.mjs'],
 };
 // The packages each part loads, by the version the lockfile pins.
-const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search'] };
+const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless', '@xterm/addon-unicode-graphemes'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search', '@xterm/addon-unicode-graphemes'] };
 
 const IMPORT = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s+['"](\.{1,2}\/[^'"]+)['"]/g;
 
