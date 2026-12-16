@@ -129,10 +129,14 @@ export function nextDue(shown, holdMs = HOLD_MS) {
 // secondary card); `some` one
 // with something to show as it changes (a running session's screen, a
 // shell's or an editor's); `compact` a session at rest, its head and
-// last message and nothing below, so the room goes to the cards that use it.
-export function room(card, { staged = false, typing = false, open = false, secondary = false } = {}) {
+// last message and nothing below, so the room goes to the cards that use it;
+// `collapsed` one the owner collapsed to its head line (Opt + N), until it
+// is typed into.
+export function room(card, { staged = false, typing = false, open = false, secondary = false, collapsed = false } = {}) {
   if (staged) return 'staged';
-  if (typing || open || secondary) return 'more';
+  if (typing) return 'more';
+  if (collapsed) return 'collapsed';
+  if (open || secondary) return 'more';
   if (card?.kind && card.kind !== 'claude') return 'some';
   const running = card?.heat === 'running' || BUSY.has(card?.state) || !!card?.needsYou;
   return running ? 'some' : 'compact';

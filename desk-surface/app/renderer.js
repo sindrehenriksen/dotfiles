@@ -552,7 +552,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `${esc(move.label)}, ${N}: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
-    `Opt + ${N}: card`,
+    `Opt + ${N}: collapse`,
     `${esc(pinKey)}: pin`,
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
@@ -830,6 +830,23 @@ function draftStart(text) {
 // (lib/desk.mjs, pin), and types into nothing.
 const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin data-tip="${on ? 'secondary: stays open at the top · click to unpin' : 'pin as the secondary card: open at the top · Ctrl + Shift + Return'}">${on ? '◆' : '◇'}</span>`;
 
+// A card's chevron, before its pin: what Opt + N does, by a click
+// (lib/desk.mjs, toggleOpen). A card that shows its screen collapses to its
+// head line, a session's at rest opens to its last lines, and the chevron
+// takes it back. Shown while the pointer is over the card, and always on
+// one collapsed or opened, which it marks.
+function foldMark(place, { collapsed = false, opened = false, shows = false }) {
+  const key = place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
+  const [mark, tipText] = collapsed
+    ? ['▸', 'collapsed to its head: click to show it again']
+    : opened
+      ? ['▾', 'click to close its last lines']
+      : shows
+        ? ['▾', 'click to collapse to its head']
+        : ['▸', 'click to open its last lines'];
+  return `<span class="fold${collapsed || opened ? ' on' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
+}
+
 // A tip, shown at once on hover over anything with `data-tip` (a warmth dot,
 // a pin), in the window's own style: a native title waits a second or so.
 // Under the element, or over it where the window ends; gone on leaving it
@@ -951,7 +968,10 @@ function draw() {
     if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
     const typing = d.typing === id;
     const open = d.open.includes(id);
+    // Collapsed to its head (Opt + N), but while typed into.
+    const collapsed = !typing && !!d.collapsed?.includes(id);
     if (open) cls.push('open');
+    if (collapsed) cls.push('collapsed');
     if (typing) cls.push('typing');
     // A "now" that changed is caught by the eye once, its two flashes
     // (style.css, .fresh) left to run through the draws that follow.
@@ -980,7 +1000,9 @@ function draw() {
     if (c.kind === 'shell' || c.kind === 'editor') {
       const where = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : `<div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>`;
       cls.push('plain');
-      return item(`<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${pin}</div>${where}${droppedNote(id)}${failed}`, c.state !== 'gone');
+      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${foldMark(place, { collapsed, shows: true })}${pin}</div>`;
+      if (collapsed) return item(head);
+      return item(`${head}${where}${droppedNote(id)}${failed}`, c.state !== 'gone');
     }
     // At rest, a session's card is compact: its head and last message, with
     // no room below (lib/heat.mjs, room); opened (Opt + N), its last lines.
@@ -988,15 +1010,17 @@ function draw() {
     // does, and the secondary card whether typed into or not (its pty is
     // drawn for the card, lib/stage.mjs, ptySize). A card showing its screen
     // has no "last:" or "now:" line: the screen says both.
-    const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
+    const size = heat?.room(c, { typing, open, secondary, collapsed }) ?? (collapsed ? 'collapsed' : typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
-    const screen = typing || secondary || heat?.room(c) === 'some';
+    const screen = !collapsed && (typing || secondary || heat?.room(c) === 'some');
+    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${foldMark(place, { collapsed, opened: open && !screen, shows: screen })}${pin}</div>`;
+    if (collapsed) return item(head);
     const tail = !screen && size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     // One line at most, its whole text in a tip on hover.
     const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
     const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
     return item(
-      `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}`,
+      `${head}${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}`,
       screen,
     );
   });
@@ -1070,7 +1094,7 @@ function putCards(items) {
 let pressed = null;
 $('places').addEventListener('mousedown', (e) => {
   const el = e.target.closest('.card');
-  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), pin: !!e.target.closest('[data-pin]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
+  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), pin: !!e.target.closest('[data-pin]'), fold: !!e.target.closest('[data-fold]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
   if (e.button === 0) startSelect(e);
 });
 
@@ -1184,8 +1208,8 @@ $('places').addEventListener('mouseup', (e) => {
   const i = at ? d.slots.indexOf(at.id) : -1;
   if (i < 0) return;
   const place = placeAt(i);
-  if (at.pin) {
-    window.desk.click(place, 'pin');
+  if (at.pin || at.fold) {
+    window.desk.click(place, at.pin ? 'pin' : 'fold');
     return focusTyping();
   }
   if (at.href && at.id === d.typing) {

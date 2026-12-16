@@ -160,6 +160,33 @@ test('a card opens and closes by its slot, and stays open with its session throu
   assert.deepEqual(d.open, []);
 });
 
+test('a card showing its screen collapses to its head and back, and stays collapsed through a move', () => {
+  let d = desk(['a', 'b', 'c']);
+  d = toggleOpen(d, 2, true);
+  assert.deepEqual([d.collapsed, d.open], [['b'], []]);
+  d = move(move(focus(d, 2)), 3);
+  assert.deepEqual(d.collapsed, ['b']);
+  // Its default no longer matters once collapsed: the next press shows it again.
+  d = toggleOpen(d, 3, false);
+  assert.deepEqual(d.collapsed, []);
+  // An opened session that came to show its screen (it started a turn) collapses.
+  d = toggleOpen(toggleOpen(d, 1, false), 1, true);
+  assert.deepEqual([d.collapsed, d.open], [['a'], []]);
+  // Gone with its terminal.
+  assert.deepEqual(place(d, ['b', 'c']).collapsed, []);
+});
+
+test('collapsing the card typed into gives the typing back to the stage; one collapsed is typed into as any', () => {
+  let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
+  d = apply(d, { type: 'open', place: 2, screen: true });
+  assert.deepEqual([d.collapsed, d.typing], [['b'], null]);
+  d = apply(d, { type: 'type', place: 2 });
+  assert.deepEqual([d.collapsed, d.typing], [['b'], 'b']);
+  // Pressed while typed into, it shows again, the typing kept.
+  d = apply(d, { type: 'open', place: 2, screen: true });
+  assert.deepEqual([d.collapsed, d.typing], [[], 'b']);
+});
+
 test('place 0\'s card opens and closes by its key', () => {
   let d = move(move(desk(['a', 'notes'])), 0);
   d = toggleOpen(focus(d, 2), 0);
@@ -318,10 +345,17 @@ test('a desk saved before the notes were a terminal puts them on place 0, where 
   const full = { slots: Array.from({ length: 10 }, (_, i) => `s${i}`) };
   assert.equal(fromSaved(full, 'notes'), full);
   // Saved since: as it is.
-  const now = { v: 2, slots: ['notes', 'a'] };
+  const now = { v: 3, slots: ['notes', 'a'], open: ['a'], collapsed: ['notes'] };
   assert.equal(fromSaved(now, 'notes'), now);
   // No notes terminal: place 0 empties on the first poll.
   assert.deepEqual(place({ ...empty(), ...fromSaved(old, 'notes') }, ['a', 'b']).slots, ['a', 'b']);
+});
+
+test('a desk saved before Opt + N collapsed cards comes back with none opened, since open then also meant more room', () => {
+  assert.deepEqual(fromSaved({ v: 2, slots: ['a', 'notes'], open: ['notes', 'a'] }, 'notes'), { v: 2, slots: ['a', 'notes'], open: [] });
+  const none = { v: 2, slots: ['a'], open: [] };
+  assert.equal(fromSaved(none, 'notes'), none);
+  assert.deepEqual(fromSaved({ slots: ['a'], open: ['a'] }, 'notes'), { slots: ['a', null, null, null, null, null, null, null, null, 'notes'], open: [] });
 });
 
 test('Ctrl + Return stages the card typed into, typing and all; again, the one staged before comes back', () => {

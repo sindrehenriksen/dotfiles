@@ -143,6 +143,15 @@ test('room: a session at rest is compact, running ones and screens get some, a c
   assert.equal(room(at('running'), { staged: true }), 'staged');
 });
 
+test('room: a collapsed card is its head line, pinned or opened, until it is typed into', () => {
+  const at = (heat, state = 'idle', kind = 'claude') => ({ kind, heat, state });
+  assert.equal(room(at('running'), { collapsed: true }), 'collapsed');
+  assert.equal(room(at(null, 'shell', 'shell'), { collapsed: true }), 'collapsed');
+  assert.equal(room(at('cold'), { collapsed: true, secondary: true, open: true }), 'collapsed');
+  assert.equal(room(at('cold'), { collapsed: true, typing: true }), 'more');
+  assert.equal(room(at('running'), { collapsed: true, staged: true }), 'staged');
+});
+
 test('order: the secondary card leads the column, outside its group', () => {
   const cards = [{ id: 'a', kind: 'claude', heat: 'running' }, { id: 'b', kind: 'claude', heat: 'cold' }, { id: 'c', kind: 'shell' }];
   const shown = settle(null, cards, NOW);

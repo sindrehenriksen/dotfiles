@@ -91,6 +91,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.open { flex: 5 1 0; }
 .card.staged { flex: 0 0 auto; }
 .card.compact { flex: 0 1 auto; }
+.card.collapsed { flex: 0 0 auto; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }
@@ -99,8 +100,10 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.typing { flex: 5 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
 /* The secondary card: open at the top of the column, typed into or not. */
 .card.secondary { flex: 5 1 0; }
-.pin { flex: none; color: var(--dim); font-size: 11px; cursor: pointer; visibility: hidden; }
-.card:hover .pin, .pin.on { visibility: visible; }
+.pin, .fold { flex: none; color: var(--dim); font-size: 11px; cursor: pointer; visibility: hidden; }
+.fold { font-size: 15px; line-height: 1; padding: 0 2px; }
+.card:hover .pin, .pin.on, .card:hover .fold, .fold.on { visibility: visible; }
+.fold:hover { color: var(--fg); }
 .pin.on { color: var(--stage); }
 .pin:hover { color: var(--fg); }
 .typing .st { color: var(--typing); }

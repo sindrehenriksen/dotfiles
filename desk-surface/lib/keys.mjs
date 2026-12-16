@@ -28,7 +28,11 @@
 //   Ctrl + Shift + Return    pin the card typed into as the secondary
 //                            card, or unpin it; pressed on the stage, the
 //                            one staged before it (lib/desk.mjs, pin)
-//   Opt + place key          open or close that card's last lines
+//   Opt + place key          collapse that card to its head line, or open
+//                            a session's at rest to its last lines; again,
+//                            back (lib/desk.mjs, toggleOpen). Taken here
+//                            before the page, so from a terminal too, and
+//                            never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the staged session in place; the first
 //                            press shows why it is worth it, Esc cancels

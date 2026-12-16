@@ -46,6 +46,7 @@ import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
+import { room } from '../lib/heat.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
@@ -254,7 +255,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 2, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 3, slots: d.slots, stage: d.stage, open: d.open, collapsed: d.collapsed ?? [], strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null }), { mode: 0o600 });
 }
 
 function placement() {
@@ -518,7 +519,7 @@ function onInput(event, input) {
     typedAt = Date.now();
     updateLine();
   }
-  const a = action(input, { moving: d.moving, armed: d.armed });
+  const a = withScreen(action(input, { moving: d.moving, armed: d.armed }));
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') {
     const again = d.armedAgain;
@@ -527,7 +528,7 @@ function onInput(event, input) {
     const next = desk.apply(d, skip ? { ...a, skip, column } : a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
-    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined });
+    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined, collapsed: a.type === 'open' ? (d.collapsed ?? []).includes(desk.idAt(d, a.place)) : undefined });
     if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
     if (a.type === 'restart') restartStaged();
     if (a.type === 'update') runUpdate();
@@ -536,6 +537,16 @@ function onInput(event, input) {
     if (a.type === 'close') closeStaged();
   }
   logKey(input, a);
+}
+
+// Opt + N and a card's chevron collapse a card that shows its screen, and
+// open one that does not (lib/desk.mjs, toggleOpen): what it shows apart
+// from being opened, as the page draws it (lib/heat.mjs, room).
+function withScreen(a) {
+  if (a?.type !== 'open') return a;
+  const id = desk.idAt(d, a.place);
+  const c = lastCards.find((x) => x.id === id);
+  return { ...a, screen: !!c && room(c, { typing: d.typing === id, secondary: d.secondary === id }) !== 'compact' };
 }
 
 // Cmd + t: a new terminal, a shell in the staged terminal's folder, staged once the
@@ -786,6 +797,11 @@ ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'pin') {
     update(desk.apply(d, { type: 'pin', place }));
     log('pin', { place, secondary: d.secondary });
+  }
+  // A card's chevron: as Opt + N.
+  if (kind === 'fold') {
+    update(desk.apply(d, withScreen({ type: 'open', place })));
+    log('fold', { place, collapsed: (d.collapsed ?? []).includes(desk.idAt(d, place)) });
   }
   // The restore account stays until clicked away.
   if (kind === 'account') {

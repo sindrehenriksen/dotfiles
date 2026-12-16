@@ -13,7 +13,10 @@
 //   { slots: [id | null, ...]   the places, by position
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
-//     open:  [id, ...]          cards showing their last lines
+//     open:  [id, ...]          session cards at rest opened to show their
+//                               last lines (Opt + N)
+//     collapsed: [id, ...]      cards collapsed to their head line (Opt + N
+//                               on one that shows its screen); saved
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
@@ -41,7 +44,7 @@
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, strip: true, said: null, rung: [] };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], collapsed: [], typing: null, strip: true, said: null, rung: [] };
 }
 
 export const indexOfPlace = (place) => (place === 0 ? 9 : place - 1);
@@ -58,13 +61,24 @@ export function placeOfId(d, id) {
 // once the server called them a terminal: they go to place 0, the one they
 // had, when it is free. Goes once the owner's desk has saved a desk.json
 // with `v`, which its first run on this code does.
+//
+// COMPAT: before v 3, `open` also gave a shell's, an editor's or a running
+// session's card more room, which Opt + N no longer does (toggleOpen): a
+// desk saved then comes back with no card opened. Goes once the owner's
+// desk has saved a desk.json with v 3, as its first run on this code does.
 export function fromSaved(saved, notesId) {
-  if (saved.v >= 2 || !Array.isArray(saved.slots)) return saved;
-  const slots = saved.slots.map((id) => (id === notesId ? null : id));
-  while (slots.length < 10) slots.push(null);
-  if (slots[9] == null) slots[9] = notesId;
-  else return saved;
-  return { ...saved, slots: trim(slots) };
+  if (!Array.isArray(saved.slots)) return saved;
+  let out = saved;
+  if (!(saved.v >= 2)) {
+    const slots = saved.slots.map((id) => (id === notesId ? null : id));
+    while (slots.length < 10) slots.push(null);
+    if (slots[9] == null) {
+      slots[9] = notesId;
+      out = { ...saved, slots: trim(slots) };
+    }
+  }
+  if (!(saved.v >= 3) && out.open?.length) out = { ...out, open: [] };
+  return out;
 }
 
 // Which terminals rang since the last poll, from the server's bell count on
@@ -128,7 +142,7 @@ export function place(d, ids) {
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }
-  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null };
+  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), collapsed: (d.collapsed ?? []).filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
   return untype(next);
 }
@@ -215,11 +229,24 @@ function untype(d) {
   return ok ? d : { ...d, typing: null };
 }
 
-export function toggleOpen(d, place) {
+// Opt + N, or a card's chevron: the card at `place` away from how it
+// shows, or back. `screen`: whether it shows its terminal's screen now (a
+// shell, an editor, a running session, the card typed into or pinned),
+// which collapses it to its head line; one that does not (a session at
+// rest) opens to its last lines, or closes them. Either stays so until
+// toggled again.
+// Collapsing the card typed into gives the typing back to the stage: a
+// head line cannot show what is typed. A collapsed card clicked shows its
+// screen while typed into (lib/heat.mjs, room) and is one line again after.
+export function toggleOpen(d, place, screen = false) {
   const id = idAt(d, place);
   if (id == null) return d;
-  const open = d.open.includes(id) ? d.open.filter((x) => x !== id) : [...d.open, id];
-  return { ...d, open, moving: false };
+  const collapsed = d.collapsed ?? [];
+  const without = (l) => l.filter((x) => x !== id);
+  if (collapsed.includes(id)) return { ...d, collapsed: without(collapsed), moving: false };
+  if (screen) return { ...d, open: without(d.open), collapsed: [...collapsed, id], typing: d.typing === id ? null : d.typing, moving: false };
+  if (d.open.includes(id)) return { ...d, open: without(d.open), moving: false };
+  return { ...d, open: [...d.open, id], moving: false };
 }
 
 // Ctrl + Shift + Return, or a card's pin: the terminal at `place` becomes
@@ -270,7 +297,7 @@ export function apply(d, a) {
       case 'move':
         return move(was, a.place);
       case 'open':
-        return toggleOpen(was, a.place);
+        return toggleOpen(was, a.place, !!a.screen);
       case 'pin':
         return pin(was, a.place ?? null);
       case 'cancel':
