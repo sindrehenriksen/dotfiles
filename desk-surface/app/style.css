@@ -151,6 +151,9 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 #stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-size: 12px; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
 #stage-head .say.typing { color: var(--typing); }
+/* While its parts are fitted (app/renderer.js, fitHead), what is being
+   done takes its whole width, so what does not fit shows as overflow. */
+#stage-head.fitting .say { flex-shrink: 0; }
 
 /* The last restore's account: one line, until clicked away. */
 #account { margin: 8px 10px 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; font-size: 12px; }

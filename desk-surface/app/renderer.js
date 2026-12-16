@@ -611,7 +611,7 @@ function moveLine() {
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   if (d.typing) {
     const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · Ctrl + Return stages it · click the stage, or Ctrl + Tab on, to come back</span>`;
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b><span data-drop="2"> · Ctrl + Return: stage</span></span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
@@ -815,7 +815,7 @@ function heatMark(c, words = false) {
   const say = c.heat === 'running' ? (c.heatWhy ? `running: ${c.heatWhy}` : 'running') : c.heat === 'warm' ? `warm${until ? ` until ${until}` : ''}` : 'cold';
   const title = c.heat === 'running' ? (c.heatWhyLong ?? say) : c.heat === 'warm' ? `warm: its prompt cache lasts until ${until}` : until ? `cold: its prompt cache ran out at ${until}` : 'cold: no model call to tell its cache by';
   const dot = `<span class="heat ${c.heat}" data-tip="${esc(title)}"></span>`;
-  return words ? `${dot}<span class="dim heat-say">${esc(say)}</span>` : dot;
+  return words ? `${dot}<span class="dim heat-say" data-drop="3">${esc(say)}</span>` : dot;
 }
 
 // A draft's start, for its card's line: its first line with text, marked
@@ -866,18 +866,53 @@ for (const id of ['places', 'stage-head']) tipMoved.observe($(id), { childList: 
 // page alone, so nothing repaints and no animation restarts.
 const drawn = new Map();
 function put(id, html) {
-  if (drawn.get(id) === html) return;
+  if (drawn.get(id) === html) return false;
   drawn.set(id, html);
   $(id).innerHTML = html;
+  return true;
 }
+
+// Why a restart is worth it, or what one was for, short: the version it
+// brings in, or the kind of reason; the whole reason goes in its title.
+function staleShort(reason) {
+  const v = /^version: \S+ running, (\S+) installed$/.exec(reason ?? '');
+  if (v) return `for ${v[1]}`;
+  const kind = String(reason ?? '').split(':')[0];
+  return kind === 'account' ? 'for another account' : kind === 'shell' ? 'for a changed shell' : `for ${kind}`;
+}
+
+// The stage's head is one line. Where it has no room, its parts go whole,
+// the least needed first (data-drop: what a restart would bring, the key
+// that stages the card typed into, the warmth in words, the state), never
+// cut mid-word; the place, the name and what is being done stay.
+function fitHead() {
+  const el = $('stage-head');
+  const parts = [...el.querySelectorAll('[data-drop]')].sort((a, b) => a.dataset.drop - b.dataset.drop);
+  for (const p of parts) p.hidden = false;
+  el.classList.add('fitting');
+  for (const p of parts) {
+    if (el.scrollWidth <= el.clientWidth) break;
+    p.hidden = true;
+  }
+  el.classList.remove('fitting');
+}
+new ResizeObserver(fitHead).observe($('stage-head'));
 
 function draw() {
   const staged = cards.get(d.stage);
   const at = d.slots.indexOf(d.stage);
   const n = at < 0 ? '' : placeAt(at);
-  const hint = staged?.restartFailed ? `restart failed at ${hhmm(staged.restartFailed.at)}: ${staged.restartFailed.why}` : staged?.restarted ? `restarted for ${staged.restarted.reason} at ${hhmm(staged.restarted.at)}` : staged?.stale ? `restart: ${staged.stale[0]}` : '';
-  const head = staged ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span>${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim">${esc(hint)}</span>` : ''}` : '<span>nothing on the stage</span>';
-  put('stage-head', head + moveLine());
+  const hint = staged?.restartFailed
+    ? [`restart failed at ${hhmm(staged.restartFailed.at)}`, staged.restartFailed.why]
+    : staged?.restarted
+      ? [`restarted ${staleShort(staged.restarted.reason)} at ${hhmm(staged.restarted.at)}`, staged.restarted.reason]
+      : staged?.stale
+        ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
+        : null;
+  const head = staged
+    ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    : '<span>nothing on the stage</span>';
+  if (put('stage-head', head + moveLine())) fitHead();
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
@@ -931,9 +966,9 @@ function draw() {
     // restart that failed says why, as kept text does.
     const failed = c.restartFailed ? `<div class="t kept"><span class="k">${c.restartFailed.auto ? 'automatic ' : ''}restart failed:</span> ${esc(c.restartFailed.why || 'no reason given')}</div>` : '';
     const note = c.restarted
-      ? `<div class="t dim">restarted for ${esc(c.restarted.reason)} at ${esc(hhmm(c.restarted.at))}</div>`
+      ? `<div class="t dim" title="${esc(c.restarted.reason)}">restarted ${esc(staleShort(c.restarted.reason))} at ${esc(hhmm(c.restarted.at))}</div>`
       : c.stale
-        ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart: ${esc(c.stale[0])}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
+        ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
     const st = typing ? 'typing here' : LABEL[c.state] || c.state;
     // A shell's card shows its last lines and an editor's the lines around
