@@ -6,7 +6,7 @@
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3] [--live]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
-//                         [--after ms] [--frames DIR] [--clipboard ROW]
+//                         [--after ms] [--frames DIR] [--clipboard ROW] [--copy] [--paste TEXT]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
 //
 // The state dir defaults to ~/.local/state/desk-surface (lib/client.mjs).
@@ -28,10 +28,12 @@
 // before-input-event sees them as typed), which needs no focus; Click:x:y
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
 // click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
-// pointer moved there), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// pointer moved there, Drag:x:y:x2:y2 a drag), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
-// (clipboardCheck).
+// (clipboardCheck); --copy copies as Cmd + c does, into a clipboard of its
+// own, and prints what it took; --paste TEXT pastes TEXT as Cmd + v does,
+// from a clipboard of its own.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -877,9 +879,14 @@ function sendLook() {
 }
 
 // Copy-on-select, when the Ghostty config asks for it: the page sends the
-// selection, which goes to the system clipboard.
+// selection, which goes to the system clipboard, logged by its length. A
+// screenshot run only logs it, but while its --clipboard check runs, which
+// puts the clipboard back after.
+let clipboardChecking = false;
 ipcMain.on('copy', (_e, text) => {
-  if (typeof text === 'string' && text) clipboard.writeText(text);
+  if (typeof text !== 'string' || !text) return;
+  log('copy', { chars: text.length, shot: !!shot });
+  if (!shot || clipboardChecking) clipboard.writeText(text);
 });
 
 // When the window was last used: a key, a click, a scroll (a drop sets it
@@ -999,6 +1006,19 @@ async function press(spec) {
     }
     return;
   }
+  // Drag:x:y:x2:y2, a press at x:y, the pointer moved to x2:y2 with the
+  // button held, and its release there.
+  if (spec.startsWith('Drag:')) {
+    const [x, y, x2, y2] = spec.slice(5).split(':').map(Number);
+    win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 8; i++) {
+      await new Promise((r) => setTimeout(r, 15));
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(x + ((x2 - x) * i) / 8), y: Math.round(y + ((y2 - y) * i) / 8), button: 'left', modifiers: ['leftButtonDown'] });
+    }
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
+    return;
+  }
   // Hover:x:y, the pointer moved there.
   if (spec.startsWith('Hover:')) {
     const [x, y] = spec.slice(6).split(':').map(Number);
@@ -1073,6 +1093,7 @@ async function clipboardCheck() {
   const saved = await clipboard.readText();
   const js = (s) => win.webContents.executeJavaScript(s);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  clipboardChecking = true;
   try {
     await clipboard.writeText('');
     const row = Number(opt.clipboard) || 0;
@@ -1089,6 +1110,7 @@ async function clipboardCheck() {
     await wait(800);
     return { stage: d.stage, selected, onSelect, copied, pasted: 'echo pasted-by-cmd-v' };
   } finally {
+    clipboardChecking = false;
     await clipboard.writeText(saved);
   }
 }
@@ -1110,6 +1132,30 @@ async function takeShot() {
   }
   if (opt.press) await new Promise((r) => setTimeout(r, Number(opt.after || 1000)));
   const clip = opt.clipboard ? await clipboardCheck().catch((e) => ({ error: String(e) })) : null;
+  // --copy: Cmd + c's copy, into a clipboard of the run's own: what it
+  // took, and which element had the focus (the terminal taking the typing,
+  // as `xterm-helper-textarea`).
+  const copy = opt.copy
+    ? await win.webContents.executeJavaScript(`(() => {
+        const data = new DataTransfer();
+        const at = document.activeElement;
+        at.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }));
+        return { focus: at.className || at.tagName, typing: d.typing, text: data.getData('text/plain') };
+      })()`)
+    : null;
+  // --paste TEXT: Cmd + v's paste of TEXT, from a clipboard of the run's
+  // own, into whatever has the focus.
+  const paste =
+    typeof opt.paste === 'string'
+      ? await win.webContents.executeJavaScript(`(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', ${JSON.stringify(opt.paste)});
+        const at = document.activeElement;
+        at.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        return { focus: at.className || at.tagName, typing: d.typing };
+      })()`)
+      : null;
+  if (paste) await new Promise((r) => setTimeout(r, 800));
   if (framesDir) {
     const page = await win.webContents.executeJavaScript('window.__frames');
     fs.writeFileSync(path.join(framesDir, 'page.ndjson'), page.map((f) => JSON.stringify({ ms: f.at - pressedAt, anims: f.anims, replaced: f.replaced })).join('\n') + '\n');
@@ -1127,7 +1173,7 @@ async function takeShot() {
   }
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
-  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}), ...(clip ? { clipboard: clip } : {}) }));
+  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}), ...(clip ? { clipboard: clip } : {}), ...(copy ? { copy } : {}), ...(paste ? { paste } : {}) }));
   app.quit();
 }
 

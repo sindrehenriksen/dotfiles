@@ -141,6 +141,9 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .tail.live > div { flex: none; overflow: hidden; }
 .tail.live .w2 { display: inline-block; width: 2ch; vertical-align: top; }
 .tail.live .cur { background: var(--typing) !important; color: var(--term) !important; opacity: 1 !important; }
+/* A selection in a card (app/renderer.js, startSelect), in the theme's
+   selection colours as on the stage. */
+.card ::selection { background: var(--sel-bg, #504945); }
 .kept { color: var(--ask); }
 
 /* What a move waits for or did, at the right of the stage's head. */

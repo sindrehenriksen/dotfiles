@@ -84,6 +84,7 @@ window.desk.on('look', (l) => {
   const root = document.documentElement.style;
   root.setProperty('--term', l.theme.background);
   root.setProperty('--term-fg', l.theme.foreground);
+  root.setProperty('--sel-bg', l.theme.selectionBackground ?? '#504945');
   shades = null;
   root.setProperty('--font', fontCss());
   // Ghostty draws glyphs without the font smoothing that thickens them,
@@ -679,8 +680,11 @@ import('../lib/cells.mjs')
   .catch((e) => ($('status').textContent = `cells: ${e.message}`));
 
 function fillLive() {
+  const sel = selectedIn();
   for (const el of document.querySelectorAll('[data-live]')) {
-    if (holding(el.dataset.live)) continue;
+    // Redrawn, a view would lose a selection in it: it waits until the
+    // selection has gone.
+    if (holding(el.dataset.live) || sel?.contains(el) || el.contains(sel)) continue;
     const html = liveHtml(el.dataset.live, cardFits.get(el.dataset.live));
     if (el.dataset.html === html) continue;
     el.dataset.html = html;
@@ -1028,7 +1032,110 @@ let pressed = null;
 $('places').addEventListener('mousedown', (e) => {
   const el = e.target.closest('.card');
   pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), pin: !!e.target.closest('[data-pin]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
+  if (e.button === 0) startSelect(e);
 });
+
+// Text in the card column is selected by hand. The browser's own selection
+// starts with a press that takes the focus off the terminal taking the
+// typing, so what was typed or pasted next went nowhere; a press here keeps
+// the focus where it is, and a selection made while it is there leaves it
+// there. A drag selects from the press to the pointer, a double click a
+// word, a triple click a row. The selection is copied as it is made when
+// Ghostty's copy-on-select says so, and by Cmd + c, as on the stage.
+let selecting = null;
+const caretAt = (x, y) => document.caretRangeFromPoint?.(x, y) ?? null;
+function startSelect(e) {
+  e.preventDefault();
+  const at = caretAt(e.clientX, e.clientY);
+  selecting = null;
+  if (e.detail >= 2) {
+    if (at) selectAround(at, e.detail === 2 ? 'word' : 'row');
+    return copyOnSelect();
+  }
+  getSelection().removeAllRanges();
+  if (at) selecting = { node: at.startContainer, offset: at.startOffset, x: e.clientX, y: e.clientY };
+}
+document.addEventListener('mousemove', (e) => {
+  if (!selecting) return;
+  if (!(e.buttons & 1)) return void (selecting = null);
+  // A hand's jitter in a click selects nothing.
+  if (Math.abs(e.clientX - selecting.x) + Math.abs(e.clientY - selecting.y) < 4 && getSelection().isCollapsed) return;
+  const at = caretAt(e.clientX, e.clientY);
+  if (at) getSelection().setBaseAndExtent(selecting.node, selecting.offset, at.startContainer, at.startOffset);
+});
+document.addEventListener(
+  'mouseup',
+  (e) => {
+    if (e.button !== 0 || !selecting) return;
+    selecting = null;
+    copyOnSelect();
+  },
+  true,
+);
+// A word: the run of non-blank characters around the caret, within its
+// text node; a row: a live view's row, or a line of a card's text.
+function selectAround(at, what) {
+  const node = at.startContainer;
+  if (what === 'row') {
+    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.tail.live > div, .t, .h, .tail');
+    if (row) getSelection().selectAllChildren(row);
+    return;
+  }
+  if (node.nodeType !== 3) return;
+  const text = node.textContent;
+  let a = at.startOffset;
+  let b = at.startOffset;
+  while (a > 0 && /\S/.test(text[a - 1])) a--;
+  while (b < text.length && /\S/.test(text[b])) b++;
+  if (b > a) getSelection().setBaseAndExtent(node, a, node, b);
+}
+// The element holding the selection, when it is in the card column.
+function selectedIn() {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed) return null;
+  const n = s.getRangeAt(0).commonAncestorContainer;
+  const el = n.nodeType === 1 ? n : n.parentElement;
+  return $('places').contains(el) ? el : null;
+}
+// The selection's text as a terminal copies it: rows without their
+// trailing blanks.
+const selectedText = () => (selectedIn() ? getSelection().toString().split('\n').map((l) => l.replace(/\s+$/, '')).join('\n') : '');
+function copyOnSelect() {
+  const text = selectedText();
+  if (text && look?.copyOnSelect) window.desk.copy(text);
+  fillLiveSoon();
+}
+// Cmd + c with text selected in a card copies it, ahead of the terminal
+// taking the typing, whose own copy would put its own (empty) selection on
+// the clipboard.
+document.addEventListener(
+  'copy',
+  (e) => {
+    const text = selectedText();
+    if (!text) return;
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
+// A paste with no terminal focused (after a click outside the terminals)
+// goes to the one taking the typing, as xterm.js pastes: bracketed when
+// its program asked for that.
+document.addEventListener(
+  'paste',
+  (e) => {
+    if (document.activeElement !== document.body) return;
+    const text = e.clipboardData?.getData('text/plain');
+    const term = terms.get(d.typing ?? d.stage)?.term;
+    if (!text || !term) return;
+    e.preventDefault();
+    term.paste(text);
+  },
+  true,
+);
+// The selection going (a click elsewhere) lets the views redraw.
+document.addEventListener('selectionchange', () => !selectedIn() && fillLiveSoon());
 $('places').addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
   const was = pressed;
@@ -1049,7 +1156,11 @@ $('places').addEventListener('mouseup', (e) => {
   window.desk.click(place, 'type');
   focusTyping();
 });
-$('stage-wrap').addEventListener('mousedown', () => d.typing && window.desk.click(null, 'untype'));
+$('stage-wrap').addEventListener('mousedown', () => {
+  // A selection left in a card would be what Cmd + c copies.
+  if (selectedIn()) getSelection().removeAllRanges();
+  if (d.typing) window.desk.click(null, 'untype');
+});
 
 // A drop (from Finder, a screenshot's thumbnail) types what Ghostty types
 // (lib/input.mjs, dropText), as a paste into the session dropped on: on the
