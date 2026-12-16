@@ -55,8 +55,8 @@ when it fires; on a charger nothing changes. Whether that alarm can wake a
 machine from s2idle depends on its firmware: a suspended laptop that asks for
 the disk password on waking says it did, and one found powered off says it
 didn't. The fallback then is `HibernateDelaySec`, which wakes on a
-timer instead, and only once `pm_trace` is off, since it overwrites the RTC
-those timers use.
+timer instead. That needs `pm_trace` off, since it overwrites the RTC those
+timers use; it is off.
 
 A laptop left unattended on battery reaches that path by itself: GNOME
 suspends it after an idle hour (`linux/gnome-shortcuts.sh`).

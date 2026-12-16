@@ -13,8 +13,8 @@
 # own timer; this only makes sure the machine is awake when the slot comes.
 #
 # The alarm is set relative to the RTC's current reading ("+N"), not as an
-# absolute time, so an RTC that is off (pm_trace overwrites it on resume) still
-# wakes after the right interval. Everything is logged with tag desk-wake:
+# absolute time, so it wakes after the right interval whatever the RTC reads.
+# Everything is logged with tag desk-wake:
 #   journalctl -t desk-wake
 set -u
 
