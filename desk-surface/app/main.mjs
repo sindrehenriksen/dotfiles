@@ -37,9 +37,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from '../lib/wire.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
@@ -54,6 +52,7 @@ import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
 import { openable, isWheelData } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
+import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = {};
@@ -1181,38 +1180,30 @@ async function takeShot() {
 // version of that script into the state dir, so a window started from any
 // checkout, with or without the launcher built, shows it. Until it is drawn,
 // or where it cannot be (no swift), Electron's own stays; logged either way.
+// The Electron.app it runs from is given the same icon, for app switchers
+// that read the bundle's (lib/bundle.mjs); that shows from its next start.
 function dockIcon() {
   if (!app.dock) return;
-  const script = path.join(here, '..', 'launcher', 'icon.swift');
-  let src;
+  let files;
   try {
-    src = fs.readFileSync(script);
+    files = iconFiles(dir);
   } catch (e) {
     return logError('dock-icon-failed', e);
   }
-  const png = path.join(dir, 'icon', `dock-${createHash('sha256').update(src).digest('hex').slice(0, 12)}.png`);
   const set = (made) => {
     try {
-      app.dock.setIcon(png);
+      app.dock.setIcon(files.png);
       log('dock-icon', { made, shot: !!shot });
     } catch (e) {
       logError('dock-icon-failed', e);
     }
+    const bundle = electronApp(process.execPath);
+    if (!bundle) return;
+    const r = brand(bundle, files.icns);
+    if (r.error) logError('bundle-icon-failed', new Error(r.error));
+    else if (r.changed) log('bundle-icon', { signed: r.signed });
   };
-  if (fs.existsSync(png)) return set(false);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-icon-'));
-  execFile('swift', [script, path.join(tmp, 'icon.iconset')], { timeout: 120000 }, (err) => {
-    try {
-      if (err) throw err;
-      fs.mkdirSync(path.dirname(png), { recursive: true, mode: 0o700 });
-      fs.copyFileSync(path.join(tmp, 'icon.iconset', 'icon_512x512@2x.png'), png);
-      set(true);
-    } catch (e) {
-      logError('dock-icon-failed', e);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
-  });
+  drawIcon(files, (e, made) => (e ? logError('dock-icon-failed', e) : set(made)));
 }
 
 Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));

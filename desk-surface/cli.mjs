@@ -69,6 +69,7 @@ import * as update from './lib/update.mjs';
 import * as restore from './lib/restore.mjs';
 import { EXIT_WAIT_MS, RESTART_MAX_MS } from './lib/restart.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
+import { iconFiles, brand } from './lib/bundle.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = {};
@@ -133,6 +134,11 @@ function launchWindow({ focus = false, stage = null } = {}) {
   // --window-args: more for the window, split on spaces (a test's off-screen run).
   const more = typeof opt['window-args'] === 'string' ? opt['window-args'].split(' ').filter(Boolean) : [];
   const args = [path.join(update.ROOT, 'app', 'main.mjs'), '--dir', opt.dir, ...(focus ? ['--focus'] : []), ...(stage ? ['--stage', stage] : []), ...more];
+  // The bundle's icon, ahead of the start, so app switchers that read it
+  // show the desk's from this one (lib/bundle.mjs); the window draws it
+  // into the state dir the first time.
+  const icns = iconFiles(opt.dir).icns;
+  if (fs.existsSync(icns)) brand(path.join(update.ROOT, 'node_modules', 'electron', 'dist', 'Electron.app'), icns);
   spawn(electron, args, { detached: true, stdio: 'ignore', cwd: update.ROOT }).unref();
 }
 
