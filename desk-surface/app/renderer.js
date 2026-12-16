@@ -756,6 +756,13 @@ function heatMark(c, words = false) {
   return words ? `${dot}<span class="dim heat-say">${esc(say)}</span>` : dot;
 }
 
+// A draft's start, for its card's line: its first line with text, marked
+// as going on where more follows; the line's own width cuts the rest.
+function draftStart(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (lines[0] ?? '') + (lines.length > 1 ? ' …' : '');
+}
+
 // A card's pin, at the end of its head: shown on the secondary card, and on
 // any other while the pointer is over it. A click on it pins or unpins
 // (lib/desk.mjs, pin), and types into nothing.
@@ -850,7 +857,10 @@ function draw() {
     const prev = seenNow.get(id);
     if (prev !== undefined && prev !== c.now && c.needsYou) cls.push('fresh');
     seenNow.set(id, c.now);
-    const unsent = c.unsent ? ' <span class="dim">· unsent</span>' : '';
+    // Text left in its prompt box: marked in the head, and its start in a
+    // quiet line where no screen shows the box itself. Never logged.
+    const draftMark = c.unsent ? '<span class="draft-mark">✎ draft</span>' : '';
+    const draftLine = c.unsent && !typing && !secondary ? `<div class="t draft">${esc(draftStart(c.unsent))}</div>` : '';
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     // Quiet: why a restart would be worth it, or that one just happened. A
     // restart that failed says why, as kept text does.
@@ -879,11 +889,11 @@ function draw() {
     const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
     const tail = typing || secondary ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
-    const now = size === 'compact' && c.state === 'idle' && !unsent ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>`;
+    const now = size === 'compact' && c.state === 'idle' ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
     return `<div class="${cls.join(' ')}" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>
+      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>
       <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
-      ${now}${droppedNote(id)}${kept}${failed}${note}${tail}
+      ${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
   });
   put('places', html.join(''));

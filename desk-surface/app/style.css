@@ -116,6 +116,10 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .now { -webkit-line-clamp: 1; }
 .needs .now { color: var(--ask); }
 .dim { color: var(--dim); }
+/* Text left in a session's prompt box: a mark in its card's head, and its
+   start on one quiet line. */
+.draft-mark { flex: none; color: var(--stage); font-size: 12px; }
+.t.draft { -webkit-line-clamp: 1; color: var(--dim); font-family: var(--font); font-size: 12px; }
 
 /* A session's warmth (lib/heat.mjs): a filled dot running, an amber one
    warm, a ring cold. */
