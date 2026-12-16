@@ -118,11 +118,14 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .tail { flex: 1; min-height: 0; overflow: hidden; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); font: 12px/1.35 var(--font); color: #c9c2b4; white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
 
 /* A card's live view of its screen: the rows as the terminal has them, drawn
-   for the card (app/renderer.js, liveHtml), from the top; a row wider than
-   the card, before its pty has taken the card's size, is cut. */
-.tail.live { justify-content: flex-start; white-space: pre; word-break: normal; }
+   for the card (app/renderer.js, liveHtml), from the top, in the stage's
+   theme and the colours and attributes of each cell (lib/cells.mjs); a row
+   wider than the card, before its pty has taken the card's size, is cut.
+   A character two cells wide takes two cells. */
+.tail.live { justify-content: flex-start; white-space: pre; word-break: normal; padding: 4px 6px; border-top: none; border-radius: 4px; background: var(--term); color: var(--term-fg, var(--typing)); }
 .tail.live > div { overflow: hidden; }
-.tail.live .cur { background: var(--typing); color: var(--term); }
+.tail.live .w2 { display: inline-block; width: 2ch; vertical-align: top; }
+.tail.live .cur { background: var(--typing) !important; color: var(--term) !important; opacity: 1 !important; }
 .kept { color: var(--ask); }
 
 /* What a move waits for or did, at the right of the stage's head. */

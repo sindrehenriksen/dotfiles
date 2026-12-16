@@ -82,6 +82,8 @@ window.desk.on('look', (l) => {
   look = l;
   const root = document.documentElement.style;
   root.setProperty('--term', l.theme.background);
+  root.setProperty('--term-fg', l.theme.foreground);
+  shades = null;
   root.setProperty('--font', fontCss());
   // Ghostty draws glyphs without the font smoothing that thickens them,
   // unless font-thicken asks for it; Chromium thickens unless told not to.
@@ -605,10 +607,18 @@ function liveHtml(id, fits) {
   const term = terms.get(id)?.term;
   if (!term) return '<span class="dim">not running</span>';
   const b = term.buffer.active;
-  const line = (y) => b.getLine(b.baseY + y);
   const cy = b.cursorY;
-  const fmt = d.typing === id && cards.get(id)?.kind === 'claude' ? linked : esc;
+  const links = d.typing === id && cards.get(id)?.kind === 'claude';
   const shown = Math.max(1, Math.min(term.rows, fits?.rows ?? term.rows));
+  // Each row in the colours and attributes the stage draws it with
+  // (lib/cells.mjs); until that has loaded, its text.
+  const row = (y, cursor = null) => {
+    const l = b.getLine(y);
+    if (!l) return '<div> </div>';
+    if (cells) return `<div>${cells.rowHtml(l, { theme: look?.theme, colours: colours(), cursor, links, cols: term.cols }) || ' '}</div>`;
+    const t = l.translateToString(true);
+    return `<div>${t ? esc(t) : ' '}</div>`;
+  };
   // Scrolled back by the wheel over the card (a shell's scrollback): the
   // viewport's last rows, without the cursor, until it is at the bottom
   // again; typing brings it there.
@@ -616,37 +626,36 @@ function liveHtml(id, fits) {
   else if (scrolledBack.has(id)) {
     liveStart.set(id, term.rows - shown);
     const rows = [];
-    for (let k = 0; k < shown; k++) {
-      const t = b.getLine(b.viewportY + term.rows - shown + k)?.translateToString(true) ?? '';
-      rows.push(`<div>${t ? fmt(t) : ' '}</div>`);
-    }
+    for (let k = 0; k < shown; k++) rows.push(row(b.viewportY + term.rows - shown + k));
     return rows.join('');
   }
   // As low on the screen as still shows the cursor: the whole screen when
   // it fits the card.
   let last = term.rows - 1;
-  while (last > cy && !line(last)?.translateToString(true).trim()) last--;
+  while (last > cy && !b.getLine(b.baseY + last)?.translateToString(true).trim()) last--;
   const start = Math.max(0, Math.min(cy, last - shown + 1));
   liveStart.set(id, start);
   const out = [];
-  for (let y = start; y < start + shown; y++) {
-    const l = line(y);
-    const t = l?.translateToString(true) ?? '';
-    if (y === cy && d.typing === id && l) {
-      const at = (a, z) => l.translateToString(false, a, z);
-      out.push(`<div>${esc(at(0, b.cursorX))}<span class="cur">${esc(at(b.cursorX, b.cursorX + 1) || ' ')}</span>${esc(l.translateToString(true, b.cursorX + 1))}</div>`);
-    } else out.push(`<div>${t ? fmt(t) : ' '}</div>`);
-  }
+  for (let y = start; y < start + shown; y++) out.push(row(b.baseY + y, y === cy && d.typing === id ? b.cursorX : null));
   return out.join('');
 }
 
-// URLs in a line of text, as links a click opens: in a Claude Code session's
-// card typed into, as on its screen on the stage.
-const URLS = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]]/g;
+// The page's own copy of the theme's 256 colours, made again when the look
+// changes.
+let cells = null;
+let shades = null;
+const colours = () => (shades ??= cells.palette(look?.theme));
+import('../lib/cells.mjs')
+  .then((m) => ((cells = m), fillLiveSoon()))
+  .catch((e) => ($('status').textContent = `cells: ${e.message}`));
+
+// URLs in a line of text, as links a click opens: a Claude Code session's
+// last message on its card typed into.
 function linked(s) {
+  if (!cells) return esc(s);
   let out = '';
   let i = 0;
-  for (const m of s.matchAll(URLS)) {
+  for (const m of s.matchAll(cells.URLS)) {
     out += `${esc(s.slice(i, m.index))}<a class="link" data-href="${esc(m[0])}">${esc(m[0])}</a>`;
     i = m.index + m[0].length;
   }
