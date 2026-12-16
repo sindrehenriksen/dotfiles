@@ -34,7 +34,7 @@ A change to one side should be mirrored on the other. Where it should not be, sa
 
 ## The Linux laptop's open items
 
-The laptop runs Ubuntu's `linux-oem-7.3` since 2026-12-09, which apt keeps patched; the self-built kernel it replaced is a fallback awaiting removal. When working in `system/`, or whenever kernels, suspend or updates come up, read "Open items" in `docs/machines/lenovo-ideapad.md` and offer whatever has come due there.
+The laptop runs Ubuntu's `linux-oem-7.3`, which apt keeps patched. When working in `system/`, or whenever kernels, suspend or updates come up, read "Open items" in `docs/machines/lenovo-ideapad.md` and offer whatever has come due there.
 
 ## Auto-Approved Commands
 
