@@ -71,6 +71,13 @@ function withLigatures(term) {
     .catch((e) => $('status').textContent = `ligatures: ${e.message}`);
 }
 
+// What this page must agree on with the server to draw a terminal right
+// (lib/compat.mjs), told to the window, which passes it on and says so when
+// the server's differs.
+import('../lib/compat.mjs')
+  .then((m) => window.desk.hello({ compat: m.COMPAT }))
+  .catch((e) => ($('status').textContent = `compat: ${e.message}`));
+
 // Where xterm.js, left to itself, does not do what Ghostty does: Shift +
 // Return in Claude Code, and how far the wheel scrolls (lib/input.mjs).
 // Until it has loaded, xterm.js's own handling stands.

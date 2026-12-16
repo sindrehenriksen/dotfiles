@@ -133,6 +133,12 @@ const BUSY = new Set(['working', 'permission', 'choice']);
 const armKey = (what) => Object.keys(ARM_KEYS).find((k) => ARM_KEYS[k] === what);
 const KEY_LABELS = { apply: `Cmd + ${armKey('update')}, ${armKey('update')}`, holder: `Cmd + ${armKey('update')}, ${HOLDER_KEY}`, restart: `Cmd + ${armKey('restart')}, ${armKey('restart')}` };
 let codePlan = null;
+// What the page and the server declare they run (lib/compat.mjs): the page
+// once it has loaded, the server in each ping; the window says when the two
+// differ (lib/update.mjs, mismatch). The page's is passed on to the server
+// with each poll, for its automatic update (lib/update.mjs, auto).
+let pageCompat = null;
+let serverCompat = null;
 let updateDone = null;
 let autoRestart = true;
 let autoUpdate = true;
@@ -158,6 +164,7 @@ async function checkCode() {
       ping.root === updates.ROOT
         ? updates.plan(updates.ROOT, { server: ping.code ?? {}, holder: ping.holder?.code ?? null, window: ownCode.window, page: ownCode.page })
         : null;
+    serverCompat = ping.root === updates.ROOT ? (ping.compat ?? 0) : null;
   }
   updateLine();
 }
@@ -207,9 +214,13 @@ function updateLine() {
     auto: !!u.auto,
     text: u.failed ? `failed: ${u.failed}` : [u.did.length ? u.did.join(' · ') : 'nothing new to take in', u.waiting].filter(Boolean).join(' · '),
   });
-  // What applied on its own is said first, even with a part still waiting
-  // for the key: the owner was away when it happened.
+  // A page and a server out of step come first: a screen may be drawn
+  // wrong until the key brings both onto the checkout's code. What applied
+  // on its own is said next, even with a part still waiting for the key:
+  // the owner was away when it happened.
+  const off = serverCompat == null ? null : updates.mismatch({ server: serverCompat, page: pageCompat }, KEY_LABELS);
   if (updating) line = { kind: 'updating', text: updating };
+  else if (off) line = { kind: 'mismatch', text: off.line, title: off.title };
   else if (doneUnseen && hidesNow(doneUnseen)) return updateLine();
   else if (doneUnseen?.auto) line = done(doneUnseen);
   else if (n && (n.apply || n.holder)) line = { kind: 'pending', text: n.line, title: n.title };
@@ -437,7 +448,7 @@ async function attach() {
       return;
     }
   }
-  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, shot: !!shot }).catch(() => {});
+  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, compat: pageCompat, shot: !!shot }).catch(() => {});
   await tellServer();
 }
 let reconnecting = false;
@@ -454,7 +465,7 @@ async function reattach() {
 
 async function poll() {
   if (!server) return;
-  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen });
+  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen, compat: pageCompat });
   if (!r.ok) return;
   if (r.tiles) {
     tilesSeen = r.tiles.version;
@@ -712,6 +723,7 @@ function takeUpdate() {
   } else if (p?.length) {
     log('window-reload', { files: p });
     ownCode = now;
+    pageCompat = null;
     reloadedAt = Date.now();
     win.webContents.reloadIgnoringCache();
   }
@@ -771,6 +783,13 @@ ipcMain.on('wheel-input', (_e, { id, data } = {}) => {
   const c = lastCards.find((x) => x.id === id);
   if (c?.state === 'exited' || c?.state === 'gone') return dropped(id, data, c.state);
   send(id, data);
+});
+
+// What the page declares it runs (lib/compat.mjs), once it has loaded.
+ipcMain.on('page-hello', (_e, m) => {
+  pageCompat = Number.isInteger(m?.compat) ? m.compat : null;
+  log('page-hello', { compat: pageCompat, server: serverCompat });
+  checkCode().catch((e) => logError('code-check-error', e));
 });
 
 // The stage's size: every pty not shown in its card takes it, so a session

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT } from '../lib/update.mjs';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT, diskCompat, contract, mismatch } from '../lib/update.mjs';
+import { COMPAT, PACKAGES as COMPAT_PACKAGES } from '../lib/compat.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -197,4 +198,48 @@ test('what an update did hides after a while or at a key, unless it failed or a 
   assert.equal(doneHides({ ...done, failed: 'npm ci failed' }, { shownAt, now: shownAt + DONE_SHOWN_MS * 10, typedAt: shownAt + 5 }), false);
   assert.equal(doneHides({ ...done, waiting: 'the window starts again on Cmd + u, u' }, { shownAt, now: shownAt + DONE_SHOWN_MS * 10 }), false);
   assert.equal(doneHides(null, { shownAt, now: shownAt + DONE_SHOWN_MS }), false);
+});
+
+test('the server and the page both load what they must agree on; the checkout declares the COMPAT this code has', () => {
+  assert.ok(code(ROOT, 'server')['lib/compat.mjs']);
+  assert.ok(code(ROOT, 'page')['lib/compat.mjs']);
+  assert.equal(diskCompat(ROOT), COMPAT);
+  const { root } = checkout();
+  assert.equal(diskCompat(root), null);
+  fs.rmSync(root, { recursive: true });
+});
+
+test('a width package moved in the lockfile needs COMPAT up and lib/compat.mjs set anew', () => {
+  assert.deepEqual(contract(ROOT), COMPAT_PACKAGES, 'the packages that decide character widths moved: bump COMPAT in lib/compat.mjs and record their versions there');
+});
+
+test('the server goes without the page only to code the running page declares it can follow', () => {
+  const p = { ...none, server: ['server.mjs'] };
+  const same = { ...away, pageCompat: 3, diskCompat: 3 };
+  assert.deepEqual(auto(p, same, set), { apply: ['server'], waits: null });
+  const ahead = auto(p, { ...same, diskCompat: 4 }, set);
+  assert.deepEqual([ahead.apply, ahead.why], [[], 'compat']);
+  assert.match(ahead.words, /compatibility 4, the page's 3/);
+  // A page that has not said, as one older than COMPAT, cannot follow.
+  assert.equal(auto(p, { ...same, pageCompat: null }, set).why, 'compat');
+  // With the page reloaded in the same go, both move together.
+  assert.deepEqual(auto({ ...p, page: ['lib/compat.mjs'] }, { ...same, diskCompat: 4 }, set).apply, ['server', 'page']);
+  // A window that starts again holds its page, and so the server, for the key.
+  const held = auto({ ...p, window: ['app/main.mjs'], page: ['lib/compat.mjs'] }, { ...same, diskCompat: 4 }, set);
+  assert.deepEqual([held.apply, held.why], [[], 'compat']);
+  assert.match(held.words, /waits for the key/);
+  // Unchanged COMPAT: the server goes on its own, as before.
+  assert.deepEqual(auto({ ...p, window: ['app/main.mjs'] }, same, set).apply, ['server']);
+  // No window: the next one loads the checkout's page.
+  assert.deepEqual(auto(p, { ...same, windowUp: false, diskCompat: 4 }, set).apply, ['server']);
+});
+
+test('a page and a server at different COMPATs say which needs the key, until they agree', () => {
+  assert.equal(mismatch({ server: 2, page: 2 }), null);
+  assert.equal(mismatch({ server: 2, page: null }), null);
+  assert.equal(mismatch({ server: 2, page: 1 }).line, 'the window needs Cmd + u, u to match the server');
+  assert.equal(mismatch({ server: 1, page: 2 }).line, 'the server needs Cmd + u, u to match the window');
+  // A server from before COMPAT declares none.
+  assert.equal(mismatch({ server: undefined, page: 1 }).line, 'the server needs Cmd + u, u to match the window');
+  assert.match(mismatch({ server: 2, page: 1 }).title, /drawn wrong/);
 });

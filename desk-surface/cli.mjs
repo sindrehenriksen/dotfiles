@@ -223,6 +223,14 @@ if (cmd === 'update') {
       say(`auto: ${waiting}, not on its own, where it would come in front`);
       Object.assign(p, { window: null, page: null });
     }
+    // The server never goes alone to code the running page cannot follow
+    // (lib/update.mjs, auto): checked again here, since the checkout may
+    // have moved since the server decided.
+    const disk = update.diskCompat(update.ROOT);
+    if (p.server && windowUp && !p.page && ping.window.compat !== disk) {
+      say(`auto: the server's new code needs the window's page to follow (compatibility ${disk ?? 'unknown'}, the page's ${ping.window.compat ?? 'unknown'}); nothing done`);
+      process.exit(1);
+    }
   }
   const windowDid = () => {
     if (windowUp && (p.deps || p.window)) did.push('window started again');

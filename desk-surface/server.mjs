@@ -37,6 +37,7 @@ import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
+import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
 
 const require = createRequire(import.meta.url);
@@ -1423,7 +1424,7 @@ async function autoUpdate() {
   const parts = Object.keys(p).filter((k) => p[k] && k !== 'holder' && (win || (k !== 'window' && k !== 'page')));
   if (!parts.length) return void (autoWhy = null);
   if (autoTried?.key === key && now - autoTried.at < AUTO_UPDATE_AGAIN_MS) return;
-  const r = update.auto(p, { now, windowUp: !!win, focused: !!win?.focused, usedAt: lastWindow?.usedAt ?? null, seenAt: autoSeen.at, clean: await checkoutClean() }, { ...set, settleMs: AUTO_UPDATE_SETTLE_MS });
+  const r = update.auto(p, { now, windowUp: !!win, focused: !!win?.focused, usedAt: lastWindow?.usedAt ?? null, seenAt: autoSeen.at, clean: await checkoutClean(), pageCompat: win?.compat ?? null, diskCompat: update.diskCompat(here) }, { ...set, settleMs: AUTO_UPDATE_SETTLE_MS });
   if (!r) return;
   if (!r.apply.length) {
     if (r.why !== autoWhy) log('auto-update-deferred', { why: r.why, words: r.words, parts });
@@ -1584,7 +1585,7 @@ async function handle(sock, msg) {
       case 'ping':
         // What runs, for `update`: this server's code and root, the
         // holder's as its starter noted it, and the window's as it said.
-        return reply({ pid: process.pid, startedAt: t0, attached: sessions.size, root: here, code: myCode, holder: holderInfo, window: windowUp() ? lastWindow : null });
+        return reply({ pid: process.pid, startedAt: t0, attached: sessions.size, root: here, code: myCode, compat: COMPAT, holder: holderInfo, window: windowUp() ? lastWindow : null });
       case 'exit':
         reply({});
         await exitGracefully(msg.why || 'asked');
@@ -1592,7 +1593,7 @@ async function handle(sock, msg) {
       case 'window-hello':
         // A screenshot run says so: one never drives a desk a window is
         // open on (app/main.mjs, attach).
-        lastWindow = { pid: msg.pid, code: msg.code, shot: !!msg.shot, polledAt: Date.now() };
+        lastWindow = { pid: msg.pid, code: msg.code, compat: msg.compat ?? null, shot: !!msg.shot, polledAt: Date.now() };
         log('window-hello', { pid: msg.pid, shot: !!msg.shot });
         return reply({ asks: asks.map((a) => a.at) });
       case 'ask':
@@ -1648,7 +1649,7 @@ async function handle(sock, msg) {
       case 'cards': {
         // The window says with each poll whether it is focused and when it
         // was last used, for the automatic update.
-        if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null });
+        if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
         const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         return reply({
           cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)],

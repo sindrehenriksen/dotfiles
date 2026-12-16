@@ -3,8 +3,8 @@
 // on disk now and does the least that takes the change in:
 //
 //   page    app/index.html, renderer.js, style.css, and lib/input.mjs,
-//           lib/layout.mjs, lib/heat.mjs and lib/cells.mjs, which the page
-//           imports as it runs: the window reloads
+//           lib/layout.mjs, lib/heat.mjs, lib/cells.mjs and lib/compat.mjs,
+//           which the page imports as it runs: the window reloads
 //   window  app/main.mjs and what it imports: the window starts again
 //   server  server.mjs and what it imports: the server starts again in
 //           place; the holder keeps every session running
@@ -16,6 +16,10 @@
 //           by a plain update, since every session goes with it; said, and
 //           `update --holder` (the window: Cmd + u, h, h) does it by stop
 //           and restore at a quiet moment
+//
+// The server and the page must agree on how a terminal is drawn
+// (lib/compat.mjs): the server applies alone only when its new code is
+// known not to need the page to follow, by the COMPAT both declare.
 //
 // hook.mjs is in none of them: Claude Code runs it fresh from disk for each
 // event. Its line only ever gains fields (lib/claude.mjs, lastHook), so a
@@ -31,7 +35,7 @@ const ENTRIES = {
   holder: ['holder.mjs'],
   server: ['server.mjs'],
   window: ['app/main.mjs', 'app/preload.cjs'],
-  page: ['app/index.html', 'lib/layout.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/heat.mjs', 'lib/cells.mjs'],
+  page: ['app/index.html', 'lib/layout.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/heat.mjs', 'lib/cells.mjs', 'lib/compat.mjs'],
 };
 // The packages each part loads, by the version the lockfile pins.
 const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless', '@xterm/addon-unicode-graphemes'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search', '@xterm/addon-unicode-graphemes'] };
@@ -81,6 +85,26 @@ export function code(root, part) {
   const lock = lockVersions(root);
   for (const p of PACKAGES[part]) out[`npm:${p}`] = lock[`node_modules/${p}`]?.version ?? 'missing';
   return out;
+}
+
+// The COMPAT the checkout's code declares (lib/compat.mjs), read from disk
+// rather than imported, which would give the one this process started
+// with; null when it cannot be read.
+export function diskCompat(root) {
+  try {
+    const m = /^export const COMPAT = (\d+);/m.exec(fs.readFileSync(path.join(root, 'lib', 'compat.mjs'), 'utf8'));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The lockfile's versions of the packages that decide how wide a character
+// is on either side: the server's, and the page's xterm.js. A change to one
+// is a change the other side must follow, so lib/compat.mjs records them.
+export function contract(root) {
+  const lock = lockVersions(root);
+  return Object.fromEntries([...PACKAGES.server, '@xterm/xterm'].sort().map((p) => [p, lock[`node_modules/${p}`]?.version ?? 'missing']));
 }
 
 // The files that differ between two code maps: changed, added or gone.
@@ -239,9 +263,15 @@ export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u
 // so does npm ci, which closes the window and goes to the network. The
 // holder is never this one's.
 //
+// The server goes without the page only when its new code declares the
+// COMPAT the running page does (lib/compat.mjs): else it waits with the
+// page, so the two never run at versions that draw a terminal differently.
+//
 // `p` is a plan(); `at` is { now, windowUp, focused, usedAt (the last key,
 // click, scroll or drop in the window), seenAt (since when the checkout has
-// held this code), clean (nothing uncommitted in the desk's code) }; `set`
+// held this code), clean (nothing uncommitted in the desk's code),
+// pageCompat (what the running page declared, null when it has not),
+// diskCompat (what the checkout's code declares, diskCompat()) }; `set`
 // is { autoUpdate, quietMs, settleMs }. Null when nothing is to apply;
 // else { apply: ['server' | 'page', ...], waits } with what waits for the
 // key, or { apply: [], why, words } with why not now.
@@ -259,7 +289,25 @@ export function auto(p, at, set) {
   const restart = at.windowUp && !!p.window;
   const apply = [p.server && 'server', at.windowUp && !p.window && p.page && 'page'].filter(Boolean);
   const waits = restart ? 'the window starts again on the key, not on its own, where it would come in front' : null;
+  if (apply.length === 1 && apply[0] === 'server' && at.windowUp && at.pageCompat !== at.diskCompat) {
+    return not('compat', `the server's new code needs the window's page to follow (compatibility ${at.diskCompat ?? 'unknown'}, the page's ${at.pageCompat ?? 'unknown'}): it waits for the page${restart ? ', which waits for the key' : ''}`);
+  }
   return apply.length ? { apply, waits } : not('window', waits);
+}
+
+// The update line's warning when the page and the server declare different
+// COMPATs (lib/compat.mjs), as after a server that restarted without the
+// page: a terminal may be drawn wrong until both run the checkout's code,
+// which the update key brings. Null when they agree, or when the page has
+// not said yet. A server that does not declare one is older than COMPAT.
+export function mismatch({ server, page }, keys = { apply: 'Cmd + u, u' }) {
+  if (page == null) return null;
+  const s = server ?? 0;
+  if (s === page) return null;
+  return {
+    line: s > page ? `the window needs ${keys.apply} to match the server` : `the server needs ${keys.apply} to match the window`,
+    title: `The server and the window's page are at different versions (${s} and ${page}) of what they must agree on to draw a terminal (lib/compat.mjs): a screen may be drawn wrong until both run the checkout's code.`,
+  };
 }
 
 // Whether the line saying what an update did hides on its own (the window's

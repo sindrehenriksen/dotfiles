@@ -10,7 +10,8 @@
 //   B  the same changes applied on their own: deferred while the window
 //      was just used and while the change is uncommitted, then the server
 //      and the page applied, the same things kept; a window change waits
-//      for the key, the server going on its own
+//      for the key, the server going on its own, unless its change needs
+//      the page to follow (lib/compat.mjs), when it waits with the window
 //
 //   node measure/auto-update.mjs [--out runs/<name>]
 //
@@ -251,6 +252,25 @@ ev.log('B2', result.B2);
 console.log(JSON.stringify({ B2: result.B2 }, null, 1));
 await sleep(16000);
 result.B2.notTriedAgain = since(tB2, 'auto-update').length === 1;
+
+// B3: a window and a server change the page must follow (lib/compat.mjs):
+// the window waits for the key, so the server waits with it.
+const tB3 = Date.now();
+const compatFile = path.join(copy, 'lib', 'compat.mjs');
+fs.writeFileSync(compatFile, fs.readFileSync(compatFile, 'utf8').replace(/^export const COMPAT = (\d+);/m, (_m, n) => `export const COMPAT = ${Number(n) + 1};`));
+touch('app/main.mjs');
+touch('lib/claude.mjs');
+commit('a window and a server change the page must follow');
+const compatWait = await waitFor(() => since(tB3, 'auto-update-deferred').find((e) => e.why === 'compat'), 150000);
+await sleep(20000);
+result.B3 = {
+  deferred: compatWait?.words ?? null,
+  applied: since(tB3, 'auto-update').length > 0,
+  serverStarts: since(tB3, 'server-start').length,
+  deferrals: since(tB3, 'auto-update-deferred').map((e) => e.why),
+};
+ev.log('B3', result.B3);
+console.log(JSON.stringify({ B3: result.B3 }, null, 1));
 
 fs.writeFileSync(path.join(ev.dir, 'summary.json'), JSON.stringify(result, null, 1) + '\n');
 fs.copyFileSync(path.join(state, 'events.log'), path.join(ev.dir, 'desk-events.log'));
