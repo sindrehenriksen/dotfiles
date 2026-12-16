@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -106,4 +106,12 @@ test('what the wheel may send a card it scrolls: wheel reports and up and down a
   assert.ok(!isWheelData('\r'));
   assert.ok(!isWheelData('\x1b[C'));
   assert.ok(!isWheelData(''));
+});
+
+test('a click acts on the card its press started on; the second of a double click on none', () => {
+  const down = { id: 'a', pin: false, href: null };
+  assert.equal(clickTarget({ down, detail: 1 }), down);
+  assert.equal(clickTarget({ down, detail: 2 }), null);
+  assert.equal(clickTarget({ down, detail: 3 }), null);
+  assert.equal(clickTarget({ down: null, detail: 1 }), null);
 });

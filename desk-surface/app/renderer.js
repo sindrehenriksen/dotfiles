@@ -861,19 +861,35 @@ function draw() {
 
 // A click on a card types into its terminal, and a second click, or one on
 // the stage, comes back; a drag that selects text in a card is no click.
-$('places').addEventListener('click', (e) => {
+// It acts on the card the press started on (lib/input.mjs, clickTarget),
+// taken at the release rather than from the browser's click: a click
+// changes which card is typed into and the column's heights with it, so
+// another card can slide under the pointer before the next press; and the
+// column is drawn anew whenever a card's text changes, which can replace
+// the element pressed before it is released.
+let pressed = null;
+$('places').addEventListener('mousedown', (e) => {
   const el = e.target.closest('.card');
-  if (!el || window.getSelection().toString()) return;
-  if (e.target.closest('[data-pin]')) {
-    window.desk.click(Number(el.dataset.place), 'pin');
+  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), pin: !!e.target.closest('[data-pin]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
+});
+$('places').addEventListener('mouseup', (e) => {
+  if (e.button !== 0) return;
+  const was = pressed;
+  pressed = null;
+  if (window.getSelection().toString()) return;
+  const at = input ? input.clickTarget({ down: was, detail: e.detail }) : was;
+  const i = at ? d.slots.indexOf(at.id) : -1;
+  if (i < 0) return;
+  const place = placeAt(i);
+  if (at.pin) {
+    window.desk.click(place, 'pin');
     return focusTyping();
   }
-  const link = e.target.closest('[data-href]');
-  if (link && el.classList.contains('typing')) {
-    window.desk.openLink(link.dataset.href, 'card');
+  if (at.href && at.id === d.typing) {
+    window.desk.openLink(at.href, 'card');
     return focusTyping();
   }
-  window.desk.click(Number(el.dataset.place), 'type');
+  window.desk.click(place, 'type');
   focusTyping();
 });
 $('stage-wrap').addEventListener('mousedown', () => d.typing && window.desk.click(null, 'untype'));

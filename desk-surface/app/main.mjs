@@ -26,7 +26,8 @@
 // by hand would. --press first sends
 // those presses through the window's own input path (sendInputEvent, so
 // before-input-event sees them as typed), which needs no focus; Click:x:y
-// is a left click there (Click:x:y:Cmd with Cmd held), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
+// click, Down:x:y and Up:x:y a press and a release apart), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck).
@@ -955,12 +956,24 @@ async function press(spec) {
     for (const type of ['dragEnter', 'dragOver', 'drop']) await dbg.sendCommand('Input.dispatchDragEvent', { type, x: Number(x), y: Number(y), data });
     return;
   }
-  // Click:x:y, or Click:x:y:Cmd with Cmd held.
-  if (spec.startsWith('Click:')) {
-    const [x, y, mod] = spec.slice(6).split(':');
+  // Click:x:y, or Click:x:y:Cmd with Cmd held; DblClick:x:y a double click,
+  // its second click 120 ms after the first, as a quick hand makes one.
+  if (spec.startsWith('Click:') || spec.startsWith('DblClick:')) {
+    const [x, y, mod] = spec.slice(spec.indexOf(':') + 1).split(':');
     const modifiers = mod === 'Cmd' ? ['meta'] : [];
     win.webContents.sendInputEvent({ type: 'mouseMove', x: Number(x), y: Number(y), modifiers });
-    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Number(x), y: Number(y), button: 'left', clickCount: 1, modifiers });
+    const clicks = spec.startsWith('Dbl') ? [1, 2] : [1];
+    for (const clickCount of clicks) {
+      if (clickCount > 1) await new Promise((r) => setTimeout(r, 120));
+      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Number(x), y: Number(y), button: 'left', clickCount, modifiers });
+    }
+    return;
+  }
+  // Down:x:y and Up:x:y, a press and its release apart, with no move
+  // between.
+  if (spec.startsWith('Down:') || spec.startsWith('Up:')) {
+    const [x, y] = spec.slice(spec.indexOf(':') + 1).split(':').map(Number);
+    win.webContents.sendInputEvent({ type: spec.startsWith('Down') ? 'mouseDown' : 'mouseUp', x, y, button: 'left', clickCount: 1 });
     return;
   }
   // Wheel:x:y:deltaY, as the page's event has it (negative: up), a wheel

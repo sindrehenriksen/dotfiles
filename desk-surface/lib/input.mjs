@@ -1,6 +1,7 @@
 // What the page's terminals send where xterm.js, left to itself, does not do
 // what Ghostty does with the same gesture: Shift + Return in a Claude Code
-// session, how far a wheel or a trackpad scrolls, and what a drop types.
+// session, how far a wheel or a trackpad scrolls, and what a drop types;
+// and which card a click in the card column is for.
 // Pure, for the tests; the page loads it as a module (app/renderer.js), and
 // lib/update.mjs counts it as the page's code.
 
@@ -118,4 +119,14 @@ export function openable(uri) {
   if (!OPENABLE.has(u.protocol)) return null;
   if (u.protocol !== 'mailto:' && !u.hostname) return null;
   return { scheme: u.protocol.slice(0, -1), host: u.protocol === 'mailto:' ? u.pathname.split('@').pop().toLowerCase() : u.hostname };
+}
+
+// The card a click in the card column acts on: the one its press started
+// on (`down`, as the page noted it at mousedown), whatever is under the
+// pointer when it is released, since the column can move in between; and
+// none for the second click of a double click (`detail`, the click count),
+// which the first click's change of typing may have put over another card.
+export function clickTarget({ down, detail = 1 }) {
+  if (!down || detail > 1) return null;
+  return down;
 }
