@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, ROOT } from '../lib/update.mjs';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT } from '../lib/update.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -184,4 +184,17 @@ test('the update line says when new code applies on its own', () => {
   assert.match(notice({ ...none, server: ['x'] }, { autoUpdate: true }).line, /u, u applies, or on its own once the window is left alone/);
   assert.doesNotMatch(notice({ ...none, window: ['app/main.mjs'] }, { autoUpdate: true }).line, /on its own/);
   assert.doesNotMatch(notice({ ...none, server: ['x'] }, { autoUpdate: false }).line, /on its own/);
+});
+
+test('what an update did hides after a while or at a key, unless it failed or a part waits for the key', () => {
+  const done = { at: 1, did: ['server restarted'], failed: null, waiting: null };
+  const shownAt = 1000;
+  assert.equal(doneHides(done, { shownAt, now: shownAt + DONE_SHOWN_MS - 1 }), false);
+  assert.equal(doneHides(done, { shownAt, now: shownAt + DONE_SHOWN_MS }), true);
+  assert.equal(doneHides(done, { shownAt, now: shownAt + 10, typedAt: shownAt + 5 }), true);
+  // A key before it showed is not one for it.
+  assert.equal(doneHides(done, { shownAt, now: shownAt + 10, typedAt: shownAt - 5 }), false);
+  assert.equal(doneHides({ ...done, failed: 'npm ci failed' }, { shownAt, now: shownAt + DONE_SHOWN_MS * 10, typedAt: shownAt + 5 }), false);
+  assert.equal(doneHides({ ...done, waiting: 'the window starts again on Cmd + u, u' }, { shownAt, now: shownAt + DONE_SHOWN_MS * 10 }), false);
+  assert.equal(doneHides(null, { shownAt, now: shownAt + DONE_SHOWN_MS }), false);
 });

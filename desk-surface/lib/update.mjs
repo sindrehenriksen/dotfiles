@@ -261,3 +261,14 @@ export function auto(p, at, set) {
   const waits = restart ? 'the window starts again on the key, not on its own, where it would come in front' : null;
   return apply.length ? { apply, waits } : not('window', waits);
 }
+
+// Whether the line saying what an update did hides on its own (the window's
+// update line): once it has shown for DONE_SHOWN_MS, or at the owner's
+// first key since it showed (`typedAt`), unless it reports a failure or a
+// part still waiting for the owner's key, which stay until clicked away.
+// `shownAt` is when the window first showed it.
+export const DONE_SHOWN_MS = 30000;
+export function doneHides(done, { shownAt, now = Date.now(), typedAt = null }) {
+  if (!done || done.failed || done.waiting || shownAt == null) return false;
+  return now - shownAt >= DONE_SHOWN_MS || (typedAt != null && typedAt >= shownAt);
+}

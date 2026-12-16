@@ -180,6 +180,21 @@ function counts() {
 
 const pendingNotice = () => codePlan && updates.notice(codePlan, counts(), KEY_LABELS);
 
+// What an update did hides on its own after a while, or at a key
+// (lib/update.mjs, doneHides), as a click hides it; a failure, or a part
+// still waiting for the key, stays until clicked.
+let doneShown = null;
+let typedAt = null;
+let shownKind = null;
+function hidesNow(done) {
+  if (doneShown?.at !== done.at) doneShown = { at: done.at, since: Date.now() };
+  if (!updates.doneHides(done, { shownAt: doneShown.since, typedAt })) return false;
+  log('update-line-hidden', { at: done.at, why: typedAt != null && typedAt >= doneShown.since ? 'key' : 'time' });
+  d = { ...d, updateSeen: done.at };
+  save();
+  return true;
+}
+
 function updateLine() {
   const n = pendingNotice();
   const doneUnseen = updateDone && updateDone.at !== d.updateSeen ? updateDone : null;
@@ -193,10 +208,12 @@ function updateLine() {
   // What applied on its own is said first, even with a part still waiting
   // for the key: the owner was away when it happened.
   if (updating) line = { kind: 'updating', text: updating };
+  else if (doneUnseen && hidesNow(doneUnseen)) return updateLine();
   else if (doneUnseen?.auto) line = done(doneUnseen);
   else if (n && (n.apply || n.holder)) line = { kind: 'pending', text: n.line, title: n.title };
   else if (doneUnseen) line = done(doneUnseen);
   else if (n) line = { kind: 'pending', text: n.line, title: n.title };
+  shownKind = line?.kind ?? null;
   const json = JSON.stringify(line);
   if (json === shownLine) return;
   shownLine = json;
@@ -490,6 +507,10 @@ function logKey(input, a) {
 }
 
 function onInput(event, input) {
+  if (input.type === 'keyDown' && chord(input) && shownKind === 'done') {
+    typedAt = Date.now();
+    updateLine();
+  }
   const a = action(input, { moving: d.moving, armed: d.armed });
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') {
