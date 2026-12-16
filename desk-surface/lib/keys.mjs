@@ -25,6 +25,9 @@
 //   Ctrl + Return            the card typed into goes on the stage, the
 //                            typing with it; pressed on the stage, the one
 //                            staged before it comes back
+//   Ctrl + Shift + Return    pin the card typed into as the secondary
+//                            card, or unpin it; pressed on the stage, the
+//                            one staged before it (lib/desk.mjs, pin)
 //   Opt + place key          open or close that card's last lines
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the staged session in place; the first
@@ -82,6 +85,10 @@ export const NEW_KEY = 't';
 // Ctrl + s as well.
 export const STAGE_KEY = { label: 'Ctrl + Return', code: 'Enter' };
 export const CLOSE_KEY = 'w';
+// Ctrl + Shift + Return: the stage key with Shift. xterm.js sent it as a
+// plain Return, as it did Ctrl + Return, and Claude Code's newline is
+// Shift + Return alone (lib/input.mjs), so no program loses it.
+export const PIN_KEY = { label: 'Ctrl + Shift + Return', code: 'Enter' };
 
 const BY_CODE = new Map(PLACES.map((s) => [s.code, s.place]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -119,6 +126,7 @@ function bound(input, moving, armed) {
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === STAGE_KEY.code && ctrl && !opt && !shift) return { type: 'swap' };
+  if (code === PIN_KEY.code && ctrl && !opt && shift) return { type: 'pin' };
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
   if (ctrl && !opt && !shift && code === STRIP_KEY.code) return { type: 'strip' };
   if (place == null || shift || (ctrl && opt)) return null;

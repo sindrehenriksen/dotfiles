@@ -29,10 +29,13 @@
 //     said:  text | null        what the last step did, for a moment
 //     rung:  [id, ...]          cards whose terminal rang the bell off the
 //                               stage, marked until staged
-//     drops: { id: { files, texts } } }
+//     drops: { id: { files, texts } }
 //                               what was dropped into a card's terminal
 //                               while it was not typed into, said on its
 //                               card until it is typed into or staged
+//     secondary: id | null }    the card pinned as secondary: it leads the
+//                               column, expanded with its terminal's screen
+//                               whether typed into or not; saved
 //
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
@@ -125,7 +128,7 @@ export function place(d, ids) {
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }
-  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)) };
+  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
   return untype(next);
 }
@@ -217,6 +220,17 @@ export function toggleOpen(d, place) {
   return { ...d, open, moving: false };
 }
 
+// Ctrl + Shift + Return, or a card's pin: the terminal at `place` becomes
+// the secondary card, or, without a place, the card typed into, else the
+// terminal staged before this one (as Ctrl + Return would bring back). One
+// at a time: pinning another replaces it, and pinning the secondary again
+// unpins it, which returns it to its group.
+export function pin(d, place = null) {
+  const id = place != null ? idAt(d, place) : (d.typing ?? (d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null));
+  if (id == null) return { ...d, said: place != null ? `nothing in place ${place}` : 'Ctrl + Shift + Return pins the card typed into, or the terminal staged before this one; there is neither' };
+  return id === d.secondary ? { ...d, secondary: null } : { ...d, secondary: id };
+}
+
 // A terminal staged by its id, as a jump from an editor asks: only one that
 // holds a place.
 export function stageId(d, id) {
@@ -255,6 +269,8 @@ export function apply(d, a) {
         return move(was, a.place);
       case 'open':
         return toggleOpen(was, a.place);
+      case 'pin':
+        return pin(was, a.place ?? null);
       case 'cancel':
         return cancel(was);
       case 'strip':

@@ -188,5 +188,10 @@ test('Ctrl + Return is the window\'s, and never reaches the terminal; Return, Sh
   assert.equal(action(down('Enter', { key: 'Enter' })), null);
   assert.equal(action(down('Enter', { shift: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { meta: true, key: 'Enter' })), null);
-  assert.equal(action(down('Enter', { control: true, shift: true, key: 'Enter' })), null);
+});
+
+test('Ctrl + Shift + Return pins, and never reaches the terminal', () => {
+  assert.deepEqual(action(down('Enter', { control: true, shift: true, key: 'Enter' })), { type: 'pin' });
+  assert.deepEqual(action({ ...down('Enter', { control: true, shift: true, key: 'Enter' }), type: 'keyUp' }), { type: 'none' });
+  assert.equal(action(down('Enter', { control: true, shift: true, alt: true, key: 'Enter' })), null);
 });

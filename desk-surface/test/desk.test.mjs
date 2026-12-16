@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, pin } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -330,4 +330,28 @@ test('Ctrl + Return on the stage with nothing staged before, or that one closed,
   assert.match(swap(d).said, /nothing was on the stage before/);
   const gone = { ...place({ ...d, back: 'b' }, ['a']), back: 'b' };
   assert.equal(swap(gone).stage, 'a');
+});
+
+test('pin: the card typed into, else the one staged before, becomes the secondary; again unpins; another replaces it', () => {
+  const d = { ...empty(), slots: ['a', 'b', 'c'], stage: 'a' };
+  assert.equal(apply({ ...d, typing: 'b' }, { type: 'pin' }).secondary, 'b');
+  assert.equal(apply({ ...d, back: 'c' }, { type: 'pin' }).secondary, 'c');
+  assert.equal(apply({ ...d, typing: 'b', secondary: 'b' }, { type: 'pin' }).secondary, null);
+  assert.equal(apply({ ...d, typing: 'c', secondary: 'b' }, { type: 'pin' }).secondary, 'c');
+  // By its card's pin, at a place, the staged one included.
+  assert.equal(apply(d, { type: 'pin', place: 3 }).secondary, 'c');
+  assert.equal(apply(d, { type: 'pin', place: 1 }).secondary, 'a');
+  assert.equal(apply({ ...d, secondary: 'c' }, { type: 'pin', place: 3 }).secondary, null);
+  // Nothing to pin: said, and nothing changes.
+  const none = pin(d);
+  assert.equal(none.secondary, undefined);
+  assert.match(none.said, /neither/);
+  assert.match(pin(d, 7).said, /nothing in place 7/);
+});
+
+test('the secondary is kept while its terminal is there, staged or not, and goes with it', () => {
+  const d = { ...empty(), slots: ['a', 'b'], stage: 'a', secondary: 'b' };
+  assert.equal(place(d, ['a', 'b']).secondary, 'b');
+  assert.equal(apply(d, { type: 'focus', place: 2 }).secondary, 'b');
+  assert.equal(place(d, ['a']).secondary, null);
 });

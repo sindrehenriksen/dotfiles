@@ -509,7 +509,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -523,10 +523,11 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
     `Opt + ${N}: card`,
+    `${esc(pinKey)}: pin`,
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, ...armed.map((_, i) => 9 + i), 9 + armed.length];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -735,7 +736,7 @@ function columnOrder() {
   const frozen = !!d.typing || !!d.moving || Date.now() - pointerAt < 1500;
   const list = d.slots.filter((id) => id != null).map((id) => cards.get(id) ?? { id });
   shownGroups = heat.settle(shownGroups, list, Date.now(), { frozen });
-  const ids = heat.order(d.slots, shownGroups);
+  const ids = heat.order(d.slots, shownGroups, d.secondary);
   // Ctrl + Tab follows the column as drawn (lib/desk.mjs, step).
   const json = JSON.stringify(ids);
   if (json !== columnSent) window.desk.column(ids);
@@ -754,6 +755,11 @@ function heatMark(c, words = false) {
   const dot = `<span class="heat ${c.heat}" title="${esc(title)}"></span>`;
   return words ? `${dot}<span class="dim heat-say">${esc(say)}</span>` : dot;
 }
+
+// A card's pin, at the end of its head: shown on the secondary card, and on
+// any other while the pointer is over it. A click on it pins or unpins
+// (lib/desk.mjs, pin), and types into nothing.
+const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin title="${on ? 'secondary: stays open at the top · click to unpin' : 'pin as the secondary card: open at the top · Ctrl + Shift + Return'}">${on ? '◆' : '◇'}</span>`;
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
@@ -782,18 +788,22 @@ function draw() {
     const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
-    // A little more room where a group starts.
-    const g = shownGroups?.[id]?.group ?? null;
+    // A little more room where a group starts. The secondary card leads
+    // the column, outside the groups.
+    const secondary = id === d.secondary;
+    const g = secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
     if (group != null && g !== group) cls.push('group-start');
     group = g;
     if (!c) return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div></div>`;
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
+    const pin = pinMark(secondary);
     if (id === d.stage) {
       cls.push('staged');
       if (d.moving) cls.push('moving');
-      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span></div></div>`;
+      return `<div class="${cls.join(' ')}" data-place="${place}"><div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span>${pin}</div></div>`;
     }
+    if (secondary) cls.push('secondary');
     if (c.needsYou) cls.push('needs');
     // Its terminal rang the bell off the stage: marked until staged.
     const rung = d.rung?.includes(id);
@@ -825,19 +835,21 @@ function draw() {
     if (c.kind === 'shell' || c.kind === 'editor') {
       const where = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : `<div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>`;
       return `<div class="${cls.join(' ')} plain" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span></div>
+      <div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${pin}</div>
       ${where}${droppedNote(id)}${failed}${c.state === 'gone' ? '' : liveTail(id)}
     </div>`;
     }
     // At rest, a session's card is compact: its head and last message, with
     // no room below (lib/heat.mjs, room). A running one shows its last
-    // lines, as an open one does, and one typed into its screen.
-    const size = heat?.room(c, { typing, open }) ?? (typing || open ? 'more' : 'some');
+    // lines, as an open one does, and one typed into its screen, as the
+    // secondary card does whether typed into or not (its pty is drawn for
+    // the card, lib/stage.mjs, ptySize).
+    const size = heat?.room(c, { typing, open, secondary }) ?? (typing || open || secondary ? 'more' : 'some');
     if (size === 'compact') cls.push('compact');
-    const tail = typing ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
+    const tail = typing || secondary ? liveTail(id) : size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
     const now = size === 'compact' && c.state === 'idle' && !unsent ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}${unsent}</div>`;
     return `<div class="${cls.join(' ')}" data-place="${place}">
-      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span></div>
+      <div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b><span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${pin}</div>
       <div class="t"><span class="k">last:</span> ${c.last ? (typing ? linked(c.last) : esc(c.last)) : '<span class="dim">no message yet</span>'}</div>
       ${now}${droppedNote(id)}${kept}${failed}${note}${tail}
     </div>`;
@@ -852,6 +864,10 @@ function draw() {
 $('places').addEventListener('click', (e) => {
   const el = e.target.closest('.card');
   if (!el || window.getSelection().toString()) return;
+  if (e.target.closest('[data-pin]')) {
+    window.desk.click(Number(el.dataset.place), 'pin');
+    return focusTyping();
+  }
   const link = e.target.closest('[data-href]');
   if (link && el.classList.contains('typing')) {
     window.desk.openLink(link.dataset.href, 'card');

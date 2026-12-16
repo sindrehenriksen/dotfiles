@@ -30,17 +30,18 @@ export function fit(box, cell) {
 // drawn for that card, so an editor wraps its lines at the card's width and
 // fills it from the top rather than showing the stage's screen re-flowed: a
 // shell or an editor whenever it sits in a card, a Claude Code session only
-// while its card is typed into (its card shows a summary otherwise, and the
-// screen reading behind that summary is done at the stage's size). On the
-// stage, and without a measured card, it is the stage's size.
+// while its card is typed into or pinned as the secondary card (its card
+// shows a summary otherwise, and the screen reading behind that summary is
+// done at the stage's size). On the stage, and without a measured card, it
+// is the stage's size.
 //
 //   kind     the card's kind: 'claude', 'editor' or 'shell'
 //   grid     the stage's { cols, rows }
 //   card     its card's { cols, rows } as the page measured them, or null
-export function ptySize({ id, kind, stage, typing, grid, card }) {
+export function ptySize({ id, kind, stage, typing, secondary = null, grid, card }) {
   if (!grid) return null;
   if (id === stage || !card) return grid;
-  if (kind === 'shell' || kind === 'editor' || (kind === 'claude' && id === typing)) return card;
+  if (kind === 'shell' || kind === 'editor' || (kind === 'claude' && (id === typing || id === secondary))) return card;
   return grid;
 }
 

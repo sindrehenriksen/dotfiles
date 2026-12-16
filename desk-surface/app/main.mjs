@@ -42,7 +42,7 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
@@ -234,7 +234,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 2, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 2, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null }), { mode: 0o600 });
 }
 
 function placement() {
@@ -281,7 +281,7 @@ function update(next) {
   marks();
   if (d.typing !== was.typing) typingChanged(was.typing);
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
-  if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
+  if (d.stage !== was.stage || d.typing !== was.typing || d.secondary !== was.secondary) applySizes();
 }
 
 // Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
@@ -308,7 +308,7 @@ async function sizeNow(why) {
   const sizeOf = (id) => {
     const c = kinds.get(id);
     if (!c || c.state === 'gone' || c.state === 'exited') return null;
-    return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, grid, card: cardGrids[id] ?? null });
+    return ptySize({ id, kind: c.kind, stage: d.stage, typing: d.typing, secondary: d.secondary, grid, card: cardGrids[id] ?? null });
   };
   const resized = [];
   for (const id of watched.keys()) {
@@ -497,7 +497,7 @@ function onInput(event, input) {
     const next = desk.apply(d, skip ? { ...a, skip, column } : a);
     // When it was said, so the page shows each saying for a moment.
     update(next.said ? { ...next, saidAt: Date.now() } : next);
-    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage });
+    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined });
     if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
     if (a.type === 'restart') restartStaged();
     if (a.type === 'update') runUpdate();
@@ -750,6 +750,11 @@ ipcMain.on('card-sizes', (_e, m) => {
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
+  // A card's pin: it becomes the secondary card, or stops being it.
+  if (kind === 'pin') {
+    update(desk.apply(d, { type: 'pin', place }));
+    log('pin', { place, secondary: d.secondary });
+  }
   // The restore account stays until clicked away.
   if (kind === 'account') {
     d = { ...d, accountSeen: at };
@@ -897,7 +902,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label });
     toPage('desk', d);
     shownLine = null;
     updateLine();

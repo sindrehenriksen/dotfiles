@@ -133,3 +133,12 @@ test('room: a session at rest is compact, running ones and screens get some, a c
   assert.equal(room(at('cold'), { open: true }), 'more');
   assert.equal(room(at('running'), { staged: true }), 'staged');
 });
+
+test('order: the secondary card leads the column, outside its group', () => {
+  const cards = [{ id: 'a', kind: 'claude', heat: 'running' }, { id: 'b', kind: 'claude', heat: 'cold' }, { id: 'c', kind: 'shell' }];
+  const shown = settle(null, cards, NOW);
+  assert.deepEqual(order(['a', 'b', 'c'], shown), ['a', 'b', 'c']);
+  assert.deepEqual(order(['a', 'b', 'c'], shown, 'c'), ['c', 'a', 'b']);
+  assert.deepEqual(order(['a', 'b', 'c'], shown, 'b'), ['b', 'a', 'c']);
+  assert.equal(room({ kind: 'claude', heat: 'cold', state: 'idle' }, { secondary: true }), 'more');
+});

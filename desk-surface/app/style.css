@@ -96,6 +96,12 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
 .card.typing { flex: 5 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
+/* The secondary card: open at the top of the column, typed into or not. */
+.card.secondary { flex: 5 1 0; }
+.pin { flex: none; color: var(--dim); font-size: 11px; cursor: pointer; visibility: hidden; }
+.card:hover .pin, .pin.on { visibility: visible; }
+.pin.on { color: var(--stage); }
+.pin:hover { color: var(--fg); }
 .typing .st { color: var(--typing); }
 .card.fresh .now { animation: catch 1.2s ease-out 2; }
 @keyframes catch { from { background: var(--ask); color: #000; } to { background: transparent; } }

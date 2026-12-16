@@ -58,6 +58,9 @@ test("a Claude Code session's pty takes its card's size only while its card is t
   assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'c', grid, card }), card);
   assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: null, grid, card }), grid);
   assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: 'other', grid, card }), grid);
+  // The secondary card shows its screen, typed into or not; on the stage, the stage's.
+  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'a', typing: null, secondary: 'c', grid, card }), card);
+  assert.deepEqual(ptySize({ id: 'c', kind: 'claude', stage: 'c', typing: null, secondary: 'c', grid, card }), grid);
 });
 
 test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {
