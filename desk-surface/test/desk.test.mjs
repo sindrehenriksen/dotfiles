@@ -248,18 +248,30 @@ test('a session is staged by id only when it holds a place', () => {
   assert.equal(stageId(d, 'zz'), d);
 });
 
-test('a clicked card takes the typing and the stage keeps its session; clicking it again, or the stage, gives it back', () => {
+test('a clicked card takes the typing and the stage keeps its session; clicking the stage gives it back', () => {
   let d = desk(['a', 'b', 'notes'], 'a');
   d = apply(d, { type: 'type', place: 2 });
   assert.equal(d.typing, 'b');
   assert.equal(d.stage, 'a');
-  assert.equal(apply(d, { type: 'type', place: 2 }).typing, null);
   assert.equal(apply(d, { type: 'untype' }).typing, null);
   // Another card, or the one on place 3, takes it over.
   assert.equal(apply(d, { type: 'type', place: 3 }).typing, 'notes');
   // The staged session's card and an empty place have nothing to type into.
   assert.equal(apply(d, { type: 'type', place: 1 }).typing, null);
   assert.equal(apply(d, { type: 'type', place: 7 }).typing, null);
+});
+
+test('a click on the card typed into keeps the typing there, as a click on the stage keeps it on the stage', () => {
+  // Place 1 staged with its entry leading the column, the card typed into
+  // below it, and the cards under that, which took its room when a click in
+  // its screen used to end the typing.
+  let d = { ...empty(), slots: ['central', 'bench', 'assist', 'docs', null, null, null, null, null, 'notes'], stage: 'central' };
+  d = apply(d, { type: 'type', place: 2 });
+  for (let i = 0; i < 3; i++) d = apply(d, { type: 'type', place: 2 });
+  assert.deepEqual([d.stage, d.typing], ['central', 'bench']);
+  assert.equal(apply(d, { type: 'type', place: 3 }).typing, 'assist');
+  assert.equal(apply(d, { type: 'type', place: 0 }).typing, 'notes');
+  assert.equal(apply(d, { type: 'type', place: 1 }).typing, null);
 });
 
 test('typing into a card ends with anything that stages, and lasts through the keys that stage nothing', () => {

@@ -581,7 +581,7 @@ function moveLine() {
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   if (d.typing) {
     const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · Ctrl + Return stages it · click the stage or its card, or Ctrl + Tab on, to come back</span>`;
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b> · Ctrl + Return stages it · click the stage, or Ctrl + Tab on, to come back</span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
@@ -902,8 +902,9 @@ function draw() {
   measureCardsSoon();
 }
 
-// A click on a card types into its terminal, and a second click, or one on
-// the stage, comes back; a drag that selects text in a card is no click.
+// A click on a card types into its terminal, and a click on the stage comes
+// back; one on the card typed into keeps the typing there (lib/desk.mjs,
+// type). A drag that selects text in a card is no click.
 // It acts on the card the press started on (lib/input.mjs, clickTarget),
 // taken at the release rather than from the browser's click: a click
 // changes which card is typed into and the column's heights with it, so

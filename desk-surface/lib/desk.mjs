@@ -199,11 +199,13 @@ export function cancel(d) {
 }
 
 // Typing into a card: its terminal takes what is typed, the stage shows
-// what it showed. Clicking the card again ends it, and so does anything
-// that stages a terminal; the staged terminal's own card is the stage's.
+// what it showed. A click anywhere on the card typed into keeps the typing
+// there, as a click on the stage keeps it on the stage; a click on the
+// stage or on the staged terminal's own card (the stage's) ends it, and so
+// does anything that stages a terminal.
 export function type(d, place) {
   const id = idAt(d, place);
-  if (id == null || id === d.stage || id === d.typing) return { ...d, typing: null };
+  if (id == null || id === d.stage) return { ...d, typing: null };
   return { ...d, typing: id };
 }
 
