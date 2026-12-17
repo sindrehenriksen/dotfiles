@@ -21,7 +21,7 @@
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
 //     back: id | null           the terminal staged before this one, which
-//                               Ctrl + Return on the stage brings back
+//                               the stage key on the stage brings back
 //     strip: bool               the key strip shown
 //     armed: 'restart' | 'update' | 'holder' | 'close' | null
 //                               a restart, an update or the holder's
@@ -193,18 +193,18 @@ export function move(d, to) {
   return { ...d, slots: trim(slots), moving: false, said: other == null ? `moved to place ${to}` : `swapped places ${from} and ${to}` };
 }
 
-// The stage changed: what was on it is the one Ctrl + Return brings back.
+// The stage changed: what was on it is the one the stage key brings back.
 export function remember(was, next) {
   return next.stage !== was.stage && was.stage != null ? { ...next, back: was.stage } : next;
 }
 
-// Ctrl + Return: the card typed into goes on the stage, and the typing with
-// it; on the stage, the terminal staged before comes back (remember), so a
-// second press undoes the first.
+// Caps + Shift + Return, the stage key: the card typed into goes on the
+// stage, and the typing with it; on the stage, the terminal staged before
+// comes back (remember), so a second press undoes the first.
 export function swap(d) {
   if (d.typing != null) return { ...d, stage: d.typing, typing: null };
   if (d.back != null && d.back !== d.stage && d.slots.includes(d.back)) return { ...d, stage: d.back, typing: null };
-  return { ...d, said: 'Ctrl + Return stages the card typed into; nothing was on the stage before this one' };
+  return { ...d, said: 'Caps + Shift + Return stages the card typed into; nothing was on the stage before this one' };
 }
 
 export function cancel(d) {
@@ -249,14 +249,14 @@ export function toggleOpen(d, place, screen = false) {
   return { ...d, open: [...d.open, id], moving: false };
 }
 
-// Ctrl + Shift + Return, or a card's pin: the terminal at `place` becomes
-// the secondary card, or, without a place, the card typed into, else the
-// terminal staged before this one (as Ctrl + Return would bring back). One
+// Caps + Return, or a card's pin: the terminal at `place` becomes the
+// secondary card, or, without a place, the card typed into, else the
+// terminal staged before this one (as the stage key would bring back). One
 // at a time: pinning another replaces it, and pinning the secondary again
 // unpins it, which returns it to its group.
 export function pin(d, place = null) {
   const id = place != null ? idAt(d, place) : (d.typing ?? (d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null));
-  if (id == null) return { ...d, said: place != null ? `nothing in place ${place}` : 'Ctrl + Shift + Return pins the card typed into, or the terminal staged before this one; there is neither' };
+  if (id == null) return { ...d, said: place != null ? `nothing in place ${place}` : 'Caps + Return pins the card typed into, or the terminal staged before this one; there is neither' };
   return id === d.secondary ? { ...d, secondary: null } : { ...d, secondary: id };
 }
 
@@ -300,6 +300,8 @@ export function apply(d, a) {
         return toggleOpen(was, a.place, !!a.screen);
       case 'pin':
         return pin(was, a.place ?? null);
+      case 'retired':
+        return { ...was, said: `${a.was} is ${a.now} now` };
       case 'cancel':
         return cancel(was);
       case 'strip':

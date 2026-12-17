@@ -29,6 +29,7 @@ Tap for Escape, hold as a modifier. Held:
 
 - `h` / `t` / `n` / `s` — move focus west / north / south / east, across screens. In the desk surface's window, between its terminals first, and out of it at its edges (`desk-surface/README.md`, Keys).
 - one letter per app — jump to it, launching if needed.
+- `Return` and `Shift+Return`, in the desk surface only — its pin and its stage key; Return anywhere else.
 
 The tap/hold split has to disambiguate a chord (letter released first) from a roll (Caps released first), since every letter bound here is also a vim command. macOS does this in `hammerspoon/init.lua` with an event tap and a buffer that replays keys once the decision lands.
 

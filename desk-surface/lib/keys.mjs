@@ -22,12 +22,12 @@
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
 //                            other key cancels and does what it always does
-//   Ctrl + Return            the card typed into goes on the stage, the
-//                            typing with it; pressed on the stage, the one
-//                            staged before it comes back
-//   Ctrl + Shift + Return    pin the card typed into as the secondary
-//                            card, or unpin it; pressed on the stage, the
-//                            one staged before it (lib/desk.mjs, pin)
+//   Ctrl + Return,           taken and never typed (xterm.js sent both as
+//   Ctrl + Shift + Return    a plain Return, which sends a prompt): the
+//                            stage's head names the Caps chord that does
+//                            what each did. The Caps chords are
+//                            Hammerspoon's, sent to the window on its
+//                            socket (app/main.mjs, capsKey)
 //   Opt + place key          collapse that card to its head line, or open
 //                            a session's at rest to its last lines; again,
 //                            back (lib/desk.mjs, toggleOpen). Taken here
@@ -84,15 +84,16 @@ export const HOLDER_KEY = 'h';
 // app's tabs.
 // The close arms on the first press and acts on the same chord again.
 export const NEW_KEY = 't';
-// Ctrl + Return: in xterm.js it only ever sent a plain Return (CR), so no
-// program in a terminal loses it; Claude Code's send-now has Ctrl + x,
-// Ctrl + s as well.
-export const STAGE_KEY = { label: 'Ctrl + Return', code: 'Enter' };
 export const CLOSE_KEY = 'w';
-// Ctrl + Shift + Return: the stage key with Shift. xterm.js sent it as a
-// plain Return, as it did Ctrl + Return, and Claude Code's newline is
-// Shift + Return alone (lib/input.mjs), so no program loses it.
-export const PIN_KEY = { label: 'Ctrl + Shift + Return', code: 'Enter' };
+// The pin and the stage key are Caps chords, which come from Hammerspoon
+// rather than as presses (app/main.mjs, capsKey): Caps + Return, the one
+// used most, and Caps + Shift + Return. Named here for the strip and the
+// stage's head.
+export const PIN_KEY = { label: 'Caps + Return' };
+export const STAGE_KEY = { label: 'Caps + Shift + Return' };
+// What Ctrl + Return and Ctrl + Shift + Return did before, by the chord
+// that does it now.
+const RETIRED = { false: { was: 'Ctrl + Return', now: STAGE_KEY.label }, true: { was: 'Ctrl + Shift + Return', now: PIN_KEY.label } };
 
 const BY_CODE = new Map(PLACES.map((s) => [s.code, s.place]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -129,8 +130,7 @@ function bound(input, moving, armed) {
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
-  if (code === STAGE_KEY.code && ctrl && !opt && !shift) return { type: 'swap' };
-  if (code === PIN_KEY.code && ctrl && !opt && shift) return { type: 'pin' };
+  if (code === 'Enter' && ctrl && !opt) return { type: 'retired', ...RETIRED[shift] };
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
   if (ctrl && !opt && !shift && code === STRIP_KEY.code) return { type: 'strip' };
   if (place == null || shift || (ctrl && opt)) return null;

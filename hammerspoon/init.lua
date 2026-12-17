@@ -1659,6 +1659,16 @@ function DeskKeys.send(msg, done)
   if not connected then finish(nil) end
 end
 
+-- A Caps chord the desk acts on, with nothing to fall back to: one it did
+-- not take is said in the console, never typed.
+function DeskKeys.press(key)
+  local pid = DeskKeys.target()
+  if not pid then return end
+  DeskKeys.send({ key = key, pid = pid }, function(reply)
+    if not reply then print("DeskKeys: the desk did not take " .. key) end
+  end)
+end
+
 -- Caps + h/t/n/s: the typing that way inside the desk, else (another app in
 -- front, the desk's edge, no answer) the window focus.
 function DeskKeys.go(dir, focus_window)
@@ -1675,6 +1685,8 @@ end
 --   Hold + h/t/n/s       → focus window west/north/south/east; in the desk
 --                          surface, its terminals first (DeskKeys above)
 --   Hold + c/g/l/r/z/b/w → launch or focus an app
+--   Hold + (Shift +) Return, in the desk surface only → its pin, its stage
+--                          key (DeskKeys above); elsewhere Return as before
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
 -- Every bound key is also a vim command, so caps→b is ambiguous: Escape then
 -- back-a-word, or Caps+b for Finder. The two differ only in release order — a
@@ -1716,9 +1728,26 @@ for k, app in pairs(hold_apps) do
   hold_actions[hs.keycodes.map[k]] = function() hs.application.launchOrFocus(app) end
 end
 
+-- Return is the layer's only in the desk, so it is looked up as it is
+-- pressed: Caps + Return the pin, Caps + Shift + Return the stage key. A
+-- held Return repeats neither.
+local return_kc = hs.keycodes.map["return"]
+local function has_shift(mods)
+  for _, m in ipairs(mods or {}) do
+    if m == "shift" then return true end
+  end
+  return false
+end
+local function desk_return(mods) DeskKeys.press(has_shift(mods) and "stage" or "open") end
+local function hold_action(kc)
+  if kc == return_kc then return DeskKeys.target() and desk_return or nil end
+  return hold_actions[kc]
+end
+
 local f18_down = false
 local acted_on = {}              -- keycodes whose keyDown fired a hold action
 local pending_action_kc = nil    -- bound key held, waiting on the release order
+local pending_action = nil       -- ...its action
 local decision_pending = false   -- buffering, waiting on tap/hold decision
 local committed_to_hold = false  -- decided hold (timer fired or bound key)
 local pending = {}
@@ -1746,6 +1775,7 @@ end
 local function commit_hold()
   decision_pending = false
   pending_action_kc = nil
+  pending_action = nil
   committed_to_hold = true
   cancel_timer()
   replay_pending()
@@ -1754,23 +1784,26 @@ end
 -- The held key won: run its action and drop its own buffered press, keeping
 -- anything typed after it.
 local function commit_action(kc)
+  local action = pending_action
   cancel_timer()
   decision_pending = false
   pending_action_kc = nil
+  pending_action = nil
   committed_to_hold = true
   acted_on[kc] = true
-  local rest = {}
+  local rest, mods = {}, {}
   for _, d in ipairs(pending) do
-    if d.kc ~= kc then rest[#rest + 1] = d end
+    if d.kc ~= kc then rest[#rest + 1] = d elseif d.is_down then mods = d.mods end
   end
   pending = rest
-  hold_actions[kc]()
+  if action then action(mods) end
   replay_pending()
 end
 
 local function commit_tap()
   decision_pending = false
   pending_action_kc = nil
+  pending_action = nil
   cancel_timer()
   hs.eventtap.keyStroke({}, "escape", 0)
   replay_pending()
@@ -1789,6 +1822,7 @@ caps_tap = hs.eventtap.new({
         f18_down = true
         acted_on = {}
         pending_action_kc = nil
+        pending_action = nil
         decision_pending = false
         committed_to_hold = false
         pending = {}
@@ -1807,13 +1841,14 @@ caps_tap = hs.eventtap.new({
   end
 
   if f18_down then
-    local action = hold_actions[kc]
+    local action = is_down and hold_action(kc) or nil
 
     -- First bound key of the hold: buffer it and let the release order decide.
     if is_down and action and not committed_to_hold then
       cancel_timer()
       decision_pending = true
       pending_action_kc = kc
+      pending_action = action
       pending = { { kc = kc, mods = flags_to_mods(e:getFlags()), is_down = true } }
       decision_timer = hs.timer.doAfter(TAP_MS / 1000, function() commit_action(kc) end)
       return true
@@ -1821,8 +1856,8 @@ caps_tap = hs.eventtap.new({
 
     -- Already committed to hold, so no ambiguity left.
     if is_down and action then
+      if not (action == desk_return and acted_on[kc]) then action(flags_to_mods(e:getFlags())) end
       acted_on[kc] = true
-      action()
       return true
     end
 

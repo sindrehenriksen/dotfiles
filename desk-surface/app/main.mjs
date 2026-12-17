@@ -579,6 +579,9 @@ function act(a, via) {
 //   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs);
 //                        { edge: true } where nothing lies that way, and
 //                        Hammerspoon moves the window focus instead
+//   { key: 'open' }      Caps + Return: the pin (lib/desk.mjs, pin)
+//   { key: 'stage' }     Caps + Shift + Return: the stage key (lib/desk.mjs,
+//                        swap)
 //
 // A request naming another process (`pid`, the focused app's) is answered as
 // an edge, so a scratch desk focused while this one listens gets the window
@@ -616,6 +619,11 @@ function capsKey(m) {
     log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
     act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
+    return { ok: true, done: true };
+  }
+  const plain = { open: { type: 'pin' }, stage: { type: 'swap' } }[m?.key];
+  if (plain) {
+    act(plain, 'caps');
     return { ok: true, done: true };
   }
   return { ok: false, error: `unknown key ${JSON.stringify(m?.key)}` };

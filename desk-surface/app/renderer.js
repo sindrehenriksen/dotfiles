@@ -546,7 +546,11 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
+// The stage key and the pin by the chords the window gives (lib/keys.mjs),
+// for the stage's head and a pin's tip.
+let keyLabels = { stage: 'Caps + Shift + Return', pin: 'Caps + Return' };
 window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo }) => {
+  keyLabels = { stage: stageKey, pin: pinKey };
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -620,7 +624,7 @@ function moveLine() {
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   if (d.typing) {
     const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b><span data-drop="2"> · Ctrl + Return: stage</span></span>`;
+    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b><span data-drop="2"> · ${esc(keyLabels.stage)}: stage</span></span>`;
   }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
@@ -857,7 +861,7 @@ function draftStart(text) {
 // A card's pin, at the end of its head: shown on the secondary card, and on
 // any other while the pointer is over it. A click on it pins or unpins
 // (lib/desk.mjs, pin), and types into nothing.
-const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin data-tip="${on ? 'secondary: stays open at the top · click to unpin' : 'pin as the secondary card: open at the top · Ctrl + Shift + Return'}">${on ? '◆' : '◇'}</span>`;
+const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin data-tip="${on ? 'secondary: stays open at the top · click to unpin' : `pin as the secondary card: open at the top · ${esc(keyLabels.pin)}`}">${on ? '◆' : '◇'}</span>`;
 
 // A card's chevron, before its pin: what Opt + N does, by a click
 // (lib/desk.mjs, toggleOpen). A card that shows its screen collapses to its

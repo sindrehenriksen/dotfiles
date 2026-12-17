@@ -358,7 +358,7 @@ test('a desk saved before Opt + N collapsed cards comes back with none opened, s
   assert.deepEqual(fromSaved({ slots: ['a'], open: ['a'] }, 'notes'), { slots: ['a', null, null, null, null, null, null, null, null, 'notes'], open: [] });
 });
 
-test('Ctrl + Return stages the card typed into, typing and all; again, the one staged before comes back', () => {
+test('the stage key stages the card typed into, typing and all; again, the one staged before comes back', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'c' };
   let next = remember(d, apply(d, { type: 'swap' }));
   assert.deepEqual([next.stage, next.typing, next.back], ['c', null, 'a']);
@@ -370,7 +370,7 @@ test('Ctrl + Return stages the card typed into, typing and all; again, the one s
   assert.equal(apply(d, { type: 'swap' }).stage, 'a');
 });
 
-test('Ctrl + Return on the stage with nothing staged before, or that one closed, says so and moves nothing', () => {
+test('the stage key on the stage with nothing staged before, or that one closed, says so and moves nothing', () => {
   const d = desk(['a', 'b'], 'a');
   assert.equal(swap(d).stage, 'a');
   assert.match(swap(d).said, /nothing was on the stage before/);
@@ -400,4 +400,12 @@ test('the secondary is kept while its terminal is there, staged or not, and goes
   assert.equal(place(d, ['a', 'b']).secondary, 'b');
   assert.equal(apply(d, { type: 'focus', place: 2 }).secondary, 'b');
   assert.equal(place(d, ['a']).secondary, null);
+});
+
+test('a retired key changes nothing and says which chord does it now', () => {
+  const d = { ...place(empty(), ['a', 'b']), typing: 'b' };
+  const next = apply(d, { type: 'retired', was: 'Ctrl + Return', now: 'Caps + Shift + Return' });
+  assert.equal(next.said, 'Ctrl + Return is Caps + Shift + Return now');
+  assert.equal(next.stage, 'a');
+  assert.equal(next.typing, 'b');
 });

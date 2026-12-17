@@ -1150,6 +1150,56 @@ socket_connects = false
 chord(kc.s)
 assert_eq("a socket that refuses the connection: the window focus", "East", focused_moves[1])
 
+-- Caps + (Shift +) Return: the desk's pin and stage key, and Return as
+-- before anywhere else.
+local RET = kc["return"]
+reset()
+front = desk_app
+socket_files[DeskKeys.socket] = true
+chord(RET)
+assert_eq("Caps + Return in the desk asks for the pin", '{"key":"open","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+assert_eq("...and types nothing: no Escape, no Return", 0, #typed)
+assert_eq("...and moves no window", 0, #focused_moves)
+
+reset()
+tap(F18, true)
+tap(RET, true, { shift = true })
+tap(RET, false, { shift = true })
+tap(F18, false)
+assert_eq("Caps + Shift + Return in the desk asks for the stage key", '{"key":"stage","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+assert_eq("...typing nothing", 0, #typed)
+
+reset()
+tap(F18, true)
+tap(RET, true)
+timers[1].fn()
+tap(RET, true)
+tap(RET, true)
+tap(RET, false)
+tap(F18, false)
+assert_eq("Return held past the wait acts once; its repeats do nothing", 1, #sockets)
+assert_eq("...and type nothing", 0, #typed)
+
+reset()
+tap(F18, true)
+tap(RET, true)
+tap(F18, false)
+tap(RET, false)
+assert_eq("a roll (Caps up first) is Escape, then Return", "escape", typed[1] and typed[1].key)
+assert_eq("...the Return replayed", RET, typed[2] and typed[2].kc)
+assert_eq("...asking the desk nothing", 0, #sockets)
+
+reset()
+front = other_app
+tap(F18, true)
+tap(RET, true)
+tap(RET, false)
+timers[1].fn()
+tap(F18, false)
+assert_eq("Caps + Return in another app asks no desk", 0, #sockets)
+assert_eq("...and Return still reaches it, as before", RET, typed[1] and typed[1].kc)
+assert_eq("...down and up, with no Escape", 2, #typed)
+
 print()
 print(string.format("=== summary: %d passed, %d failed ===", pass, fail))
 os.exit(fail == 0 and 0 or 1)

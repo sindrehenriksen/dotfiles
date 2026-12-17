@@ -182,16 +182,15 @@ test('Ctrl + c, and Cmd + c and Cmd + v, are never the window\'s: the stage gets
   assert.deepEqual(action(down('KeyI', { control: true, key: 'c' }), { moving: true }), { type: 'cancel', pass: true });
 });
 
-test('Ctrl + Return is the window\'s, and never reaches the terminal; Return, Shift + Return and Cmd + Return are not', () => {
-  assert.deepEqual(action(down('Enter', { control: true, key: 'Enter' })), { type: 'swap' });
+test('Ctrl + Return and Ctrl + Shift + Return are taken, never typed, and name the Caps chord that replaced each', () => {
+  assert.deepEqual(action(down('Enter', { control: true, key: 'Enter' })), { type: 'retired', was: 'Ctrl + Return', now: 'Caps + Shift + Return' });
+  assert.deepEqual(action(down('Enter', { control: true, shift: true, key: 'Enter' })), { type: 'retired', was: 'Ctrl + Shift + Return', now: 'Caps + Return' });
   assert.deepEqual(action({ ...down('Enter', { control: true, key: 'Enter' }), type: 'keyUp' }), { type: 'none' });
+});
+
+test('Return, Shift + Return, Cmd + Return and Ctrl + Opt + Return reach the terminal', () => {
   assert.equal(action(down('Enter', { key: 'Enter' })), null);
   assert.equal(action(down('Enter', { shift: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { meta: true, key: 'Enter' })), null);
-});
-
-test('Ctrl + Shift + Return pins, and never reaches the terminal', () => {
-  assert.deepEqual(action(down('Enter', { control: true, shift: true, key: 'Enter' })), { type: 'pin' });
-  assert.deepEqual(action({ ...down('Enter', { control: true, shift: true, key: 'Enter' }), type: 'keyUp' }), { type: 'none' });
   assert.equal(action(down('Enter', { control: true, shift: true, alt: true, key: 'Enter' })), null);
 });
