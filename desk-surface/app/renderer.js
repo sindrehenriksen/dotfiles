@@ -561,11 +561,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-// The stage key and the pin by the chords the window gives (lib/keys.mjs),
-// for the stage's head and a pin's tip.
-let keyLabels = { stage: 'Caps + Shift + Return', pin: 'Caps + Return' };
 window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo, capsSize }) => {
-  keyLabels = { stage: stageKey, pin: pinKey };
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -640,10 +636,6 @@ function moveLine() {
   }
   // The main process words an update and the holder's confirmation whole.
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
-  if (d.typing) {
-    const c = cards.get(d.typing);
-    return `<span class="say typing">Typing into <b>${esc(c?.name || d.typing)}</b><span data-drop="2"> · ${esc(keyLabels.stage)}: stage</span></span>`;
-  }
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);
@@ -880,9 +872,9 @@ function staleShort(reason) {
 }
 
 // The stage's head is one line. Where it has no room, its parts go whole,
-// the least needed first (data-drop: what a restart would bring, the key
-// that stages the card typed into, the warmth in words, the state), never
-// cut mid-word; the place, the name and what is being done stay.
+// the least needed first (data-drop: what a restart would bring, the
+// warmth in words, the state), never cut mid-word; the place, the name and
+// what is being done stay.
 function fitHead() {
   const el = $('stage-head');
   const parts = [...el.querySelectorAll('[data-drop]')].sort((a, b) => a.dataset.drop - b.dataset.drop);
@@ -911,6 +903,9 @@ function draw() {
     ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
+  // Where the typing is shows by the outline alone, on the stage as on a
+  // card.
+  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null);
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 

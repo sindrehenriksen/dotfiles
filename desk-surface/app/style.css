@@ -98,7 +98,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.exited { border-color: var(--stopped); }
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
-.card.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
+.card.typing, #stage-wrap.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
 .fold { flex: none; color: var(--dim); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; visibility: hidden; }
 .card:hover .fold, .fold.on { visibility: visible; }
 .fold:hover { color: var(--fg); }
@@ -146,7 +146,6 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 #stage-head { white-space: nowrap; }
 #stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-size: 12px; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
-#stage-head .say.typing { color: var(--typing); }
 /* While its parts are fitted (app/renderer.js, fitHead), what is being
    done takes its whole width, so what does not fit shows as overflow. */
 #stage-head.fitting .say { flex-shrink: 0; }
