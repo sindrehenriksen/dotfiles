@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { connect } from './wire.mjs';
+import { connect } from './ndjson.mjs';
 import { nodeBinary, login } from './node.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -46,11 +46,97 @@ export async function client(dir) {
   return { call, close: () => c.close() };
 }
 
+// A server between its start and its socket answering: it attaches to
+// every terminal the holder has before it listens, which takes seconds.
+// Its pid is in `server.starting` meanwhile, so a second start (the window
+// reconnecting while an update starts one) refuses at once rather than
+// attaching to every terminal again beside it, and whoever waits for a
+// server knows one is on its way. A pid that is gone, or a file older than
+// any start takes, is left from a start that died.
+const STARTING = 'server.starting';
+const STARTING_MAX_MS = 120000;
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+
+// The pid of a server starting on `dir`, else null.
+export function starting(dir, now = Date.now()) {
+  const file = path.join(dir, STARTING);
+  try {
+    const pid = Number(fs.readFileSync(file, 'utf8'));
+    return pid > 0 && alive(pid) && now - fs.statSync(file).mtimeMs < STARTING_MAX_MS ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+// Claims the start for `pid`: { ok: true, release } once it is this one's,
+// else { ok: false, pid } with the server already starting. `release`
+// removes the claim when it is still this one's.
+export function claimStart(dir, pid = process.pid) {
+  const file = path.join(dir, STARTING);
+  const release = () => {
+    try {
+      if (fs.readFileSync(file, 'utf8') === String(pid)) fs.unlinkSync(file);
+    } catch {}
+  };
+  for (let i = 0; i < 2; i++) {
+    try {
+      fs.writeFileSync(file, String(pid), { flag: 'wx', mode: 0o600 });
+      return { ok: true, release };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const other = starting(dir);
+    if (other && other !== pid) return { ok: false, pid: other };
+    fs.rmSync(file, { force: true });
+  }
+  return { ok: false, pid: starting(dir) };
+}
+
+// How long a start is waited for: attaching takes seconds with many
+// terminals, and a start that gives up on a server still attaching leaves
+// an update half done and what is typed meanwhile with nowhere to go.
+export const SERVER_UP_MS = 60000;
+
+// Waits for a server to answer `ping()`, for as long as one is on its way:
+// the one this start spawned while it runs (`exited()` false), or another
+// start's (`starting()`). `onWait` is called once, after `saidMs`, for a
+// line saying it waits. Returns the ping's answer, or { error } with why
+// none came.
+export async function waitUp({ ping, exited, starting: other, timeoutMs = SERVER_UP_MS, everyMs = 50, saidMs = 2000, onWait, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const t0 = now();
+  let said = false;
+  for (;;) {
+    const r = await ping().catch(() => null);
+    if (r) return r;
+    if (exited() && !other()) {
+      // A start refused because another had just come up: it answers now.
+      const last = await ping().catch(() => null);
+      return last ?? { error: 'it ended before it answered' };
+    }
+    const waited = now() - t0;
+    if (waited >= timeoutMs) return { error: `it did not answer in ${Math.round(timeoutMs / 1000)} s` };
+    if (!said && waited >= saidMs) {
+      said = true;
+      onWait?.();
+    }
+    await sleep(everyMs);
+  }
+}
+
 // Starts the server detached under node (lib/node.mjs), its output to
-// server.out in the state dir, and waits until it answers. Returns the pid
-// of the server that answers, how long that took and the node it runs on.
-// `ringBytes` caps the holder's ring per pty, for tests.
-export async function startServer(dir, { ringBytes } = {}) {
+// server.out in the state dir, and waits until it answers (waitUp). Returns
+// the pid of the server that answers, how long that took and the node it
+// runs on. `ringBytes` caps the holder's ring per pty, for tests; `onWait`
+// is called once a start has taken a while.
+export async function startServer(dir, { ringBytes, onWait } = {}) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const t0 = Date.now();
   const node = nodeBinary();
@@ -62,16 +148,15 @@ export async function startServer(dir, { ringBytes } = {}) {
     env: login.path ? { ...process.env, PATH: login.path } : process.env,
   });
   child.unref();
-  for (let i = 0; i < 300; i++) {
-    await new Promise((r) => setTimeout(r, 20));
+  const ping = async () => {
+    const c = await client(dir);
     try {
-      const c = await client(dir);
-      const r = await c.call({ op: 'ping' }, 2000);
+      return await c.call({ op: 'ping' }, 2000);
+    } finally {
       c.close();
-      return { pid: r.pid, upMs: Date.now() - t0, nodeMs, node, attached: r.attached };
-    } catch {}
-    // A second server refuses to start and says why in server.out.
-    if (child.exitCode != null && child.exitCode !== 0) break;
-  }
-  throw new Error(`server did not come up; see ${path.join(dir, 'server.out')}`);
+    }
+  };
+  const r = await waitUp({ ping, exited: () => child.exitCode != null || child.signalCode != null, starting: () => starting(dir), onWait });
+  if (r.error) throw new Error(`server did not come up: ${r.error}; see ${path.join(dir, 'server.out')}`);
+  return { pid: r.pid, upMs: Date.now() - t0, nodeMs, node, attached: r.attached };
 }

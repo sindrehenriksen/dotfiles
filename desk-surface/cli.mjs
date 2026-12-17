@@ -301,7 +301,14 @@ if (cmd === 'update') {
       process.exit(1);
     }
     const ts = Date.now();
-    const up = await startServer(opt.dir);
+    let up;
+    try {
+      up = await startServer(opt.dir, { onWait: () => say('server: waiting for it to come up; it attaches to every terminal first') });
+    } catch (e) {
+      say(`server: ${e.message}; the window did not start again`);
+      done(e.message);
+      process.exit(1);
+    }
     const secs = ((Date.now() - ts) / 1000).toFixed(1);
     say(`server: back in ${secs} s on the new code, ${up.attached} sessions attached`);
     did.push(`server restarted in ${secs} s, ${up.attached} sessions kept running`);

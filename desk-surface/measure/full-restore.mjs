@@ -20,7 +20,7 @@
 // --shell starts the sessions as the desk does, through the login shell.
 import fs from 'node:fs';
 import path from 'node:path';
-import { connect } from '../lib/wire.mjs';
+import { connect } from '../lib/ndjson.mjs';
 import { client, startServer } from '../lib/client.mjs';
 import * as restore from '../lib/restore.mjs';
 import { runningOn } from '../lib/claude.mjs';

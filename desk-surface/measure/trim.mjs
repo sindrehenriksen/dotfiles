@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { connect } from '../lib/wire.mjs';
+import { connect } from '../lib/ndjson.mjs';
 import { client, startServer } from '../lib/client.mjs';
 import { classify } from '../lib/claude.mjs';
 import { parseArgs, evidence, harness, scratchSession, scratchRoot, sleep, finish } from './rig.mjs';

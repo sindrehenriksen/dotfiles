@@ -25,9 +25,10 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { lines, send, listen, connect, answers } from './lib/wire.mjs';
+import { lines, send, listen, connect, answers } from './lib/ndjson.mjs';
 import { logger, logFile } from './lib/log.mjs';
 import { nodeBinary } from './lib/node.mjs';
+import { claimStart } from './lib/client.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as editors from './lib/editor.mjs';
@@ -84,6 +85,10 @@ function refuse(why) {
 }
 if (process.versions.electron) refuse('runs under node, not Electron (lib/node.mjs)');
 if (await answers(serverSock)) refuse(`a server already runs on ${dir}; not starting a second`);
+// Another may be attaching, not yet answering (lib/client.mjs, claimStart).
+const claim = claimStart(dir);
+if (!claim.ok) refuse(`a server is starting on ${dir} (pid ${claim.pid}); not starting a second`);
+process.on('exit', claim.release);
 const node = nodeBinary();
 
 async function holder() {
@@ -1836,6 +1841,7 @@ try {
   if (e.code === 'EINUSE') refuse(`a server already runs on ${dir}; not starting a second`);
   throw e;
 }
+claim.release();
 log('server-start', { pid: process.pid, node, holderStarted, holderMs, attached: existing.sessions.length, attachMs: attachedAt - t0, upMs: Date.now() - t0, gone });
 adoptOldNotes();
 if (firstStart) await openNotes().catch((e) => log('notes-error', { error: e.message }));

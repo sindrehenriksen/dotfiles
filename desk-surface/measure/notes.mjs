@@ -12,7 +12,7 @@
 //   crash     the holder killed and the server started again
 import fs from 'node:fs';
 import path from 'node:path';
-import { connect } from '../lib/wire.mjs';
+import { connect } from '../lib/ndjson.mjs';
 import { client, startServer } from '../lib/client.mjs';
 import { parseArgs, evidence, scratchRoot, scratchNotes, sleep, alive } from './rig.mjs';
 
