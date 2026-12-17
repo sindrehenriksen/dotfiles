@@ -27,7 +27,7 @@ AltGr is load-bearing — it types the Norwegian letters on Programmer Dvorak �
 
 Tap for Escape, hold as a modifier. Held:
 
-- `h` / `t` / `n` / `s` — move focus west / north / south / east, across screens.
+- `h` / `t` / `n` / `s` — move focus west / north / south / east, across screens. In the desk surface's window, between its terminals first, and out of it at its edges (`desk-surface/README.md`, Keys).
 - one letter per app — jump to it, launching if needed.
 
 The tap/hold split has to disambiguate a chord (letter released first) from a roll (Caps released first), since every letter bound here is also a vim command. macOS does this in `hammerspoon/init.lua` with an event tap and a buffer that replays keys once the decision lands.
@@ -146,6 +146,7 @@ A change on one machine should be mirrored on the other, unless there is a reaso
 - **The review overview's full-height window is macOS-only.** nvim names its terminal to Hammerspoon (`hammerspoon/desk-window.sh`), which finds the window through Ghostty's AppleScript; nothing bridges it to the GNOME extension, so on Linux the window stays as it is.
 - **Super is on both sides of the space bar on macOS, only the left on Linux.** The right-hand key there has to stay AltGr for the Norwegian letters, and the key that would otherwise take AltGr is a Copilot key that cannot be remapped at all.
 - **`caps`+`b` is exempted inside Ghostty on Linux**, for the reason under the app jump keys above. macOS needs no exemption, since release order tells the roll from the hold.
+- **The Caps layer's desk surface keys are macOS-only.** Hammerspoon asks the desk's window over a unix socket before it moves the window focus; xremap has no way to ask, so on Linux Caps + `h/t/n/s` moves the window focus in the desk as anywhere.
 - **The Caps layer engages by hold time on Linux, by release order on macOS.** Hammerspoon waits to see which key comes up first and replays what it buffered, so a `caps`→`b` roll yields Escape then b with no delay. xremap cannot reorder, so it needs a hold threshold instead, and the layer costs a real wait before it engages.
 
 ## Status

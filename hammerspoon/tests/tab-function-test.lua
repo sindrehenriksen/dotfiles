@@ -5,8 +5,10 @@
 -- the user's shell intact, a locked screen opens nothing, closing a
 -- session's tab closes only that one, the overview's full-height
 -- stretch is put back, and a stale session is offered a restart once per
--- set of reasons, from Ghostty's tab switches alone. Never touches a real screen, window or osascript
--- call; run with the system `lua`, not Hammerspoon.
+-- set of reasons, from Ghostty's tab switches alone; and the Caps layer's
+-- keys in the desk surface ask its window first and fall back to the window
+-- focus. Never touches a real screen, window, socket or osascript call; run
+-- with the system `lua`, not Hammerspoon.
 --
 -- Run: lua hammerspoon/tests/tab-function-test.lua
 local pass, fail = 0, 0
@@ -45,6 +47,12 @@ local script_windows_reply = { {}, {} }
 local front_window_reply = nil
 -- What `defaults read … NSWindowLastPosition` prints, or nil for nothing.
 local saved_position_reply = nil
+-- The Caps layer's world: keys it typed, sockets it opened, which socket
+-- files exist and whether a connect succeeds.
+local typed = {}
+local sockets = {}
+local socket_files = {}
+local socket_connects = true
 
 hs = {
   window = {
@@ -70,12 +78,38 @@ hs = {
       return h
     end,
   },
+  -- A distinct code per key name, so the Caps layer's keys can be told apart.
   keycodes = {
-    map = setmetatable({}, { __index = function() return 0 end }),
+    map = setmetatable({}, { __index = function(t, k)
+      local n = 1000
+      for _ in pairs(t) do n = n + 1 end
+      rawset(t, k, n)
+      return n
+    end }),
   },
+  -- An event tap keeps its callback, for the Caps layer's tests; what it
+  -- types is recorded in `typed`, never posted.
   eventtap = {
-    new = function() return setmetatable({}, inert) end,
-    event = { types = setmetatable({}, { __index = function(_, k) return k end }) },
+    new = function(_, fn) local t = setmetatable({}, inert); t.fn = fn; return t end,
+    keyStroke = function(mods, key) typed[#typed + 1] = { mods = mods, key = key } end,
+    event = {
+      types = setmetatable({}, { __index = function(_, k) return k end }),
+      newKeyEvent = function(mods, kc, is_down)
+        return { post = function() typed[#typed + 1] = { mods = mods, kc = kc, is_down = is_down } end }
+      end,
+    },
+  },
+  fs = { attributes = function(path) return socket_files[path] and { mode = "socket" } or nil end },
+  -- A socket records what was sent; a test answers by calling its reader.
+  socket = {
+    new = function(reader)
+      local sk = { reader = reader, sent = {}, closed = false }
+      function sk:connect(path, fn) self.path = path; sockets[#sockets + 1] = self; if socket_connects then fn() end; return socket_connects and self or nil end
+      function sk:write(line) self.sent[#self.sent + 1] = line; return self end
+      function sk:read() return self end
+      function sk:disconnect() self.closed = true; return self end
+      return sk
+    end,
   },
   usb = { watcher = { new = function() return setmetatable({}, inert) end } },
   caffeinate = { watcher = { new = function() return setmetatable({}, inert) end } },
@@ -1018,6 +1052,103 @@ n_tasks = #tasks_started
 DeskStale.hotkey.fn()
 focus_answers("42\n", "", 1)
 assert_eq("the hotkey in a tab with no session restarts nothing", n_tasks + 2, #tasks_started)
+
+-- ---------------------------------------------------------------------------
+-- The Caps layer in the desk surface (DeskKeys): Caps + h/t/n/s asks the
+-- desk's window first and falls through to the window focus at its edge,
+-- when it does not answer, or when another app is in front.
+-- ---------------------------------------------------------------------------
+local kc = hs.keycodes.map
+local F18 = kc.f18
+local function key(code, is_down, flags)
+  return {
+    getKeyCode = function() return code end,
+    getType = function() return is_down and "keyDown" or "keyUp" end,
+    getFlags = function() return flags or {} end,
+  }
+end
+local function tap(code, is_down, flags) return caps_tap.fn(key(code, is_down, flags)) end
+-- Caps held, `code` pressed and let go, then Caps let go: a chord.
+local function chord(code, flags)
+  tap(F18, true)
+  tap(code, true, flags)
+  tap(code, false, flags)
+  tap(F18, false)
+end
+
+local timers = {}
+hs.timer.doAfter = function(secs, fn)
+  local t = { secs = secs, fn = fn, stopped = false }
+  function t:stop() self.stopped = true; return self end
+  timers[#timers + 1] = t
+  return t
+end
+local focused_moves = {}
+local fake_window = setmetatable({}, { __index = function(_, k)
+  local dir = k:match("^focusWindow(%a+)$")
+  if dir then return function() focused_moves[#focused_moves + 1] = dir end end
+end })
+hs.window.focusedWindow = function() return fake_window end
+local front = nil
+hs.application.frontmostApplication = function() return front end
+local desk_app = { bundleID = function() return "com.github.Electron" end, pid = function() return 4242 end, name = function() return "Electron" end }
+local other_app = { bundleID = function() return "com.mitchellh.ghostty" end, pid = function() return 7 end, name = function() return "Ghostty" end }
+local function reset()
+  typed, sockets, timers, focused_moves = {}, {}, {}, {}
+  socket_connects = true
+end
+
+assert_eq("the desk's socket is its window's, in the state dir of real use",
+  os.getenv("HOME") .. "/.local/state/desk-surface/window.sock", DeskKeys.socket)
+assert_eq("a request is flat JSON the window reads", '{"dir":"west","key":"go","pid":4242}',
+  DeskKeys.encode({ key = "go", dir = "west", pid = 4242 }))
+assert_eq("an answer that moved the typing is done", true, DeskKeys.parse_reply('{"ok":true,"done":true}\n').done)
+assert_eq("an edge is no move", false, DeskKeys.parse_reply('{"ok":true,"edge":true}\n').done)
+assert_eq("a refusal is no answer", nil, DeskKeys.parse_reply('{"ok":false,"error":"x"}\n'))
+
+reset()
+front = other_app
+socket_files[DeskKeys.socket] = true
+chord(kc.h)
+assert_eq("another app in front: Caps + h moves the window focus at once", "West", focused_moves[1])
+assert_eq("...asking no desk", 0, #sockets)
+
+reset()
+front = desk_app
+socket_files[DeskKeys.socket] = nil
+chord(kc.s)
+assert_eq("the desk in front but not listening: the window focus", "East", focused_moves[1])
+assert_eq("...asking nothing", 0, #sockets)
+
+reset()
+socket_files[DeskKeys.socket] = true
+chord(kc.n)
+assert_eq("the desk listening is asked", 1, #sockets)
+assert_eq("...on its socket", DeskKeys.socket, sockets[1].path)
+assert_eq("...for the move, naming the focused app", '{"dir":"south","key":"go","pid":4242}\n', sockets[1].sent[1])
+assert_eq("...and nothing moves before it answers", 0, #focused_moves)
+sockets[1].reader('{"ok":true,"done":true}\n')
+assert_eq("a move inside the desk leaves the window focus alone", 0, #focused_moves)
+assert_eq("...and closes the connection", true, sockets[1].closed)
+assert_eq("...and its time limit is stopped", true, timers[#timers].stopped)
+assert_eq("no Escape and no key reach the terminal", 0, #typed)
+
+reset()
+chord(kc.t)
+sockets[1].reader('{"ok":true,"edge":true}\n')
+assert_eq("at the desk's edge, the window focus moves that way", "North", focused_moves[1])
+
+reset()
+chord(kc.h)
+timers[#timers].fn()
+assert_eq("a desk that does not answer in time: the window focus", "West", focused_moves[1])
+sockets[1].reader('{"ok":true,"done":true}\n')
+assert_eq("...and a late answer changes nothing more", 1, #focused_moves)
+
+reset()
+socket_connects = false
+chord(kc.s)
+assert_eq("a socket that refuses the connection: the window focus", "East", focused_moves[1])
 
 print()
 print(string.format("=== summary: %d passed, %d failed ===", pass, fail))

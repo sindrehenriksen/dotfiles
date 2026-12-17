@@ -1592,10 +1592,88 @@ do
   end
 end
 
+-- ---------------------------------------------------------------------------
+-- Desk: the Caps layer inside the desk surface's window (desk-surface/,
+-- app/main.mjs, capsKey). With the desk in front, Caps + h/t/n/s moves the
+-- typing between its terminals, and at the desk's edge moves the window
+-- focus, as it does anywhere else. The window answers on a unix socket in
+-- its state dir, a line of JSON each way; with no socket there, or no answer
+-- within DeskKeys.timeout, the key moves the window focus as it always did.
+-- The window is Electron's own bundle (its name kept on purpose, README,
+-- Decisions), so any bare Electron app in front is asked; one that is not
+-- the desk has no socket, and a desk that is not the one listening is told
+-- apart by its pid.
+-- ---------------------------------------------------------------------------
+
+DeskKeys = {
+  socket = HOME .. "/.local/state/desk-surface/window.sock",
+  bundle = "com.github.Electron",
+  timeout = 0.15,
+}
+
+-- The pid of the desk's window when it is in front and listening, else nil.
+function DeskKeys.target()
+  local app = hs.application.frontmostApplication()
+  if not app or app:bundleID() ~= DeskKeys.bundle then return nil end
+  if not hs.fs.attributes(DeskKeys.socket) then return nil end
+  return app:pid()
+end
+
+-- A request as the window reads it: flat, strings and integers only.
+function DeskKeys.encode(msg)
+  local keys = {}
+  for k in pairs(msg) do keys[#keys + 1] = k end
+  table.sort(keys)
+  local parts = {}
+  for _, k in ipairs(keys) do
+    local v = msg[k]
+    parts[#parts + 1] = string.format("%q:%s", k, type(v) == "number" and string.format("%d", v) or string.format("%q", tostring(v)))
+  end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
+-- What the window answered, or nil for no answer: { done = bool, edge = bool }.
+function DeskKeys.parse_reply(line)
+  if type(line) ~= "string" or not line:find('"ok"%s*:%s*true') then return nil end
+  return { done = line:find('"done"%s*:%s*true') ~= nil, edge = line:find('"edge"%s*:%s*true') ~= nil }
+end
+
+-- Sends `msg` and calls done(reply) once: the parsed answer, or nil when
+-- the window is not there or did not answer in time.
+function DeskKeys.send(msg, done)
+  local finished, sock, timer = false, nil, nil
+  local function finish(reply)
+    if finished then return end
+    finished = true
+    if timer then timer:stop() end
+    if sock then sock:disconnect() end
+    done(reply)
+  end
+  timer = hs.timer.doAfter(DeskKeys.timeout, function() finish(nil) end)
+  sock = hs.socket.new(function(data) finish(DeskKeys.parse_reply(data)) end)
+  local line = DeskKeys.encode(msg) .. "\n"
+  local connected = sock:connect(DeskKeys.socket, function()
+    sock:write(line)
+    sock:read("\n")
+  end)
+  if not connected then finish(nil) end
+end
+
+-- Caps + h/t/n/s: the typing that way inside the desk, else (another app in
+-- front, the desk's edge, no answer) the window focus.
+function DeskKeys.go(dir, focus_window)
+  local pid = DeskKeys.target()
+  if not pid then return focus_window(dir) end
+  DeskKeys.send({ key = "go", dir = dir:lower(), pid = pid }, function(reply)
+    if not (reply and reply.done) then focus_window(dir) end
+  end)
+end
+
 -- Dual-function Caps Lock (remapped to F18 at the HID level by
 -- macos/keyboard-remap.sh):
 --   Tap                  → Escape
---   Hold + h/t/n/s       → focus window west/north/south/east
+--   Hold + h/t/n/s       → focus window west/north/south/east; in the desk
+--                          surface, its terminals first (DeskKeys above)
 --   Hold + c/g/l/r/z/b/w → launch or focus an app
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
 -- Every bound key is also a vim command, so caps→b is ambiguous: Escape then
@@ -1632,7 +1710,7 @@ local hold_apps = {
 
 local hold_actions = {}
 for k, dir in pairs(directions) do
-  hold_actions[hs.keycodes.map[k]] = function() focus(dir) end
+  hold_actions[hs.keycodes.map[k]] = function() DeskKeys.go(dir, focus) end
 end
 for k, app in pairs(hold_apps) do
   hold_actions[hs.keycodes.map[k]] = function() hs.application.launchOrFocus(app) end

@@ -39,13 +39,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { connect } from '../lib/wire.mjs';
+import { connect, listen, lines, send as sendLine } from '../lib/wire.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
+import { goTarget, DIRS } from '../lib/spatial.mjs';
+import { layout } from '../lib/layout.mjs';
 import { room } from '../lib/heat.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
@@ -292,10 +294,13 @@ const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.se
 // The screen the window is on, for the page's layout (app/layout.js); a
 // screenshot run's --screen WxH stands in for it.
 let screenSent = null;
+function screenSize() {
+  const given = typeof opt.screen === 'string' && /^\d+x\d+$/.test(opt.screen) ? opt.screen.split('x').map(Number) : null;
+  return given ? { width: given[0], height: given[1] } : screen.getDisplayMatching(win.getBounds()).workArea;
+}
 function sendScreen() {
   if (!win || win.isDestroyed()) return;
-  const given = typeof opt.screen === 'string' && /^\d+x\d+$/.test(opt.screen) ? opt.screen.split('x').map(Number) : null;
-  const s = given ? { width: given[0], height: given[1] } : screen.getDisplayMatching(win.getBounds()).workArea;
+  const s = screenSize();
   const msg = { width: s.width, height: s.height };
   if (JSON.stringify(msg) === screenSent) return;
   screenSent = JSON.stringify(msg);
@@ -363,7 +368,11 @@ async function sizeNow(why) {
 // Typing into a card, logged as it starts and ends, with how much went to
 // the session, never what.
 let typed = null;
+// The card typed into last, where Caps + s from the stage goes back to
+// (lib/spatial.mjs).
+let lastTyped = null;
 function typingChanged(from) {
+  if (d.typing) lastTyped = d.typing;
   if (typed) log('card-typing', { id: typed.id, on: false, keys: typed.keys, chars: typed.chars, ms: Date.now() - typed.since, stage: d.stage });
   typed = d.typing ? { id: d.typing, keys: 0, chars: 0, since: Date.now() } : null;
   if (typed) log('card-typing', { id: d.typing, on: true, from, stage: d.stage });
@@ -450,6 +459,7 @@ async function attach() {
   }
   await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, compat: pageCompat, shot: !!shot }).catch(() => {});
   await tellServer();
+  await listenKeys();
 }
 let reconnecting = false;
 
@@ -532,22 +542,91 @@ function onInput(event, input) {
   }
   const a = withScreen(action(input, { moving: d.moving, armed: d.armed }));
   if (a && !a.pass) event.preventDefault();
-  if (a && a.type !== 'none') {
-    const again = d.armedAgain;
-    // Ctrl+Tab passes over a terminal that cannot take typing.
-    const skip = a.type === 'cycle' ? lastCards.filter((c) => c.state === 'gone' || c.state === 'exited' || !watched.has(c.id)).map((c) => c.id) : undefined;
-    const next = desk.apply(d, skip ? { ...a, skip, column } : a);
-    // When it was said, so the page shows each saying for a moment.
-    update(next.said ? { ...next, saidAt: Date.now() } : next);
-    log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined, collapsed: a.type === 'open' ? (d.collapsed ?? []).includes(desk.idAt(d, a.place)) : undefined });
-    if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
-    if (a.type === 'restart') restartStaged();
-    if (a.type === 'update') runUpdate();
-    if (a.type === 'holder') holderConfirmed(again);
-    if (a.type === 'new') newTerminal();
-    if (a.type === 'close') closeStaged();
-  }
+  if (a && a.type !== 'none') act(a);
   logKey(input, a);
+}
+
+// The terminals that cannot take typing (ended, gone with the holder, not
+// yet shown), which Ctrl + Tab and Caps + h/t/n/s pass over.
+const untypable = () => lastCards.filter((c) => c.state === 'gone' || c.state === 'exited' || !watched.has(c.id)).map((c) => c.id);
+
+// One of the window's keys, pressed (onInput) or sent by Hammerspoon
+// (capsKey, `via`).
+function act(a, via) {
+  const again = d.armedAgain;
+  const skip = a.type === 'cycle' ? untypable() : undefined;
+  const next = desk.apply(d, skip ? { ...a, skip, column } : a);
+  // When it was said, so the page shows each saying for a moment.
+  update(next.said ? { ...next, saidAt: Date.now() } : next);
+  log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined, collapsed: a.type === 'open' ? (d.collapsed ?? []).includes(desk.idAt(d, a.place)) : undefined });
+  if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
+  if (a.type === 'restart') restartStaged();
+  if (a.type === 'update') runUpdate();
+  if (a.type === 'holder') holderConfirmed(again);
+  if (a.type === 'new') newTerminal();
+  if (a.type === 'close') closeStaged();
+}
+
+// Caps chords, from Hammerspoon's Caps layer (hammerspoon/init.lua,
+// DeskKeys). Caps is F18 held by Hammerspoon's event tap and never reaches
+// the page, so a chord with it comes as a request on window.sock in the
+// state dir: one line of JSON in, one out, then the connection closes. A
+// unix socket rather than a key Hammerspoon types at the window, since a
+// window that does not answer (not started, older code, busy) must leave
+// Caps + h/t/n/s moving the window focus, and a typed key that nobody took
+// would reach the terminal instead.
+//
+//   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs);
+//                        { edge: true } where nothing lies that way, and
+//                        Hammerspoon moves the window focus instead
+//
+// A request naming another process (`pid`, the focused app's) is answered as
+// an edge, so a scratch desk focused while this one listens gets the window
+// focus move.
+const keysSock = path.join(dir, 'window.sock');
+let keysListening = false;
+async function listenKeys() {
+  if (keysListening) return;
+  keysListening = true;
+  try {
+    await listen(keysSock, (sock) => {
+      sock.on('error', () => {});
+      lines(sock, (m) => {
+        let r;
+        try {
+          r = capsKey(m);
+        } catch (e) {
+          logError('caps-key-error', e);
+          r = { ok: false, error: e.message };
+        }
+        sendLine(sock, r);
+        sock.end();
+      });
+    });
+  } catch (e) {
+    keysListening = false;
+    logError('keys-listen-failed', e);
+  }
+}
+
+function capsKey(m) {
+  if (m?.pid != null && m.pid !== process.pid) return { ok: true, edge: true, why: 'another window' };
+  if (m?.key === 'go' && DIRS.includes(m.dir)) {
+    const target = goTarget(d, m.dir, { column, skip: untypable(), level, last: lastTyped, shown: columnShown() });
+    log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
+    if (target == null) return { ok: true, edge: true };
+    act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
+    return { ok: true, done: true };
+  }
+  return { ok: false, error: `unknown key ${JSON.stringify(m?.key)}` };
+}
+
+// Whether the window shows the card column (lib/layout.mjs), as the page
+// lays it out.
+function columnShown() {
+  if (!win || win.isDestroyed()) return true;
+  const { width, height } = win.getContentBounds();
+  return layout({ width, height, screen: screenSize().width }).cards > 0;
 }
 
 // Opt + N and a card's chevron collapse a card that shows its screen, and
@@ -771,6 +850,13 @@ let column = null;
 ipcMain.on('column', (_e, ids) => {
   if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) column = ids;
 });
+// The card level with the stage's middle as the page lays the column out,
+// which Caps + s from the stage types into when no card was typed into
+// before (lib/spatial.mjs).
+let level = null;
+ipcMain.on('level', (_e, id) => {
+  level = typeof id === 'string' ? id : null;
+});
 
 // The wheel over a card drawn as its terminal (app/renderer.js, wheel): to
 // any terminal running, staged, typed into or not, but only wheel reports
@@ -974,7 +1060,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, capsGo: 'Caps + h/t/n/s' });
     toPage('desk', d);
     shownLine = null;
     updateLine();

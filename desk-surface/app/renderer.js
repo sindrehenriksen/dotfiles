@@ -546,7 +546,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -561,10 +561,12 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `Cmd + ${esc(newKey)}: new terminal`,
     `Opt + ${N}: collapse`,
     `${esc(pinKey)}: pin`,
+    // From a window that sends it: the Caps chords come through its socket.
+    ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...armed.map((_, i) => 10 + i), 10 + armed.length];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -777,7 +779,27 @@ function measureCards() {
     cardsSent = json;
     window.desk.cardSizes(next);
   }
+  sendLevel();
   fillLive();
+}
+
+// The card level with the stage's middle, or the nearest one, where Caps + s
+// from the stage goes when no card was typed into before (lib/spatial.mjs).
+let levelSent;
+function sendLevel() {
+  const s = $('stage-wrap').getBoundingClientRect();
+  const mid = s.top + s.height / 2;
+  let best = null;
+  let off = Infinity;
+  for (const [id, c] of cardEls) {
+    if (id === d.stage) continue;
+    const r = c.el.getBoundingClientRect();
+    const o = mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
+    if (o < off) (best = id), (off = o);
+  }
+  if (best === levelSent) return;
+  levelSent = best;
+  window.desk.level?.(best);
 }
 let measureTimer = null;
 const measureCardsSoon = () => {
