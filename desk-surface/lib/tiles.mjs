@@ -170,8 +170,8 @@ export function modelWindows(raw, now = Date.now()) {
     .map(([name, w]) => ({ name, used: Math.round(w.used_percentage), usedRaw: w.used_percentage, resetsAt: Math.floor(w.resets_at), age: nowS - seen }));
 }
 
-// A model window as the seats' line says it: its initial, what is used, and
-// how old the reading is past an hour (f:29%·2h).
+// A model window as the seats' line says it: its initial, what is left, and
+// how old the reading is past an hour (f:71%·2h).
 export function modelPart(m, ahead) {
-  return `${ahead ? '!' : ''}${m.name.slice(0, 1).toLowerCase()}:${m.used}%${m.age >= 3600 ? `·${Math.floor(m.age / 3600)}h` : ''}`;
+  return `${ahead ? '!' : ''}${m.name.slice(0, 1).toLowerCase()}:${100 - m.used}%${m.age >= 3600 ? `·${Math.floor(m.age / 3600)}h` : ''}`;
 }

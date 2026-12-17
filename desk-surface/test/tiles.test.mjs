@@ -102,7 +102,7 @@ test("a model's own week, from the reading the status line shows: by name, used,
   assert.deepEqual(modelWindows(JSON.stringify({ checked_at: s, seen_at: null }), now), []);
 });
 
-test('a model window on the seats line: its initial and share used, ! ahead of pace, its age past an hour', () => {
-  assert.equal(modelPart({ name: 'Fable', used: 29, age: 600 }, false), 'f:29%');
-  assert.equal(modelPart({ name: 'Fable', used: 100, age: 7300 }, true), '!f:100%·2h');
+test('a model window on the seats line: its initial and share left, ! ahead of pace, its age past an hour', () => {
+  assert.equal(modelPart({ name: 'Fable', used: 29, age: 600 }, false), 'f:71%');
+  assert.equal(modelPart({ name: 'Fable', used: 100, age: 7300 }, true), '!f:0%·2h');
 });

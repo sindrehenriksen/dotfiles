@@ -1128,7 +1128,7 @@ async function readSeats(now = Date.now()) {
   let i = 0;
   const nowS = now / 1000;
   return seats.map((x) => {
-    const part = (k, days) => x[k] && `${marks[i++] === '1' ? '!' : ''}${tiles.left(x[k].resetsAt - nowS, days)}:${x[k].used}%`;
+    const part = (k, days) => x[k] && `${marks[i++] === '1' ? '!' : ''}${tiles.left(x[k].resetsAt - nowS, days)}:${100 - x[k].used}%`;
     const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';
     // In the order the marks were asked for.
     const parts = [part('five', false), part('week', true)];
