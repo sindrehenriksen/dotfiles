@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, room, HOLD_MS } from '../lib/heat.mjs';
+import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, running, HOLD_MS } from '../lib/heat.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -63,12 +63,11 @@ test('a swap of places changes the order within a group only', () => {
   assert.deepEqual(order([null, 'b', 'a', 'c'], shown), ['c', 'b', 'a']);
 });
 
-test('place 1 leads the column whatever its warmth, above the secondary card', () => {
+test('place 1 leads the column whatever its warmth', () => {
   const cards = [card('a', 'cold'), card('b', 'running'), card('c', null, 'shell')];
   const shown = settle(null, cards, NOW);
   assert.deepEqual(order(['a', 'b', 'c'], shown), ['a', 'b', 'c']);
-  assert.deepEqual(order(['a', 'b', 'c'], shown, 'c'), ['a', 'c', 'b']);
-  assert.deepEqual(order(['c', 'b', 'a'], shown, 'a'), ['c', 'a', 'b']);
+  assert.deepEqual(order(['c', 'b', 'a'], shown), ['c', 'b', 'a']);
   assert.deepEqual(order([null, 'a', 'b'], shown), ['b', 'a']);
 });
 
@@ -128,35 +127,14 @@ test('a session not read yet keeps its group, and takes one at once when first r
   assert.equal(shown.a.group, 'running');
 });
 
-test('room: a session at rest is compact, running ones and screens get some, a card read or typed in more', () => {
+test('running: a session mid-turn, asking or with work in the background; never a shell or an editor', () => {
   const at = (heat, state = 'idle', kind = 'claude') => ({ kind, heat, state });
-  assert.equal(room(at('warm')), 'compact');
-  assert.equal(room(at('cold')), 'compact');
-  assert.equal(room(at(null, 'gone')), 'compact');
-  assert.equal(room(at('running')), 'some');
-  assert.equal(room(at(null, 'working')), 'some');
-  assert.equal(room({ ...at('warm', 'permission'), needsYou: true }), 'some');
-  assert.equal(room(at(null, 'shell', 'shell')), 'some');
-  assert.equal(room(at(null, 'editing', 'editor')), 'some');
-  assert.equal(room(at('cold'), { typing: true }), 'more');
-  assert.equal(room(at('cold'), { open: true }), 'more');
-  assert.equal(room(at('running'), { staged: true }), 'staged');
-});
-
-test('room: a collapsed card is its head line, pinned or opened, until it is typed into', () => {
-  const at = (heat, state = 'idle', kind = 'claude') => ({ kind, heat, state });
-  assert.equal(room(at('running'), { collapsed: true }), 'collapsed');
-  assert.equal(room(at(null, 'shell', 'shell'), { collapsed: true }), 'collapsed');
-  assert.equal(room(at('cold'), { collapsed: true, secondary: true, open: true }), 'collapsed');
-  assert.equal(room(at('cold'), { collapsed: true, typing: true }), 'more');
-  assert.equal(room(at('running'), { collapsed: true, staged: true }), 'staged');
-});
-
-test('order: the secondary card leads the column, outside its group', () => {
-  const cards = [{ id: 'a', kind: 'claude', heat: 'running' }, { id: 'b', kind: 'claude', heat: 'cold' }, { id: 'c', kind: 'shell' }];
-  const shown = settle(null, cards, NOW);
-  assert.deepEqual(order([null, 'a', 'b', 'c'], shown), ['a', 'b', 'c']);
-  assert.deepEqual(order([null, 'a', 'b', 'c'], shown, 'c'), ['c', 'a', 'b']);
-  assert.deepEqual(order([null, 'a', 'b', 'c'], shown, 'b'), ['b', 'a', 'c']);
-  assert.equal(room({ kind: 'claude', heat: 'cold', state: 'idle' }, { secondary: true }), 'more');
+  assert.equal(running(at('warm')), false);
+  assert.equal(running(at('cold')), false);
+  assert.equal(running(at(null, 'gone')), false);
+  assert.equal(running(at('running')), true);
+  assert.equal(running(at(null, 'working')), true);
+  assert.equal(running({ ...at('warm', 'permission'), needsYou: true }), true);
+  assert.equal(running(at(null, 'shell', 'shell')), false);
+  assert.equal(running(at(null, 'editing', 'editor')), false);
 });

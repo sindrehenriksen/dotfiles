@@ -85,32 +85,24 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
    never seen; the card shows what it holds. */
 .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
 
-/* The card column fills its height: the cards that show something as it
-   changes share it (a running session's last lines, a screen), one opened
-   or typed into gets more, a session at rest is as tall as its head and last
-   message, and the staged terminal's place shrinks to a row
-   (lib/heat.mjs, room). */
+/* The card column fills its height: the open cards share it evenly, each
+   showing its terminal's screen; a closed card is as tall as its head (and
+   a session's last message), and the staged terminal's place a row
+   (lib/desk.mjs, isOpen). */
 #places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card > .text { display: contents; }
-.card { flex: calc(2 * var(--grow, 1)) 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
-.card.open { flex: calc(5 * var(--grow, 1)) 1 0; }
-.card.staged { flex: 0 0 auto; }
-.card.compact { flex: 0 1 auto; }
-.card.collapsed { flex: 0 0 auto; }
+.card { flex: 0 0 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
+/* An open card's share, times a height given with Caps + Shift + t/n. */
+.card.open { flex: var(--grow, 1) 1 0; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
-.card.typing { flex: calc(5 * var(--grow, 1)) 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
-/* The secondary card: open at the top of the column, typed into or not. */
-.card.secondary { flex: 5 1 0; }
-.pin, .fold { flex: none; color: var(--dim); font-size: 11px; cursor: pointer; visibility: hidden; }
-.fold { font-size: 15px; line-height: 1; padding: 0 2px; }
-.card:hover .pin, .pin.on, .card:hover .fold, .fold.on { visibility: visible; }
+.card.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
+.fold { flex: none; color: var(--dim); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; visibility: hidden; }
+.card:hover .fold, .fold.on { visibility: visible; }
 .fold:hover { color: var(--fg); }
-.pin.on { color: var(--stage); }
-.pin:hover { color: var(--fg); }
 .typing .st { color: var(--typing); }
 .card.fresh .now { animation: catch 1.2s ease-out 2; }
 @keyframes catch { from { background: var(--ask); color: #000; } to { background: transparent; } }

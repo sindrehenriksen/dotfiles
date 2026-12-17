@@ -101,12 +101,12 @@ export function settle(shown, cards, now = Date.now(), { holdMs = HOLD_MS, froze
 }
 
 // The ids of the places' terminals in the column's order: place 1's first
-// (the central session, whatever its state), then the secondary card, both
-// outside the groups, then by shown group, then by place, as the slots
-// have them.
-export function order(slots, shown, secondary = null) {
+// (the central session, whatever its state), outside the groups, then by
+// shown group, then by place, as the slots have them. Whether a card is
+// open moves nothing.
+export function order(slots, shown) {
   // One not read yet goes with the cold until it has been.
-  const rank = (id, i) => (i === 0 ? -2 : id === secondary ? -1 : GROUPS.indexOf(shown?.[id]?.group ?? 'cold'));
+  const rank = (id, i) => (i === 0 ? -1 : GROUPS.indexOf(shown?.[id]?.group ?? 'cold'));
   return slots
     .map((id, i) => ({ id, i }))
     .filter((x) => x.id != null)
@@ -123,21 +123,10 @@ export function nextDue(shown, holdMs = HOLD_MS) {
   return due.length ? Math.min(...due) : null;
 }
 
-// How much of the column's height a card takes, as the page sizes it
-// (style.css): `staged` one row, the stage's entry; `more` a card the owner
-// is reading or typing in (typed into, opened with Opt + N, or pinned as the
-// secondary card); `some` one
-// with something to show as it changes (a running session's screen, a
-// shell's or an editor's); `compact` a session at rest, its head and
-// last message and nothing below, so the room goes to the cards that use it;
-// `collapsed` one the owner collapsed to its head line (Opt + N), until it
-// is typed into.
-export function room(card, { staged = false, typing = false, open = false, secondary = false, collapsed = false } = {}) {
-  if (staged) return 'staged';
-  if (typing) return 'more';
-  if (collapsed) return 'collapsed';
-  if (open || secondary) return 'more';
-  if (card?.kind && card.kind !== 'claude') return 'some';
-  const running = card?.heat === 'running' || BUSY.has(card?.state) || !!card?.needsYou;
-  return running ? 'some' : 'compact';
+// Whether a card's session runs: a turn in progress, asking, or work of its
+// own in the background. Its card is open while it does, unless the owner
+// closed it (lib/desk.mjs, isOpen). Shells and editors never run in this
+// sense: theirs open only when the owner opens them.
+export function running(card) {
+  return card?.kind === 'claude' && (card.heat === 'running' || BUSY.has(card.state) || !!card.needsYou);
 }

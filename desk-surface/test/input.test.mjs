@@ -109,7 +109,7 @@ test('what the wheel may send a card it scrolls: wheel reports and up and down a
 });
 
 test('a click acts on the card its press started on; the second of a double click on none', () => {
-  const down = { id: 'a', pin: false, href: null };
+  const down = { id: 'a', fold: false, href: null };
   assert.equal(clickTarget({ down, detail: 1 }), down);
   assert.equal(clickTarget({ down, detail: 2 }), null);
   assert.equal(clickTarget({ down, detail: 3 }), null);

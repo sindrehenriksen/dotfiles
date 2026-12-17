@@ -28,10 +28,11 @@
 //                            stage's head names the Caps chord that does
 //                            what each did. The Caps chords are
 //                            Hammerspoon's, sent to the window on its
-//                            socket (app/main.mjs, capsKey)
-//   Opt + place key          collapse that card to its head line, or open
-//                            a session's at rest to its last lines; again,
-//                            back (lib/desk.mjs, toggleOpen). Taken here
+//                            socket (app/main.mjs, capsKey); Caps + Return
+//                            keeps the card typed into open (action `pin`,
+//                            lib/desk.mjs, keepOpen)
+//   Opt + place key          open that card, or close it (lib/desk.mjs,
+//                            toggleOpen; action `open`). Taken here
 //                            before the page, so from a terminal too, and
 //                            never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip

@@ -13,10 +13,12 @@
 //   { slots: [id | null, ...]   the places, by position
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
-//     open:  [id, ...]          session cards at rest opened to show their
-//                               last lines (Opt + N)
-//     collapsed: [id, ...]      cards collapsed to their head line (Opt + N
-//                               on one that shows its screen); saved
+//     open:  [id, ...]          cards the owner opened (Opt + N, the
+//                               chevron, a message sent from the card):
+//                               kept open until closed; saved
+//     closed: [id, ...]         running sessions the owner closed, which
+//                               would be open while they run: kept closed
+//                               until their run ends; saved
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
@@ -36,22 +38,25 @@
 //                               what was dropped into a card's terminal
 //                               while it was not typed into, said on its
 //                               card until it is typed into or staged
-//     secondary: id | null      the card pinned as secondary: it leads the
-//                               column, expanded with its terminal's screen
-//                               whether typed into or not; saved
 //     split: n                  steps the line between the stage and the
 //                               cards has moved, positive for a wider stage
 //                               (lib/layout.mjs); saved
 //     heights: { id: n }        steps a card's height has been given, more
 //                               or less than its share (Caps + Shift + t/n);
-//                               saved, and dropped when it collapses or its
+//                               saved, and dropped when it closes or its
 //                               terminal goes
+//   }
+//
+// A card is open (its terminal's screen, in its place in the column) or
+// closed (its head, and a session's last message): open while typed into,
+// while the owner keeps it open, and a session while it runs unless the
+// owner closed it (isOpen). Opening a card moves no card.
 //
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], collapsed: [], typing: null, strip: true, said: null, rung: [] };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], closed: [], typing: null, strip: true, said: null, rung: [] };
 }
 
 export const indexOfPlace = (place) => (place === 0 ? 9 : place - 1);
@@ -73,6 +78,11 @@ export function placeOfId(d, id) {
 // session's card more room, which Opt + N no longer does (toggleOpen): a
 // desk saved then comes back with no card opened. Goes once the owner's
 // desk has saved a desk.json with v 3, as its first run on this code does.
+//
+// COMPAT: before v 4, a card was secondary (pinned open), collapsed, or
+// shown by its kind: the secondary and the sessions opened to their last
+// lines come back open, the collapsed ones closed. Goes once the owner's
+// desk has saved a desk.json with v 4.
 export function fromSaved(saved, notesId) {
   if (!Array.isArray(saved.slots)) return saved;
   let out = saved;
@@ -85,6 +95,11 @@ export function fromSaved(saved, notesId) {
     }
   }
   if (!(saved.v >= 3) && out.open?.length) out = { ...out, open: [] };
+  if (saved.v === 3) {
+    const { secondary, collapsed, ...rest } = out;
+    const open = [...(out.open ?? []), ...(secondary && !(out.open ?? []).includes(secondary) ? [secondary] : [])].filter((id) => !(collapsed ?? []).includes(id));
+    out = { ...rest, open, closed: collapsed ?? [] };
+  }
   return out;
 }
 
@@ -149,7 +164,7 @@ export function place(d, ids) {
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }
-  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), collapsed: (d.collapsed ?? []).filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null, heights: unsize(d.heights, (id) => !live.has(id)) };
+  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), closed: (d.closed ?? []).filter((id) => live.has(id)), heights: unsize(d.heights, (id) => !live.has(id)) };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
   return untype(next);
 }
@@ -242,39 +257,63 @@ function untype(d) {
   return ok ? d : { ...d, typing: null };
 }
 
-// Opt + N, or a card's chevron: the card at `place` away from how it
-// shows, or back. `screen`: whether it shows its terminal's screen now (a
-// shell, an editor, a running session, the card typed into or pinned),
-// which collapses it to its head line; one that does not (a session at
-// rest) opens to its last lines, or closes them. Either stays so until
-// toggled again.
-// Collapsing the card typed into gives the typing back to the stage: a
-// head line cannot show what is typed. A collapsed card clicked shows its
-// screen while typed into (lib/heat.mjs, room) and is one line again after.
-export function toggleOpen(d, place, screen = false) {
-  const id = idAt(d, place);
-  if (id == null) return d;
-  const collapsed = d.collapsed ?? [];
-  const without = (l) => l.filter((x) => x !== id);
-  if (collapsed.includes(id)) return { ...d, collapsed: without(collapsed), moving: false };
-  if (screen) return { ...d, open: without(d.open), collapsed: [...collapsed, id], typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
-  if (d.open.includes(id)) return { ...d, open: without(d.open), moving: false };
-  return { ...d, open: [...d.open, id], moving: false };
+// Whether the card of terminal `id` is open: typed into, kept open by the
+// owner, or a session that runs (`running`, lib/heat.mjs) and that the
+// owner has not closed.
+export function isOpen(d, id, running = false) {
+  return id === d.typing || d.open.includes(id) || (running && !(d.closed ?? []).includes(id));
 }
 
-// Caps + Return, or a card's pin: the terminal at `place` becomes the
-// secondary card, or, without a place, the card typed into, else the
-// terminal staged before this one (as the stage key would bring back). One
-// at a time: pinning another replaces it, and pinning the secondary again
-// unpins it, which returns it to its group.
-export function pin(d, place = null) {
-  const id = place != null ? idAt(d, place) : (d.typing ?? (d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null));
-  if (id == null) return { ...d, said: place != null ? `nothing in place ${place}` : 'Caps + Return pins the card typed into, or the terminal staged before this one; there is neither' };
-  return id === d.secondary ? { ...d, secondary: null } : { ...d, secondary: id };
+// Opt + N, or a card's chevron: the card at `place` opens, or closes.
+// `running`: its session runs, so it is open unless closed, and closing it
+// holds until its run ends (endRuns). Closing a card drops a height given
+// it; closing the card typed into gives the typing back to the stage, as
+// its head line cannot show what is typed.
+export function toggleOpen(d, place, running = false) {
+  const id = idAt(d, place);
+  if (id == null) return d;
+  const without = (l) => (l ?? []).filter((x) => x !== id);
+  if (isOpen(d, id, running)) return { ...d, open: without(d.open), closed: running ? [...without(d.closed), id] : without(d.closed), typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
+  return { ...d, open: [...without(d.open), id], closed: without(d.closed), moving: false };
+}
+
+// Caps + Return: the card typed into, open while typed into, is kept open
+// after, or no longer; without one, the terminal staged before this one
+// (as the stage key would bring back) opens or closes.
+export function keepOpen(d, running = false) {
+  const id = d.typing;
+  if (id != null) {
+    const kept = d.open.includes(id);
+    const without = (l) => (l ?? []).filter((x) => x !== id);
+    return kept ? { ...d, open: without(d.open), said: 'closes when the typing leaves it' } : { ...d, open: [...d.open, id], closed: without(d.closed), said: 'kept open' };
+  }
+  const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
+  if (back == null) return { ...d, said: 'Caps + Return keeps the card typed into open, or opens the terminal staged before this one; there is neither' };
+  return toggleOpen(d, placeOfId(d, back), running);
+}
+
+// A message sent from a card at rest opens it, and it stays open.
+export function sent(d, id) {
+  if (!d.slots.includes(id) || d.open.includes(id)) return d;
+  return { ...d, open: [...d.open, id], closed: (d.closed ?? []).filter((x) => x !== id) };
+}
+
+// A closed running session opens again on its next run: once it no longer
+// runs (`running`, the ids that do), the close is forgotten.
+export function endRuns(d, running) {
+  const closed = (d.closed ?? []).filter((id) => running.includes(id));
+  return closed.length === (d.closed ?? []).length ? d : { ...d, closed };
+}
+
+// A new terminal (Cmd + t) opens as a card typed into, where it is; the
+// stage keeps what it shows.
+export function arrived(d, id) {
+  if (!d.slots.includes(id) || id === d.stage) return d;
+  return { ...d, typing: id, open: d.open.includes(id) ? d.open : [...d.open, id] };
 }
 
 // Caps + Shift + t, n: the card typed into a step less or more height
-// than its share, which it keeps (`heights`) until it collapses or its
+// than its share, which it keeps (`heights`) until it closes or its
 // terminal goes. Each step is half as much again (app/renderer.js, `--grow`).
 export const HEIGHT_STEPS = 3;
 export function height(d, dir) {
@@ -330,9 +369,9 @@ export function apply(d, a) {
       case 'move':
         return move(was, a.place);
       case 'open':
-        return toggleOpen(was, a.place, !!a.screen);
+        return toggleOpen(was, a.place, !!a.running);
       case 'pin':
-        return pin(was, a.place ?? null);
+        return keepOpen(was, !!a.running);
       case 'split':
         return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
       case 'height':

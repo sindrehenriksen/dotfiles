@@ -577,8 +577,8 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `${esc(move.label)}, ${N}: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
-    `Opt + ${N}: collapse`,
-    `${esc(pinKey)}: pin`,
+    `Opt + ${N}: open / close`,
+    `${esc(pinKey)}: keep open`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
     ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
@@ -842,13 +842,20 @@ let pointerAt = 0;
 import('../lib/heat.mjs')
   .then((m) => ((heat = m), draw()))
   .catch((e) => ($('status').textContent = `heat: ${e.message}`));
+// Which cards are open (lib/desk.mjs, isOpen); until it has loaded, the
+// ones typed into or kept open.
+let deskLib = null;
+import('../lib/desk.mjs')
+  .then((m) => ((deskLib = m), draw()))
+  .catch((e) => ($('status').textContent = `desk: ${e.message}`));
+const isOpen = (id, c) => (deskLib ? deskLib.isOpen(d, id, !!heat?.running(c)) : id === d.typing || d.open.includes(id));
 $('places').addEventListener('mousemove', () => (pointerAt = Date.now()));
 function columnOrder() {
   if (!heat) return d.slots.filter((id) => id != null);
   const frozen = !!d.typing || !!d.moving || Date.now() - pointerAt < 1500;
   const list = d.slots.filter((id) => id != null).map((id) => cards.get(id) ?? { id });
   shownGroups = heat.settle(shownGroups, list, Date.now(), { frozen });
-  const ids = heat.order(d.slots, shownGroups, d.secondary);
+  const ids = heat.order(d.slots, shownGroups);
   // Ctrl + Tab follows the column as drawn (lib/desk.mjs, step).
   const json = JSON.stringify(ids);
   if (json !== columnSent) window.desk.column(ids);
@@ -875,26 +882,14 @@ function draftStart(text) {
   return (lines[0] ?? '') + (lines.length > 1 ? ' …' : '');
 }
 
-// A card's pin, at the end of its head: shown on the secondary card, and on
-// any other while the pointer is over it. A click on it pins or unpins
-// (lib/desk.mjs, pin), and types into nothing.
-const pinMark = (on) => `<span class="pin${on ? ' on' : ''}" data-pin data-tip="${on ? 'secondary: stays open at the top · click to unpin' : `pin as the secondary card: open at the top · ${esc(keyLabels.pin)}`}">${on ? '◆' : '◇'}</span>`;
-
-// A card's chevron, before its pin: what Opt + N does, by a click
-// (lib/desk.mjs, toggleOpen). A card that shows its screen collapses to its
-// head line, a session's at rest opens to its last lines, and the chevron
-// takes it back. Shown while the pointer is over the card, and always on
-// one collapsed or opened, which it marks.
-function foldMark(place, { collapsed = false, opened = false, shows = false }) {
+// A card's chevron, at the end of its head: what Opt + N does, by a click
+// (lib/desk.mjs, toggleOpen): an open card closes, a closed one opens.
+// Shown while the pointer is over the card, and always where the owner
+// chose against the default (kept open, or a running session closed).
+function foldMark(place, open, chosen) {
   const key = place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
-  const [mark, tipText] = collapsed
-    ? ['▸', 'collapsed to its head: click to show it again']
-    : opened
-      ? ['▾', 'click to close its last lines']
-      : shows
-        ? ['▾', 'click to collapse to its head']
-        : ['▸', 'click to open its last lines'];
-  return `<span class="fold${collapsed || opened ? ' on' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
+  const tipText = open ? 'open: click to close' : 'closed: click to open';
+  return `<span class="fold${chosen ? ' on' : ''}" data-fold data-tip="${esc(tipText + key)}">${open ? '▾' : '▸'}</span>`;
 }
 
 // A tip, shown at once on hover over anything with `data-tip` (a warmth dot,
@@ -994,9 +989,8 @@ function draw() {
     const cls = ['card'];
     const c = cards.get(id);
     // A little more room where a group starts. Place 1's card leads the
-    // column, then the secondary card, both outside the groups.
-    const secondary = id === d.secondary;
-    const g = id === d.slots[0] ? 'lead' : secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
+    // column, outside the groups.
+    const g = id === d.slots[0] ? 'lead' : (shownGroups?.[id]?.group ?? null);
     if (group != null && g !== group) cls.push('group-start');
     group = g;
     // A height given with Caps + Shift + t/n, half as much again per step
@@ -1006,13 +1000,11 @@ function draw() {
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
-    const pin = pinMark(secondary);
     if (id === d.stage) {
       cls.push('staged');
       if (d.moving) cls.push('moving');
-      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span>${pin}</div>`);
+      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span></div>`);
     }
-    if (secondary) cls.push('secondary');
     if (c.needsYou) cls.push('needs');
     // Its terminal rang the bell off the stage: marked until staged.
     const rung = d.rung?.includes(id);
@@ -1020,11 +1012,13 @@ function draw() {
     const bell = rung ? '<span class="bell">🔔</span> ' : '';
     if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
     const typing = d.typing === id;
-    const open = d.open.includes(id);
-    // Collapsed to its head (Opt + N), but while typed into.
-    const collapsed = !typing && !!d.collapsed?.includes(id);
-    if (open) cls.push('open');
-    if (collapsed) cls.push('collapsed');
+    // Open: its terminal's screen, the open cards sharing the room; closed:
+    // its head, and a session's last message (lib/desk.mjs, isOpen). One
+    // gone with the holder has no screen to show, and shows what it said.
+    const open = isOpen(id, c);
+    const screen = open && c.state !== 'gone';
+    const chosen = d.open.includes(id) || !!d.closed?.includes(id);
+    cls.push(open ? 'open' : 'closed');
     if (typing) cls.push('typing');
     if (typing && d.moving) cls.push('moving');
     // A "now" that changed is caught by the eye once, its two flashes
@@ -1034,10 +1028,8 @@ function draw() {
     if (!prev) seenNow.set(id, { now: c.now, at: 0 });
     else prev.now = c.now;
     if (Date.now() - (seenNow.get(id).at || -Infinity) < FRESH_MS) cls.push('fresh');
-    // Text left in its prompt box: marked in the head, and its start in a
-    // quiet line where no screen shows the box itself. Never logged.
+    // Text left in its prompt box: marked in the head. Never logged.
     const draftMark = c.unsent ? '<span class="draft-mark">✎ draft</span>' : '';
-    const draftLine = c.unsent && !typing && !secondary ? `<div class="t draft">${esc(draftStart(c.unsent))}</div>` : '';
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     // Quiet: why a restart would be worth it, or that one just happened. A
     // restart that failed says why, as kept text does.
@@ -1048,35 +1040,18 @@ function draw() {
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
     const st = typing ? 'typing here' : LABEL[c.state] || c.state;
-    // A shell's card shows its last lines and an editor's the lines around
-    // its cursor, always: both are what its screen holds. A session's shows
-    // its summary, and its screen's last lines when opened or typed into.
+    const fold = foldMark(place, open, chosen);
     if (c.kind === 'shell' || c.kind === 'editor') {
-      const where = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : `<div class="t now"><span class="k">in:</span> ${esc(c.now)}</div>`;
-      cls.push('plain');
-      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${foldMark(place, { collapsed, shows: true })}${pin}</div>`;
-      if (collapsed) return item(head);
-      return item(`${head}${where}${droppedNote(id)}${failed}`, c.state !== 'gone');
+      const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
+      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${fold}</div>`;
+      return item(`${head}${asks}${droppedNote(id)}${failed}`, screen);
     }
-    // At rest, a session's card is compact: its head and last message, with
-    // no room below (lib/heat.mjs, room); opened (Opt + N), its last lines.
-    // A running one shows its screen, filling the card, as one typed into
-    // does, and the secondary card whether typed into or not (its pty is
-    // drawn for the card, lib/stage.mjs, ptySize). A card showing its screen
-    // has no "last:" or "now:" line: the screen says both.
-    const size = heat?.room(c, { typing, open, secondary, collapsed }) ?? (collapsed ? 'collapsed' : typing || open || secondary ? 'more' : 'some');
-    if (size === 'compact') cls.push('compact');
-    const screen = !collapsed && (typing || secondary || heat?.room(c) === 'some');
-    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${foldMark(place, { collapsed, opened: open && !screen, shows: screen })}${pin}</div>`;
-    if (collapsed) return item(head);
-    const tail = !screen && size !== 'compact' ? `<div class="tail">${[...c.tail, ...(c.detail || [])].map(esc).join('\n')}</div>` : '';
-    // One line at most, its whole text in a tip on hover.
+    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${fold}</div>`;
+    // One line at most, its whole text in a tip on hover. A screen says
+    // what its last message was and what it does now.
     const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
-    const now = screen || (size === 'compact' && c.state === 'idle') ? '' : `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>`;
-    return item(
-      `${head}${last}${now}${draftLine}${droppedNote(id)}${kept}${failed}${note}${tail}`,
-      screen,
-    );
+    const now = open && !screen ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
+    return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${note}`, screen);
   });
   // A column that changed is measured at once, so a live view shows the
   // rows that fit it from its first frame, and the ptys take their new
@@ -1149,7 +1124,7 @@ function putCards(items) {
 let pressed = null;
 $('places').addEventListener('mousedown', (e) => {
   const el = e.target.closest('.card');
-  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), pin: !!e.target.closest('[data-pin]'), fold: !!e.target.closest('[data-fold]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
+  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), fold: !!e.target.closest('[data-fold]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
   if (e.button === 0) startSelect(e);
 });
 
@@ -1263,8 +1238,8 @@ $('places').addEventListener('mouseup', (e) => {
   const i = at ? d.slots.indexOf(at.id) : -1;
   if (i < 0) return;
   const place = placeAt(i);
-  if (at.pin || at.fold) {
-    window.desk.click(place, at.pin ? 'pin' : 'fold');
+  if (at.fold) {
+    window.desk.click(place, 'fold');
     return focusTyping();
   }
   if (at.href && at.id === d.typing) {

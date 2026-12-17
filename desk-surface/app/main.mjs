@@ -48,7 +48,7 @@ import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOS
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
-import { room } from '../lib/heat.mjs';
+import { running } from '../lib/heat.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
@@ -268,7 +268,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 3, slots: d.slots, stage: d.stage, open: d.open, collapsed: d.collapsed ?? [], strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, closed: d.closed ?? [], strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
 }
 
 function placement() {
@@ -318,7 +318,7 @@ function update(next) {
   marks();
   if (d.typing !== was.typing) typingChanged(was.typing);
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
-  if (d.stage !== was.stage || d.typing !== was.typing || d.secondary !== was.secondary) applySizes();
+  if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
 }
 
 // Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
@@ -501,7 +501,8 @@ async function poll() {
   // else the last restore's account until it is clicked away.
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   toPage('account', r.gone ? { gone: r.gone } : unseen);
-  let next = desk.place(d, ids);
+  // A running session closed by the owner opens again on its next run.
+  let next = desk.endRuns(desk.place(d, ids), r.cards.filter(running).map((c) => c.id));
   if (stageNext && next.slots.includes(stageNext)) {
     next = desk.stageId(next, stageNext);
     stageNext = null;
@@ -540,7 +541,7 @@ function onInput(event, input) {
     typedAt = Date.now();
     updateLine();
   }
-  const a = withScreen(action(input, { moving: d.moving, armed: d.armed }));
+  const a = withRunning(action(input, { moving: d.moving, armed: d.armed }));
   if (a && !a.pass) event.preventDefault();
   if (a && a.type !== 'none') act(a);
   logKey(input, a);
@@ -558,7 +559,7 @@ function act(a, via) {
   const next = desk.apply(d, skip ? { ...a, skip, column } : a);
   // When it was said, so the page shows each saying for a moment.
   update(next.said ? { ...next, saidAt: Date.now() } : next);
-  log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined, collapsed: a.type === 'open' ? (d.collapsed ?? []).includes(desk.idAt(d, a.place)) : undefined });
+  log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, open: a.type === 'open' || a.type === 'pin' ? d.open.length : undefined });
   if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
   if (a.type === 'restart') restartFocused();
   if (a.type === 'update') runUpdate();
@@ -579,7 +580,8 @@ function act(a, via) {
 //   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs);
 //                        { edge: true } where nothing lies that way, and
 //                        Hammerspoon moves the window focus instead
-//   { key: 'open' }      Caps + Return: the pin (lib/desk.mjs, pin)
+//   { key: 'open' }      Caps + Return: keep the card typed into open
+//                        (lib/desk.mjs, keepOpen)
 //   { key: 'stage' }     Caps + Shift + Return: the stage key (lib/desk.mjs,
 //                        swap)
 //   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
@@ -637,7 +639,7 @@ function capsKey(m) {
   }
   const plain = { open: { type: 'pin' }, stage: { type: 'swap' } }[m?.key];
   if (plain) {
-    act(plain, 'caps');
+    act(withRunning(plain), 'caps');
     return { ok: true, done: true };
   }
   return { ok: false, error: `unknown key ${JSON.stringify(m?.key)}` };
@@ -651,14 +653,14 @@ function columnShown() {
   return layout({ width, height, screen: screenSize().width, split: d.split }).cards > 0;
 }
 
-// Opt + N and a card's chevron collapse a card that shows its screen, and
-// open one that does not (lib/desk.mjs, toggleOpen): what it shows apart
-// from being opened, as the page draws it (lib/heat.mjs, room).
-function withScreen(a) {
-  if (a?.type !== 'open') return a;
-  const id = desk.idAt(d, a.place);
-  const c = lastCards.find((x) => x.id === id);
-  return { ...a, screen: !!c && room(c, { typing: d.typing === id, secondary: d.secondary === id }) !== 'compact' };
+// Opt + N, a card's chevron and Caps + Return open or close a card
+// (lib/desk.mjs, toggleOpen, keepOpen): whether its session runs, which
+// keeps its card open unless closed (lib/heat.mjs, running).
+const runs = (id) => running(lastCards.find((x) => x.id === id));
+function withRunning(a) {
+  if (a?.type === 'open') return { ...a, running: runs(desk.idAt(d, a.place)) };
+  if (a?.type === 'pin') return { ...a, running: runs(d.typing ?? d.back) };
+  return a;
 }
 
 // Cmd + t: a new terminal, a shell in the typed-in terminal's folder, staged once the
@@ -866,6 +868,11 @@ ipcMain.on('input', (_e, { id, data }) => {
   }
   if (!focus && typed?.id === id) (typed.keys++, (typed.chars += data.length));
   send(id, data);
+  // A message sent from a card at rest opens it, and it stays open.
+  if (id === d.typing && data === '\r' && c?.kind === 'claude' && c.state === 'idle' && !d.open.includes(id)) {
+    log('card-sent', { id });
+    update(desk.sent(d, id));
+  }
 });
 
 // The card column's order as the page draws it (lib/heat.mjs), which
@@ -922,15 +929,10 @@ ipcMain.on('card-sizes', (_e, m) => {
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
-  // A card's pin: it becomes the secondary card, or stops being it.
-  if (kind === 'pin') {
-    update(desk.apply(d, { type: 'pin', place }));
-    log('pin', { place, secondary: d.secondary });
-  }
   // A card's chevron: as Opt + N.
   if (kind === 'fold') {
-    update(desk.apply(d, withScreen({ type: 'open', place })));
-    log('fold', { place, collapsed: (d.collapsed ?? []).includes(desk.idAt(d, place)) });
+    update(desk.apply(d, withRunning({ type: 'open', place })));
+    log('fold', { place, open: desk.isOpen(d, desk.idAt(d, place), runs(desk.idAt(d, place))) });
   }
   // The restore account stays until clicked away.
   if (kind === 'account') {

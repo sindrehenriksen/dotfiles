@@ -29,13 +29,12 @@ export function fit(box, cell) {
 // The size a terminal's pty is given. One whose card shows its screen is
 // drawn for that card, so an editor wraps its lines at the card's width and
 // fills it from the top rather than showing the stage's screen re-flowed,
-// and a session's screen shows whole: a shell or an editor whenever it sits
-// in a card, a Claude Code session while its card is typed into, pinned as
-// the secondary card or running. The page measures a card only while it
-// shows its screen (app/renderer.js, measureCards), so a measured card is
-// one that does; a session's card at rest shows a summary, and its pty
-// keeps the stage's size, ready to be staged without a redraw. On the
-// stage, and without a measured card, it is the stage's size.
+// and a session's screen shows whole: any terminal while its card is open
+// (lib/desk.mjs, isOpen). The page measures a card only while it is open
+// (app/renderer.js, measureCards), so a measured card is one that is; a
+// closed card's pty keeps the stage's size, ready to be staged without a
+// redraw. On the stage, and without a measured card, it is the stage's
+// size.
 //
 //   grid     the stage's { cols, rows }
 //   card     its card's { cols, rows } as the page measured them, or null
