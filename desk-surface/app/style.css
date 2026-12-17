@@ -137,7 +137,8 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 /* Held at the bottom: a terminal taller than its card (at least 5 rows, as
    on the stage) shows its last rows, where the prompt is. */
 .live > .term { inset: auto 6px 4px 6px; display: block; }
-.live > .term.hold { visibility: hidden; }
+/* Unseen, but focusable: a new terminal typed into takes keys while held. */
+.live > .term.hold { opacity: 0; pointer-events: none; }
 /* A selection in a card's own lines (app/renderer.js, startSelect), in the
    theme's selection colours as on the stage. */
 .card ::selection { background: var(--sel-bg, #504945); }
