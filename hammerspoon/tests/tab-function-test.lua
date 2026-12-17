@@ -1225,6 +1225,34 @@ shift_chord(kc.h)
 assert_eq("Caps + Shift + h in another app moves the window focus, as before", "West", focused_moves[1])
 assert_eq("...asking no desk", 0, #sockets)
 
+-- Caps + m: the desk's 🔔 mark, and m as before anywhere else.
+reset()
+front = desk_app
+socket_files[DeskKeys.socket] = true
+chord(kc.m)
+assert_eq("Caps + m in the desk asks for the 🔔 mark", '{"key":"bell","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+assert_eq("...typing nothing", 0, #typed)
+assert_eq("...and moving no window", 0, #focused_moves)
+
+reset()
+tap(F18, true)
+tap(kc.m, true)
+timers[1].fn()
+tap(kc.m, true)
+tap(kc.m, false)
+tap(F18, false)
+assert_eq("m held past the wait marks once; its repeats do nothing", 1, #sockets)
+
+reset()
+front = other_app
+tap(F18, true)
+tap(kc.m, true)
+tap(kc.m, false)
+timers[1].fn()
+tap(F18, false)
+assert_eq("Caps + m in another app asks no desk", 0, #sockets)
+assert_eq("...and m still reaches it, as before", kc.m, typed[1] and typed[1].kc)
+
 print()
 print(string.format("=== summary: %d passed, %d failed ===", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -39,20 +39,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { connect, listen, lines, send as sendLine } from '../lib/wire.mjs';
+import { connect, listen, lines, send as sendLine } from '../lib/ndjson.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
-import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
-import { openable, isWheelData } from '../lib/input.mjs';
+import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
 
@@ -249,6 +249,20 @@ try {
 } catch {}
 let win = null;
 let server = null;
+// Typing while the server is away (an update restarting it), or back but
+// its terminals not yet watched again: held, and sent on to the terminal it
+// was typed into once that can take it (lib/stage.mjs, backlog). What is
+// lost past its bounds is said in the stage's head, not only logged.
+const waiting = backlog();
+// Set by the first poll after (re)connecting, once it has watched the
+// terminals.
+let watching = false;
+// The terminals the typing left in the last moment, by when: keys typed
+// just before a switch (Ctrl + Tab, a Caps chord, which reach the window
+// ahead of keys still on their way through the page) arrive after it, and
+// go where they were typed.
+const LEFT_MS = 500;
+const leftAt = new Map();
 let grid = null;
 // Each card's { cols, rows } as the page measured it, for the terminals whose
 // card shows their screen, and the size each pty was last sent
@@ -267,7 +281,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, bellHand: d.bellHand ?? {}, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
 }
 
 function placement() {
@@ -313,10 +327,11 @@ function update(next) {
   const was = d;
   // When a pin was said, so the page shows it over its card for a moment.
   if (next.pinNote && next.pinNote !== was.pinNote) next = { ...next, pinNoteAt: Date.now() };
-  d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }));
+  d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }), { focused: isFocused() });
   save();
   toPage('desk', d);
   marks();
+  for (const id of [was.typing, was.stage]) if (id != null && id !== d.typing && id !== d.stage) leftAt.set(id, Date.now());
   if (d.typing !== was.typing) typingChanged(was.typing);
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
   if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
@@ -388,11 +403,13 @@ let bellCounts = null;
 let stageUnseen = false;
 let shownBadge = '';
 
+const isFocused = () => !!win && !win.isDestroyed() && win.isFocused();
+
 function onBells(ids) {
-  const focused = !!win && !win.isDestroyed() && win.isFocused();
+  const focused = isFocused();
   const staged = ids.includes(d.stage);
   if (staged && !focused) stageUnseen = true;
-  update(desk.rang(d, ids));
+  update(desk.rang(d, ids, { focused }));
   const sound = bell.system && !shot;
   if (sound) shell.beep();
   const bounce = bell.attention && !focused && !shot;
@@ -401,7 +418,7 @@ function onBells(ids) {
 }
 
 function marks() {
-  const n = (d.rung?.length ?? 0) + (stageUnseen ? 1 : 0);
+  const n = (d.rung?.length ?? 0) + (stageUnseen && !d.rung?.includes(d.stage) ? 1 : 0);
   const badge = n ? String(n) : '';
   if (badge !== shownBadge) {
     shownBadge = badge;
@@ -434,6 +451,7 @@ function onServerEvent(m) {
 
 async function attach() {
   server = await connectServer();
+  watching = false;
   watched.clear();
   applied.clear();
   server.onEvent(onServerEvent);
@@ -512,6 +530,10 @@ async function poll() {
   bellCounts = rung.counts;
   if (rung.ids.length) onBells(rung.ids);
   lastCards = r.cards;
+  if (!watching) {
+    watching = true;
+    sendWaiting();
+  }
   toPage('cards', r.cards);
   updateLine();
   if (!poll.first) {
@@ -554,12 +576,18 @@ const untypable = () => lastCards.filter((c) => c.state === 'gone' || c.state ==
 // One of the window's keys, pressed (onInput) or sent by Hammerspoon
 // (capsKey, `via`).
 function act(a, via) {
+  // Opt + N types into that terminal as a click on its card does, and
+  // refuses one that cannot take typing as the click does (typeInto).
+  if (a.type === 'open' && desk.idAt(d, a.place) != null && desk.idAt(d, a.place) !== d.typing) {
+    log('key', { action: 'open', place: a.place, via, stage: d.stage });
+    return typeInto(a.place);
+  }
   const again = d.armedAgain;
   const skip = a.type === 'cycle' ? untypable() : undefined;
   const next = desk.apply(d, skip ? { ...a, skip, column } : a);
   // When it was said, so the page shows each saying for a moment.
   update(next.said ? { ...next, saidAt: Date.now() } : next);
-  log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, open: a.type === 'open' || a.type === 'pin' ? d.open.length : undefined });
+  log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, open: a.type === 'open' || a.type === 'pin' ? d.open.length : undefined, marked: a.type === 'mark' ? d.rung.includes(desk.focusedId(d)) : undefined });
   if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
   if (a.type === 'restart') restartFocused();
   if (a.type === 'update') runUpdate();
@@ -588,6 +616,8 @@ function act(a, via) {
 //                        and the cards a step west or east (lib/layout.mjs)
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
 //                        less or more height (lib/desk.mjs, height)
+//   { key: 'bell' }      Caps + m: the 🔔 on the terminal typed in put back,
+//                        or taken off (lib/desk.mjs, toggleMark)
 //
 // A request naming another process (`pid`, the focused app's) is answered as
 // an edge, so a scratch desk focused while this one listens gets the window
@@ -637,7 +667,7 @@ function capsKey(m) {
     act({ type: 'height', dir: m.dir === 'south' ? 1 : -1 }, 'caps');
     return { ok: true, done: true };
   }
-  const plain = { open: { type: 'pin' }, stage: { type: 'swap' } }[m?.key];
+  const plain = { open: { type: 'pin' }, stage: { type: 'swap' }, bell: { type: 'mark' } }[m?.key];
   if (plain) {
     act(plain, 'caps');
     return { ok: true, done: true };
@@ -832,8 +862,10 @@ let reloadedAt = null;
 const FOCUS = /^\x1b\[[IO]$/;
 
 // Typing that does not reach a session is logged with why and how many
-// characters, never what they were.
-const dropped = (id, data, reason) => log('key-dropped', { id, chars: data.length, reason });
+// characters, never what they were. A mouse report (a move or a press over
+// a terminal that asked for the mouse) is marked as one: a pointer moving
+// over a terminal sends one every frame, and losing those loses no typing.
+const dropped = (id, data, reason) => log('key-dropped', { id, chars: data.length, reason, ...(isMouseReport(data) ? { mouse: true } : {}) });
 
 const send = (id, data) =>
   server
@@ -841,15 +873,61 @@ const send = (id, data) =>
     .then((r) => r.ok || dropped(id, data, r.error))
     .catch((e) => dropped(id, data, e.message));
 
+function tellLost(lost, reason) {
+  if (!lost.length) return;
+  for (const x of lost) log('key-dropped', { id: x.id, chars: x.chars, reason: x.cut ? 'held past its bound' : reason });
+  const n = lost.reduce((a, x) => a + x.chars, 0);
+  const names = [...new Set(lost.map((x) => lastCards.find((c) => c.id === x.id)?.name || x.id))].join(', ');
+  say(`typing lost while the server was away: ${n} character${n === 1 ? '' : 's'} to ${names}`);
+}
+
+// Sends what was held to the terminals that can take it now; the rest is
+// lost, with a word, since a terminal not watched once the poll has watched
+// them all is gone or ended.
+function sendWaiting() {
+  if (!server || !watching || !waiting.size()) {
+    if (server && watching) tellLost(waiting.take(() => false).lost, 'held too long');
+    return;
+  }
+  const running = (id) => watched.has(id) && !['exited', 'gone'].includes(lastCards.find((c) => c.id === id)?.state);
+  const { send: go, lost } = waiting.take(running, { final: true });
+  if (go.length) log('keys-held', { ids: [...new Set(go.map((x) => x.id))], chunks: go.length, chars: go.reduce((a, x) => a + x.data.length, 0), ms: Math.max(...go.map((x) => x.ms)) });
+  for (const x of go) deliver(x.id, x.data);
+  tellLost(lost, 'not running once the server was back');
+}
+
+const justLeft = (id) => Date.now() - (leftAt.get(id) ?? 0) < LEFT_MS;
+
+function deliver(id, data) {
+  if (typed?.id === id) (typed.keys++, (typed.chars += data.length));
+  send(id, data);
+  // A message sent from a card at rest opens it, and it stays open.
+  const c = lastCards.find((x) => x.id === id);
+  if (id === d.typing && data === '\r' && c?.kind === 'claude' && c.state === 'idle' && !d.open.includes(id)) {
+    log('card-sent', { id });
+    update(desk.sent(d, id));
+  }
+}
+
 ipcMain.on('input', (_e, { id, data }) => {
   // Only the staged session and the one whose card is typed into take
   // typing; the other terminals only replay.
   if (isReport(data)) return;
   const focus = FOCUS.test(data);
-  if (!focus && ahead.hold(data)) return;
-  if (!server) return dropped(id, data, 'no server');
+  const mouse = isMouseReport(data);
+  if (!focus && !mouse && ahead.hold(data)) return;
+  const target = id === d.stage || id === d.typing;
+  if (!target && !focus && !(justLeft(id) && !mouse)) {
+    if (!mouse) say(`typing to ${lastCards.find((x) => x.id === id)?.name || id} went nowhere: it is no longer typed into`);
+    return dropped(id, data, 'not on the stage or typed into');
+  }
+  // A focus change or a pointer's report is of the moment: never held.
+  if (!server || !watching || waiting.has(id)) {
+    if (focus || mouse) return dropped(id, data, server ? 'session not shown' : 'no server');
+    tellLost(waiting.push(id, data), 'held too long');
+    return sendWaiting();
+  }
   if (!watched.has(id)) return dropped(id, data, 'session not shown');
-  if (id !== d.stage && id !== d.typing && !focus) return dropped(id, data, 'not on the stage or typed into');
   // A terminal whose process ended takes nothing: said in the stage's head,
   // so typing never vanishes without a word.
   const c = lastCards.find((x) => x.id === id);
@@ -858,13 +936,9 @@ ipcMain.on('input', (_e, { id, data }) => {
     if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${c.name || id} has ended: typing goes nowhere · ${c.state === 'gone' ? 'restore brings it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
     return;
   }
-  if (!focus && typed?.id === id) (typed.keys++, (typed.chars += data.length));
-  send(id, data);
-  // A message sent from a card at rest opens it, and it stays open.
-  if (id === d.typing && data === '\r' && c?.kind === 'claude' && c.state === 'idle' && !d.open.includes(id)) {
-    log('card-sent', { id });
-    update(desk.sent(d, id));
-  }
+  if (!target) log('keys-late', { id, chars: data.length });
+  if (focus) return send(id, data);
+  deliver(id, data);
 });
 
 // The card column's order as the page draws it (lib/heat.mjs), which
@@ -921,9 +995,9 @@ ipcMain.on('card-sizes', (_e, m) => {
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
-  // A card's chevron: as Opt + N.
+  // A card's chevron: open or close it, or pin the card typed into.
   if (kind === 'fold') {
-    update(desk.apply(d, { type: 'open', place }));
+    update(desk.apply(d, { type: 'fold', place }));
     log('fold', { place, open: desk.isOpen(d, desk.idAt(d, place)) });
   }
   // The restore account stays until clicked away.
@@ -1067,10 +1141,11 @@ function createWindow() {
   win.on('resize', windowMoved);
   // The title is the window's (marks), not the page's.
   win.on('page-title-updated', (e) => e.preventDefault());
+  // A card open in the window is seen once it is focused: its mark goes
+  // (lib/desk.mjs, unmark).
   win.on('focus', () => {
-    if (!stageUnseen) return;
     stageUnseen = false;
-    marks();
+    update(d);
   });
   let loads = 0;
   win.webContents.on('did-finish-load', () => {
@@ -1078,7 +1153,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
     shownLine = null;
     updateLine();

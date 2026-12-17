@@ -153,10 +153,21 @@ test('a card opens and closes by its slot, and stays open with its session throu
   let d = desk(['a', 'b', 'c']);
   d = toggleOpen(d, 2);
   assert.deepEqual(d.open, ['b']);
-  d = move(move(focus(d, 2)), 3);
-  assert.deepEqual(d.open, ['b']);
+  d = move(move({ ...d, typing: 'b' }), 3);
+  assert.deepEqual([d.slots, d.open], [['a', 'c', 'b'], ['b']]);
   d = toggleOpen(d, 3);
   assert.deepEqual(d.open, []);
+});
+
+test('the staged terminal has no pin: the chevron and Caps + Return leave it as it is, and say so', () => {
+  const d = desk(['a', 'b', 'c'], 'a');
+  const folded = apply(d, { type: 'fold', place: 1 });
+  assert.deepEqual([folded.open, folded.stage, folded.typing], [[], 'a', null]);
+  assert.match(folded.said, /on the stage/);
+  // Caps + Return on the stage opens the terminal staged before, never the staged one.
+  const back = apply({ ...d, back: 'c' }, { type: 'pin' });
+  assert.deepEqual(back.open, ['c']);
+  assert.deepEqual(apply(d, { type: 'pin' }).open, []);
 });
 
 test('a running session\'s card is closed unless typed into or kept open', () => {
@@ -190,12 +201,23 @@ test('Opt + N on the card typed into pins or unpins it, never closing it or movi
   assert.equal(isOpen(apply(d, { type: 'untype' }), 'b'), false);
 });
 
-test('Opt + N on a card not typed into opens it pinned, or closes it, the typing staying where it is', () => {
+test('Opt + N types into that terminal, its card open while typed into; on the staged one the typing goes to the stage', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
   d = apply(d, { type: 'open', place: 3 });
+  assert.deepEqual([d.open, d.typing, d.stage, d.pinNote], [[], 'c', 'a', null]);
+  assert.equal(isOpen(d, 'c'), true);
+  d = apply(d, { type: 'open', place: 1 });
+  assert.deepEqual([d.open, d.typing, d.stage], [[], null, 'a']);
+  assert.equal(isOpen(d, 'c'), false);
+  assert.equal(apply(d, { type: 'open', place: 7 }).said, 'nothing in place 7');
+});
+
+test('a chevron opens a card not typed into, pinned, or closes it, the typing staying where it is', () => {
+  let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
+  d = apply(d, { type: 'fold', place: 3 });
   assert.deepEqual([d.open, d.typing, d.pinNote], [['c'], 'b', { id: 'c', what: 'pinned' }]);
   assert.equal(isOpen(d, 'c'), true);
-  d = apply(d, { type: 'open', place: 3 });
+  d = apply(d, { type: 'fold', place: 3 });
   assert.deepEqual([d.open, d.typing, d.pinNote], [[], 'b', { id: 'c', what: 'closed' }]);
   assert.equal(isOpen(d, 'c'), false);
   // What was said goes with the next action.
@@ -316,6 +338,52 @@ test('a bell marks a card off the stage until it is staged, and a closed slot ta
   assert.deepEqual(d.rung, []);
 });
 
+test('a mark goes once its card is seen: typed into, or open while the window is focused', () => {
+  let d = rang(desk(['a', 'b', 'c', 'e'], 'a'), ['b', 'c', 'e']);
+  assert.deepEqual(d.rung, ['b', 'c', 'e']);
+  // Switched to by a click, Caps + h/t/n/s or Opt + N, all of which type into it.
+  d = unmark(apply(d, { type: 'type', place: 2 }), { focused: true });
+  assert.deepEqual(d.rung, ['c', 'e']);
+  // Pinned open, it is seen while the window is focused, not while it is away.
+  d = { ...d, open: ['c'] };
+  assert.deepEqual(unmark(d, { focused: false }).rung, ['c', 'e']);
+  assert.deepEqual(unmark(d, { focused: true }).rung, ['e']);
+  // Typed into while the window is away (Cmd + Tab to another app), its mark waits for the focus.
+  assert.deepEqual(unmark({ ...d, typing: 'e', open: [] }, { focused: false }).rung, ['c', 'e']);
+  // A ring on a card the owner sees marks nothing; on one they do not, it does.
+  const seenNow = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
+  assert.deepEqual(rang(seenNow, ['b'], { focused: true }).rung, []);
+  assert.deepEqual(rang(seenNow, ['b'], { focused: false }).rung, ['b']);
+});
+
+test('Caps + m puts the 🔔 back on the terminal typed in until the owner leaves it and comes back, or takes it off', () => {
+  let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
+  d = unmark(apply(d, { type: 'mark' }), { focused: true });
+  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: 'held' }]);
+  assert.match(d.said, /place 2/);
+  // Still in it: the mark stays, though the card is open and seen.
+  d = unmark(apply(d, { type: 'strip' }), { focused: true });
+  assert.deepEqual(d.rung, ['b']);
+  // Left for another card, then for the stage: it stays, even pinned open in view.
+  d = unmark({ ...apply(d, { type: 'type', place: 3 }), open: ['b'] }, { focused: true });
+  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: 'set' }]);
+  d = unmark(apply(d, { type: 'untype' }), { focused: true });
+  assert.deepEqual(d.rung, ['b']);
+  // Switched back to: it goes.
+  d = unmark(apply(d, { type: 'type', place: 2 }), { focused: true });
+  assert.deepEqual([d.rung, d.bellHand], [[], {}]);
+  // Pressed again while marked: taken off.
+  d = apply(d, { type: 'mark' });
+  assert.deepEqual(apply(d, { type: 'mark' }).rung, []);
+  // On the stage it marks the staged terminal, which keeps it until the owner leaves the stage and comes back.
+  let s = unmark(apply(desk(['a', 'b'], 'a'), { type: 'mark' }), { focused: true });
+  assert.deepEqual(s.rung, ['a']);
+  s = unmark(apply(s, { type: 'type', place: 2 }), { focused: true });
+  assert.deepEqual(s.rung, ['a']);
+  s = unmark(apply(s, { type: 'untype' }), { focused: true });
+  assert.deepEqual(s.rung, []);
+});
+
 test('a session is staged by id only when it holds a place', () => {
   const d = desk(['a', 'b'], 'a');
   assert.equal(stageId(d, 'b').stage, 'b');
@@ -353,7 +421,7 @@ test('typing into a card ends with anything that stages, and lasts through the k
   for (const a of [{ type: 'focus', place: 3 }, { type: 'focus', place: 2 }]) assert.equal(apply(d, a).typing, null, a.type);
   assert.equal(apply(d, { type: 'cycle', dir: 1 }).typing, 'c');
   assert.equal(stageId(d, 'c').typing, null);
-  for (const a of [{ type: 'open', place: 3 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);
+  for (const a of [{ type: 'fold', place: 3 }, { type: 'strip' }, { type: 'arm', what: 'restart' }, { type: 'move' }]) assert.equal(apply(d, a).typing, 'b', a.type);
   // A move trades the staged session's place; the card typed into stays it.
   assert.equal(apply(apply(d, { type: 'move' }), { type: 'move', place: 2 }).typing, 'b');
 });
@@ -508,5 +576,5 @@ test('a card is closed however warm, rung or lately typed into, unless opened', 
   d = apply(d, { type: 'untype' });
   assert.equal(isOpen(d, 'b'), false);
   // Opened by the owner, it stays open.
-  assert.equal(isOpen(apply(d, { type: 'open', place: 2 }), 'b'), true);
+  assert.equal(isOpen(apply(d, { type: 'fold', place: 2 }), 'b'), true);
 });

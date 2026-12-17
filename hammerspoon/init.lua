@@ -1698,6 +1698,8 @@ end
 --   Hold + c/g/l/r/z/b/w → launch or focus an app
 --   Hold + (Shift +) Return, in the desk surface only → its pin, its stage
 --                          key (DeskKeys above); elsewhere Return as before
+--   Hold + m, in the desk surface only → its 🔔 on the terminal typed in,
+--                          on or off; elsewhere m as before
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
 -- Every bound key is also a vim command, so caps→b is ambiguous: Escape then
 -- back-a-word, or Caps+b for Finder. The two differ only in release order — a
@@ -1739,10 +1741,11 @@ for k, app in pairs(hold_apps) do
   hold_actions[hs.keycodes.map[k]] = function() hs.application.launchOrFocus(app) end
 end
 
--- Return is the layer's only in the desk, so it is looked up as it is
--- pressed: Caps + Return the pin, Caps + Shift + Return the stage key. A
--- held Return repeats neither.
+-- Return and m are the layer's only in the desk, so they are looked up as
+-- they are pressed: Caps + Return the pin, Caps + Shift + Return the stage
+-- key, Caps + m the 🔔 mark. A held one repeats none of them.
 local return_kc = hs.keycodes.map["return"]
+local mark_kc = hs.keycodes.map["m"]
 local function has_shift(mods)
   for _, m in ipairs(mods or {}) do
     if m == "shift" then return true end
@@ -1750,8 +1753,10 @@ local function has_shift(mods)
   return false
 end
 local function desk_return(mods) DeskKeys.press(has_shift(mods) and "stage" or "open") end
+local function desk_mark() DeskKeys.press("bell") end
 local function hold_action(kc)
   if kc == return_kc then return DeskKeys.target() and desk_return or nil end
+  if kc == mark_kc then return DeskKeys.target() and desk_mark or nil end
   return hold_actions[kc]
 end
 
@@ -1867,7 +1872,7 @@ caps_tap = hs.eventtap.new({
 
     -- Already committed to hold, so no ambiguity left.
     if is_down and action then
-      if not (action == desk_return and acted_on[kc]) then action(flags_to_mods(e:getFlags())) end
+      if not ((action == desk_return or action == desk_mark) and acted_on[kc]) then action(flags_to_mods(e:getFlags())) end
       acted_on[kc] = true
       return true
     end

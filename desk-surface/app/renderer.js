@@ -561,7 +561,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo, capsSize }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, markKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -574,15 +574,16 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `${esc(move.label)}, ${N}: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
-    `Opt + ${N}: open / close`,
+    `Opt + ${N}: type there`,
     `${esc(pinKey)}: pin / unpin`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
     ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
+    ...(markKey ? [`${esc(markKey)}: 🔔 on / off`] : []),
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -807,14 +808,14 @@ function draftStart(text) {
   return (lines[0] ?? '') + (lines.length > 1 ? ' …' : '');
 }
 
-// A card's chevron, at the end of its head: what Opt + N does, by a click
-// (lib/desk.mjs, toggleOpen): an open card closes, a closed one opens, and
-// the card typed into is pinned or unpinned. Solid (▼) is pinned open,
+// A card's chevron, at the end of its head (lib/desk.mjs, toggleOpen): an
+// open card closes, a closed one opens, the typing staying where it is, and
+// the card typed into is pinned or unpinned, as Opt + N does there. Solid (▼) is pinned open,
 // hollow (▽) the card typed into while unpinned, open only while the
 // typing is in it. Shown while the pointer is over the card, and always on
 // a pinned card and the card typed into.
 function foldMark(place, open, chosen, typing) {
-  const key = place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
+  const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
   const tipText = typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : open ? 'open: click to close' : 'closed: click to open';
   const mark = typing && !chosen ? '▽' : open ? '▼' : '▶';
   return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
@@ -929,6 +930,10 @@ new ResizeObserver(fitCardHeads).observe($('places'));
 // A terminal's folder in short (lib/folder.mjs), dim beside its name.
 const folderMark = (c, drop) => (c.folder ? `<span class="folder" data-drop="${drop}">${esc(c.folder)}</span>` : '');
 
+// The 🔔 ahead of a terminal's name while it is marked: it rang where the
+// owner did not see it, or they put the mark back (Caps + m).
+const bellMark = (id) => (d.rung?.includes(id) ? '<span class="bell">🔔</span> ' : '');
+
 function draw() {
   const staged = cards.get(d.stage);
   const at = d.slots.indexOf(d.stage);
@@ -941,7 +946,7 @@ function draw() {
         ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
         : null;
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}<span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}<span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
@@ -974,13 +979,11 @@ function draw() {
       // A move takes the terminal typed in: the staged one only when no
       // card is typed into.
       if (d.moving && !d.typing) cls.push('moving');
-      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span></div>`);
+      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bellMark(id)}${name}</b><span class="st">on the stage</span></div>`);
     }
     if (c.needsYou) cls.push('needs');
-    // Its terminal rang the bell off the stage: marked until staged.
-    const rung = d.rung?.includes(id);
-    if (rung) cls.push('rung');
-    const bell = rung ? '<span class="bell">🔔</span> ' : '';
+    // Marked with 🔔 until seen (lib/desk.mjs, unmark).
+    const bell = bellMark(id);
     if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
     const typing = d.typing === id;
     // Open: its terminal's screen, the open cards sharing the room; closed:

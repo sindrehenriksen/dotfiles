@@ -31,11 +31,12 @@
 //                            socket (app/main.mjs, capsKey); Caps + Return
 //                            pins or unpins the card typed into (action
 //                            `pin`, lib/desk.mjs, keepOpen)
-//   Opt + place key          open that card, or close it; the card typed
-//                            into, pin or unpin (lib/desk.mjs,
-//                            toggleOpen; action `open`). Taken here
-//                            before the page, so from a terminal too, and
-//                            never typed into it
+//   Opt + place key          type into that place's terminal, as a click
+//                            on its card does (the staged one on the
+//                            stage); on the card typed into, pin or unpin
+//                            it (lib/desk.mjs, goTo; action `open`).
+//                            Taken here before the page, so from a
+//                            terminal too, and never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the session typed in, in place; the first
 //                            press shows why it is worth it, Esc cancels
@@ -94,6 +95,8 @@ export const CLOSE_KEY = 'w';
 // stage's head.
 export const PIN_KEY = { label: 'Caps + Return' };
 export const STAGE_KEY = { label: 'Caps + Shift + Return' };
+// Caps + m: the 🔔 on the terminal typed in, put back or taken off.
+export const MARK_KEY = { label: 'Caps + m' };
 // What Ctrl + Return and Ctrl + Shift + Return did before, by the chord
 // that does it now.
 const RETIRED = { false: { was: 'Ctrl + Return', now: STAGE_KEY.label }, true: { was: 'Ctrl + Shift + Return', now: PIN_KEY.label } };

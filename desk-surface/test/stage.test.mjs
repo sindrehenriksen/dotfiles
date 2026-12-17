@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead, ptySize, ringSizes } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, ringSizes, backlog } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -59,4 +59,40 @@ test("a ring replays at the sizes it was written at, as far as the server's reco
   assert.deepEqual(ringSizes(known, 1000, 1000), [{ at: 100, cols: 120, rows: 40 }, { at: 500, cols: 80, rows: 20 }, { at: 900, cols: 120, rows: 40 }]);
   // Output after the last resize the record knows of.
   assert.deepEqual(ringSizes(known, 1500, 400), [{ at: 0, cols: 120, rows: 40 }]);
+});
+
+test('typing while the server is away is held in order, per terminal, and sent once each can take it', () => {
+  const b = backlog();
+  for (const [id, data, at] of [['a', 'he', 0], ['b', 'x', 10], ['a', 'llo', 20], ['a', '\r', 30]]) assert.deepEqual(b.push(id, data, at), []);
+  assert.equal(b.has('a'), true);
+  assert.equal(b.has('c'), false);
+  // The server back, only 'a' watched again yet: its chunks go, in order; 'b' waits.
+  let r = b.take((id) => id === 'a', { now: 1000 });
+  assert.deepEqual(r.send.map((x) => x.data), ['he', 'llo', '\r']);
+  assert.deepEqual([r.lost, b.size()], [[], 1]);
+  // Once the window has watched every terminal, one still not ready is lost, and said.
+  r = b.take(() => false, { now: 1100, final: true });
+  assert.deepEqual([r.send, r.lost], [[], [{ id: 'b', chars: 1 }]]);
+  assert.equal(b.size(), 0);
+});
+
+test('held typing is bounded: past the size, what follows is cut off until it is sent; past the age, it is lost', () => {
+  const b = backlog({ maxChars: 10, maxMs: 60000 });
+  b.push('a', 'abcdefgh', 0);
+  b.push('a', 'ijk', 1);
+  // Cut off: nothing after the overflow goes ahead of it either.
+  b.push('a', 'l', 2);
+  let r = b.take(() => true, { now: 3 });
+  assert.deepEqual(r.send.map((x) => x.data), ['abcdefgh']);
+  assert.deepEqual(r.lost, [{ id: 'a', chars: 4, cut: true }]);
+  assert.equal(b.has('a'), false);
+  // A minute old by the time it could go: lost, never typed late.
+  b.push('a', 'old', 0);
+  b.push('b', 'new', 59000);
+  r = b.take(() => true, { now: 61000 });
+  assert.deepEqual(r.send.map((x) => x.data), ['new']);
+  assert.deepEqual(r.lost, [{ id: 'a', chars: 3 }]);
+  // Expiry is reported by a push too, so a server that stays away still says it.
+  b.push('a', 'x', 0);
+  assert.deepEqual(b.push('a', 'y', 70000), [{ id: 'a', chars: 1 }]);
 });

@@ -78,3 +78,66 @@ export function typeahead() {
     },
   };
 }
+
+// Typing that arrives while it cannot be sent: the server gone (an update
+// restarting it, a crash), or back but its terminals not yet watched
+// again. Held per terminal in the order typed, and sent there once it can
+// be, so nothing typed in that gap is lost or reordered. Bounded, since a
+// server that stays away should not get a minute-old Return: past
+// `maxChars` held in all, what comes after is lost until the queue is sent,
+// keeping what was typed before it; past `maxMs` since it was typed, a
+// chunk is lost. Each loss is returned, by terminal and count, for the
+// window to say.
+export function backlog({ maxChars = 4096, maxMs = 60000 } = {}) {
+  let held = [];
+  let chars = 0;
+  // Terminals whose typing overflowed, cut off until the queue is sent.
+  let full = new Map();
+  const lost = (list) => {
+    const by = new Map();
+    for (const x of list) by.set(x.id, (by.get(x.id) ?? 0) + x.data.length);
+    return [...by].map(([id, n]) => ({ id, chars: n }));
+  };
+  const expire = (now) => {
+    const old = held.filter((x) => now - x.at > maxMs);
+    if (!old.length) return [];
+    held = held.filter((x) => now - x.at <= maxMs);
+    chars = held.reduce((n, x) => n + x.data.length, 0);
+    return lost(old);
+  };
+  return {
+    has: (id) => held.some((x) => x.id === id) || full.has(id),
+    size: () => held.length,
+    // Holds `data` for `id`; returns what was lost, [] when nothing.
+    push(id, data, now = Date.now()) {
+      const gone = expire(now);
+      if (full.has(id) || chars + data.length > maxChars) {
+        full.set(id, (full.get(id) ?? 0) + data.length);
+        return gone;
+      }
+      held.push({ id, data, at: now });
+      chars += data.length;
+      return gone;
+    },
+    // What can go now, in order, for the terminals `ready(id)` takes, and
+    // what is lost: expired, cut off by the bound, or for a terminal that
+    // is not ready (`final`, once the window knows it never will be).
+    take(ready, { now = Date.now(), final = false } = {}) {
+      const out = { send: [], lost: expire(now) };
+      const keep = [];
+      for (const x of held) {
+        if (ready(x.id)) out.send.push({ id: x.id, data: x.data, ms: now - x.at });
+        else keep.push(x);
+      }
+      if (final) out.lost.push(...lost(keep));
+      held = final ? [] : keep;
+      chars = held.reduce((n, x) => n + x.data.length, 0);
+      for (const [id, n] of full) {
+        if (held.some((x) => x.id === id)) continue;
+        out.lost.push({ id, chars: n, cut: true });
+        full.delete(id);
+      }
+      return out;
+    },
+  };
+}

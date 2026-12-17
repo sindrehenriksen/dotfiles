@@ -34,8 +34,14 @@
 //                               a card just pinned, unpinned or closed by
 //                               its key ('pinned' | 'unpinned' | 'closed'),
 //                               said over that card for a moment
-//     rung:  [id, ...]          cards whose terminal rang the bell off the
-//                               stage, marked until staged
+//     rung:  [id, ...]          terminals marked with 🔔: their terminal
+//                               rang the bell where the owner did not see
+//                               it, or the owner put the mark back (Caps +
+//                               m), until it is seen (unmark)
+//     bellHand: { id: 'held' | 'set' }
+//                               the marks put back by hand: 'held' while
+//                               the owner is still in that terminal, 'set'
+//                               once they have left it; saved
 //     drops: { id: { files, texts } }
 //                               what was dropped into a card's terminal
 //                               while it was not typed into, said on its
@@ -134,19 +140,48 @@ export function bellsRung(counts, cards) {
   return { counts: next, ids };
 }
 
-// Marks the cards of the terminals that rang, except the staged one.
-export function rang(d, ids) {
+// Whether the owner sees terminal `id`'s screen now: on the stage, or in
+// its card while open (typed into or pinned) with the window focused.
+const seen = (d, id, focused) => id === d.stage || (focused && isOpen(d, id));
+
+// Marks the terminals that rang where the owner did not see it.
+export function rang(d, ids, { focused = false } = {}) {
   const rung = d.rung ?? [];
-  return { ...d, rung: [...rung, ...ids.filter((id) => id !== d.stage && !rung.includes(id))] };
+  return { ...d, rung: [...rung, ...ids.filter((id) => !seen(d, id, focused) && !rung.includes(id))] };
 }
 
-// A mark lasts until its terminal is staged or leaves its place; a drop's
-// also until its card is typed into.
-export function unmark(d) {
-  const rung = (d.rung ?? []).filter((id) => id !== d.stage && d.slots.includes(id));
+// A bell's mark lasts until its terminal is seen (on the stage, typed into,
+// or open while the window is focused) or leaves its place. One put back by
+// hand (toggleMark) is for coming back to: it lasts until the owner has
+// left that terminal and then comes back to it, staged or typed into, so
+// an open card the eye passes over keeps it. A drop's mark lasts until its
+// card is typed into or staged.
+export function unmark(d, { focused = false } = {}) {
+  const hand = { ...(d.bellHand ?? {}) };
+  const here = focusedId(d);
+  const rung = (d.rung ?? []).filter((id) => {
+    if (!d.slots.includes(id)) return false;
+    if (!hand[id]) return !seen(d, id, focused);
+    if (id !== here) return (hand[id] = 'set');
+    return hand[id] === 'held';
+  });
+  for (const id of Object.keys(hand)) if (!rung.includes(id)) delete hand[id];
   const drops = Object.keys(d.drops ?? {}).filter((id) => id !== d.stage && id !== d.typing && d.slots.includes(id));
-  if (rung.length === (d.rung ?? []).length && drops.length === Object.keys(d.drops ?? {}).length) return d;
-  return { ...d, rung, drops: Object.fromEntries(drops.map((id) => [id, d.drops[id]])) };
+  const same = rung.length === (d.rung ?? []).length && drops.length === Object.keys(d.drops ?? {}).length && JSON.stringify(hand) === JSON.stringify(d.bellHand ?? {});
+  if (same) return d;
+  return { ...d, rung, bellHand: hand, drops: Object.fromEntries(drops.map((id) => [id, d.drops[id]])) };
+}
+
+// Caps + m: the 🔔 on the terminal typed in (the card typed into, else the
+// staged one) put back, to come back to it later, or taken off.
+export function toggleMark(d) {
+  const id = focusedId(d);
+  if (id == null) return d;
+  const place = placeOfId(d, id);
+  const hand = { ...(d.bellHand ?? {}) };
+  delete hand[id];
+  if ((d.rung ?? []).includes(id)) return { ...d, rung: d.rung.filter((x) => x !== id), bellHand: hand, said: `🔔 taken off place ${place}` };
+  return { ...d, rung: [...(d.rung ?? []), id], bellHand: { ...hand, [id]: 'held' }, said: `🔔 on place ${place} until you come back to it` };
 }
 
 // Something dropped into the terminal `id` while neither staged nor typed
@@ -277,13 +312,15 @@ export function isOpen(d, id) {
   return id === d.typing || d.open.includes(id);
 }
 
-// Opt + N, or a card's chevron: the card at `place` opens, pinned, or
-// closes, which drops a height given it. On the card typed into, which is
-// open while typed into, it pins or unpins (togglePin): closing that card
-// would send the typing elsewhere, out of the terminal being worked in.
+// A card's chevron: the card at `place` opens, pinned, or closes, which
+// drops a height given it. On the card typed into, which is open while
+// typed into, it pins or unpins (togglePin): closing that card would send
+// the typing elsewhere, out of the terminal being worked in. The staged
+// terminal has no card to pin.
 export function toggleOpen(d, place) {
   const id = idAt(d, place);
   if (id == null) return d;
+  if (id === d.stage) return { ...d, said: `place ${place} is on the stage: a pin is for a card` };
   if (id === d.typing) return togglePin(d, id);
   const without = d.open.filter((x) => x !== id);
   if (d.open.includes(id)) return { ...d, open: without, heights: unsize(d.heights, (x) => x === id), moving: false, pinNote: { id, what: 'closed' } };
@@ -295,6 +332,16 @@ export function toggleOpen(d, place) {
 function togglePin(d, id) {
   const on = !d.open.includes(id);
   return { ...d, open: on ? [...d.open, id] : d.open.filter((x) => x !== id), moving: false, pinNote: { id, what: on ? 'pinned' : 'unpinned' } };
+}
+
+// Opt + N: the typing goes to place N's terminal, as a click on its card
+// does (type): its card opens while typed into, and the staged one takes
+// it on the stage. On the card already typed into, it pins or unpins.
+export function goTo(d, place) {
+  const id = idAt(d, place);
+  if (id == null) return { ...d, said: `nothing in place ${place}` };
+  if (id === d.typing) return togglePin(d, id);
+  return type(d, place);
 }
 
 // Caps + Return: the card typed into is pinned or unpinned (togglePin).
@@ -377,7 +424,11 @@ export function apply(d, a) {
       case 'move':
         return move(was, a.place);
       case 'open':
+        return goTo(was, a.place);
+      case 'fold':
         return toggleOpen(was, a.place);
+      case 'mark':
+        return toggleMark(was);
       case 'pin':
         return keepOpen(was);
       case 'split':

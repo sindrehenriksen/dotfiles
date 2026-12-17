@@ -96,7 +96,6 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }
-.card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
 .card.typing, #stage-wrap.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
 .fold { flex: none; color: var(--dim); font-size: 10px; line-height: 1; padding: 0 2px; cursor: pointer; visibility: hidden; }
