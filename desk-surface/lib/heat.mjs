@@ -122,11 +122,3 @@ export function nextDue(shown, holdMs = HOLD_MS) {
     .map((x) => x.since + holdMs);
   return due.length ? Math.min(...due) : null;
 }
-
-// Whether a card's session runs: a turn in progress, asking, or work of its
-// own in the background. Its card is open while it does, unless the owner
-// closed it (lib/desk.mjs, isOpen). Shells and editors never run in this
-// sense: theirs open only when the owner opens them.
-export function running(card) {
-  return card?.kind === 'claude' && (card.heat === 'running' || BUSY.has(card.state) || !!card.needsYou);
-}

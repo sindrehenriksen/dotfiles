@@ -14,11 +14,9 @@
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
 //     open:  [id, ...]          cards the owner opened (Opt + N, the
-//                               chevron, a message sent from the card):
-//                               kept open until closed; saved
-//     closed: [id, ...]         running sessions the owner closed, which
-//                               would be open while they run: kept closed
-//                               until their run ends; saved
+//                               chevron, Caps + Return, a message sent
+//                               from the card, a new terminal): kept open
+//                               until closed; saved
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
@@ -49,14 +47,14 @@
 //
 // A card is open (its terminal's screen, in its place in the column) or
 // closed (its head, and a session's last message): open while typed into,
-// while the owner keeps it open, and a session while it runs unless the
-// owner closed it (isOpen). Opening a card moves no card.
+// and while the owner keeps it open (isOpen); a session running opens
+// nothing. Opening a card moves no card.
 //
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], closed: [], typing: null, strip: true, said: null, rung: [] };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, strip: true, said: null, rung: [] };
 }
 
 export const indexOfPlace = (place) => (place === 0 ? 9 : place - 1);
@@ -83,6 +81,11 @@ export function placeOfId(d, id) {
 // shown by its kind: the secondary and the sessions opened to their last
 // lines come back open, the collapsed ones closed. Goes once the owner's
 // desk has saved a desk.json with v 4.
+//
+// COMPAT: a desk saved while a running session's card was open on its own
+// has `closed`, the running sessions the owner closed: dropped, since no
+// card is open unless typed into or kept. Goes once the owner's desk has
+// saved a desk.json on this code, as its first run on it does.
 export function fromSaved(saved, notesId) {
   if (!Array.isArray(saved.slots)) return saved;
   let out = saved;
@@ -95,13 +98,17 @@ export function fromSaved(saved, notesId) {
     }
   }
   if (!(saved.v >= 3) && out.open?.length) out = { ...out, open: [] };
-  // A v3 desk's pinned secondary card comes back open and its collapsed
-  // ones closed. Its `open`, sessions at rest opened to their last lines,
-  // does not: a closed card shows its last message already, and open now
-  // means its whole screen.
+  // A v3 desk's pinned secondary card comes back open, and the rest
+  // closed, its collapsed ones included. Its `open`, sessions at rest
+  // opened to their last lines, does not: a closed card shows its last
+  // message already, and open now means its whole screen.
   if (saved.v === 3) {
     const { secondary, collapsed, ...rest } = out;
-    out = { ...rest, open: secondary && !(collapsed ?? []).includes(secondary) ? [secondary] : [], closed: collapsed ?? [] };
+    out = { ...rest, open: secondary && !(collapsed ?? []).includes(secondary) ? [secondary] : [] };
+  }
+  if ('closed' in out) {
+    out = { ...out };
+    delete out.closed;
   }
   return out;
 }
@@ -167,7 +174,7 @@ export function place(d, ids) {
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }
-  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), closed: (d.closed ?? []).filter((id) => live.has(id)), heights: unsize(d.heights, (id) => !live.has(id)) };
+  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), heights: unsize(d.heights, (id) => !live.has(id)) };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
   return untype(next);
 }
@@ -258,52 +265,40 @@ function untype(d) {
   return ok ? d : { ...d, typing: null };
 }
 
-// Whether the card of terminal `id` is open: typed into, kept open by the
-// owner, or a session that runs (`running`, lib/heat.mjs) and that the
-// owner has not closed.
-export function isOpen(d, id, running = false) {
-  return id === d.typing || d.open.includes(id) || (running && !(d.closed ?? []).includes(id));
+// Whether the card of terminal `id` is open: typed into, or kept open by
+// the owner. Whether its session runs has no say.
+export function isOpen(d, id) {
+  return id === d.typing || d.open.includes(id);
 }
 
 // Opt + N, or a card's chevron: the card at `place` opens, or closes.
-// `running`: its session runs, so it is open unless closed, and closing it
-// holds until its run ends (endRuns). Closing a card drops a height given
-// it; closing the card typed into gives the typing back to the stage, as
-// its head line cannot show what is typed.
-export function toggleOpen(d, place, running = false) {
+// Closing a card drops a height given it; closing the card typed into
+// gives the typing back to the stage, as its head line cannot show what
+// is typed.
+export function toggleOpen(d, place) {
   const id = idAt(d, place);
   if (id == null) return d;
-  const without = (l) => (l ?? []).filter((x) => x !== id);
-  if (isOpen(d, id, running)) return { ...d, open: without(d.open), closed: running ? [...without(d.closed), id] : without(d.closed), typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
-  return { ...d, open: [...without(d.open), id], closed: without(d.closed), moving: false };
+  const without = d.open.filter((x) => x !== id);
+  if (isOpen(d, id)) return { ...d, open: without, typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
+  return { ...d, open: [...without, id], moving: false };
 }
 
 // Caps + Return: the card typed into, open while typed into, is kept open
-// after, or no longer; without one, the terminal staged before this one
-// (as the stage key would bring back) opens or closes.
-export function keepOpen(d, running = false) {
+// after; one already kept closes at once, the typing going back to the
+// stage (toggleOpen). Without one, the terminal staged before this one (as
+// the stage key would bring back) opens or closes.
+export function keepOpen(d) {
   const id = d.typing;
-  if (id != null) {
-    const kept = d.open.includes(id);
-    const without = (l) => (l ?? []).filter((x) => x !== id);
-    return kept ? { ...d, open: without(d.open), said: 'closes when the typing leaves it' } : { ...d, open: [...d.open, id], closed: without(d.closed), said: 'kept open' };
-  }
+  if (id != null) return d.open.includes(id) ? toggleOpen(d, placeOfId(d, id)) : { ...d, open: [...d.open, id], said: 'kept open' };
   const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
   if (back == null) return { ...d, said: 'Caps + Return keeps the card typed into open, or opens the terminal staged before this one; there is neither' };
-  return toggleOpen(d, placeOfId(d, back), running);
+  return toggleOpen(d, placeOfId(d, back));
 }
 
 // A message sent from a card at rest opens it, and it stays open.
 export function sent(d, id) {
   if (!d.slots.includes(id) || d.open.includes(id)) return d;
-  return { ...d, open: [...d.open, id], closed: (d.closed ?? []).filter((x) => x !== id) };
-}
-
-// A closed running session opens again on its next run: once it no longer
-// runs (`running`, the ids that do), the close is forgotten.
-export function endRuns(d, running) {
-  const closed = (d.closed ?? []).filter((id) => running.includes(id));
-  return closed.length === (d.closed ?? []).length ? d : { ...d, closed };
+  return { ...d, open: [...d.open, id] };
 }
 
 // A new terminal (Cmd + t) opens as a card typed into, where it is; the
@@ -370,9 +365,9 @@ export function apply(d, a) {
       case 'move':
         return move(was, a.place);
       case 'open':
-        return toggleOpen(was, a.place, !!a.running);
+        return toggleOpen(was, a.place);
       case 'pin':
-        return keepOpen(was, !!a.running);
+        return keepOpen(was);
       case 'split':
         return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
       case 'height':

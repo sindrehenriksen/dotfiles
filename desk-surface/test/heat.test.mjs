@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, running, HOLD_MS } from '../lib/heat.mjs';
+import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, HOLD_MS } from '../lib/heat.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -125,16 +125,4 @@ test('a session not read yet keeps its group, and takes one at once when first r
   assert.equal(shown.a.group, 'running');
   shown = settle(shown, [card('a', null), card('b', 'warm')], NOW + 2000);
   assert.equal(shown.a.group, 'running');
-});
-
-test('running: a session mid-turn, asking or with work in the background; never a shell or an editor', () => {
-  const at = (heat, state = 'idle', kind = 'claude') => ({ kind, heat, state });
-  assert.equal(running(at('warm')), false);
-  assert.equal(running(at('cold')), false);
-  assert.equal(running(at(null, 'gone')), false);
-  assert.equal(running(at('running')), true);
-  assert.equal(running(at(null, 'working')), true);
-  assert.equal(running({ ...at('warm', 'permission'), needsYou: true }), true);
-  assert.equal(running(at(null, 'shell', 'shell')), false);
-  assert.equal(running(at(null, 'editing', 'editor')), false);
 });

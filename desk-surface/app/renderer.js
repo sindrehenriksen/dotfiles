@@ -773,7 +773,7 @@ let deskLib = null;
 import('../lib/desk.mjs')
   .then((m) => ((deskLib = m), draw()))
   .catch((e) => ($('status').textContent = `desk: ${e.message}`));
-const isOpen = (id, c) => (deskLib ? deskLib.isOpen(d, id, !!heat?.running(c)) : id === d.typing || d.open.includes(id));
+const isOpen = (id) => (deskLib ? deskLib.isOpen(d, id) : id === d.typing || d.open.includes(id));
 $('places').addEventListener('mousemove', () => (pointerAt = Date.now()));
 function columnOrder() {
   if (!heat) return d.slots.filter((id) => id != null);
@@ -809,8 +809,8 @@ function draftStart(text) {
 
 // A card's chevron, at the end of its head: what Opt + N does, by a click
 // (lib/desk.mjs, toggleOpen): an open card closes, a closed one opens.
-// Shown while the pointer is over the card, and always where the owner
-// chose against the default (kept open, or a running session closed).
+// Shown while the pointer is over the card, and always on a card the owner
+// keeps open.
 function foldMark(place, open, chosen) {
   const key = place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
   const tipText = open ? 'open: click to close' : 'closed: click to open';
@@ -952,9 +952,9 @@ function draw() {
     // Open: its terminal's screen, the open cards sharing the room; closed:
     // its head, and a session's last message (lib/desk.mjs, isOpen). One
     // gone with the holder has no screen to show, and shows what it said.
-    const open = isOpen(id, c);
+    const open = isOpen(id);
     const screen = open && c.state !== 'gone';
-    const chosen = d.open.includes(id) || !!d.closed?.includes(id);
+    const chosen = d.open.includes(id);
     cls.push(open ? 'open' : 'closed');
     if (typing) cls.push('typing');
     if (typing && d.moving) cls.push('moving');
