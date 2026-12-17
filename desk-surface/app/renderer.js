@@ -183,6 +183,7 @@ function wheel(id, term, e, card = null) {
   try {
     if (a.scroll) {
       term.scrollLines(a.scroll);
+      scrolling(id);
       if (card) scrolledBack.add(id);
     } else if (a.keys) term.input(a.keys, true);
     else {
@@ -221,6 +222,17 @@ $('places').addEventListener(
   },
   { capture: true, passive: false },
 );
+
+// The scrollbar shows while the wheel scrolls the scrollback, and fades a
+// second after (style.css, .scrolling).
+const scrollTimers = new Map();
+function scrolling(id) {
+  const t = terms.get(id);
+  if (!t) return;
+  t.el.classList.add('scrolling');
+  clearTimeout(scrollTimers.get(id));
+  scrollTimers.set(id, setTimeout(() => t.el.classList.remove('scrolling'), 1000));
+}
 
 // One log line per scroll gesture (events less than half a second apart):
 // what the device sent and the rows it made, so a scroll that feels wrong
