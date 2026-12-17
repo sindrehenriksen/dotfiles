@@ -29,9 +29,10 @@
 //                            what each did. The Caps chords are
 //                            Hammerspoon's, sent to the window on its
 //                            socket (app/main.mjs, capsKey); Caps + Return
-//                            keeps the card typed into open, or closes it
-//                            (action `pin`, lib/desk.mjs, keepOpen)
-//   Opt + place key          open that card, or close it (lib/desk.mjs,
+//                            pins or unpins the card typed into (action
+//                            `pin`, lib/desk.mjs, keepOpen)
+//   Opt + place key          open that card, or close it; the card typed
+//                            into, pin or unpin (lib/desk.mjs,
 //                            toggleOpen; action `open`). Taken here
 //                            before the page, so from a terminal too, and
 //                            never typed into it

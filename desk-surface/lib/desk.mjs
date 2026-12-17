@@ -13,10 +13,10 @@
 //   { slots: [id | null, ...]   the places, by position
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
-//     open:  [id, ...]          cards the owner opened (Opt + N, the
+//     open:  [id, ...]          cards the owner pinned open (Opt + N, the
 //                               chevron, Caps + Return, a message sent
 //                               from the card, a new terminal): kept open
-//                               until closed; saved
+//                               until unpinned; saved
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
@@ -30,6 +30,10 @@
 //     armedAgain: bool          the holder's confirmation was refused for a
 //                               session mid-turn and asks once more
 //     said:  text | null        what the last step did, for a moment
+//     pinNote: { id, what } | null
+//                               a card just pinned, unpinned or closed by
+//                               its key ('pinned' | 'unpinned' | 'closed'),
+//                               said over that card for a moment
 //     rung:  [id, ...]          cards whose terminal rang the bell off the
 //                               stage, marked until staged
 //     drops: { id: { files, texts } }
@@ -47,8 +51,10 @@
 //
 // A card is open (its terminal's screen, in its place in the column) or
 // closed (its head, and a session's last message): open while typed into,
-// and while the owner keeps it open (isOpen); a session running opens
-// nothing. Opening a card moves no card.
+// and while the owner keeps it pinned open (isOpen); a session running
+// opens nothing. Opening a card moves no card. The keys that open and
+// close a card only pin or unpin the one typed into: it stays open while
+// the typing is in it, and the typing never moves for them.
 //
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
@@ -265,33 +271,39 @@ function untype(d) {
   return ok ? d : { ...d, typing: null };
 }
 
-// Whether the card of terminal `id` is open: typed into, or kept open by
+// Whether the card of terminal `id` is open: typed into, or pinned open by
 // the owner. Whether its session runs has no say.
 export function isOpen(d, id) {
   return id === d.typing || d.open.includes(id);
 }
 
-// Opt + N, or a card's chevron: the card at `place` opens, or closes.
-// Closing a card drops a height given it; closing the card typed into
-// gives the typing back to the stage, as its head line cannot show what
-// is typed.
+// Opt + N, or a card's chevron: the card at `place` opens, pinned, or
+// closes, which drops a height given it. On the card typed into, which is
+// open while typed into, it pins or unpins (togglePin): closing that card
+// would send the typing elsewhere, out of the terminal being worked in.
 export function toggleOpen(d, place) {
   const id = idAt(d, place);
   if (id == null) return d;
+  if (id === d.typing) return togglePin(d, id);
   const without = d.open.filter((x) => x !== id);
-  if (isOpen(d, id)) return { ...d, open: without, typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
-  return { ...d, open: [...without, id], moving: false };
+  if (d.open.includes(id)) return { ...d, open: without, heights: unsize(d.heights, (x) => x === id), moving: false, pinNote: { id, what: 'closed' } };
+  return { ...d, open: [...without, id], moving: false, pinNote: { id, what: 'pinned' } };
 }
 
-// Caps + Return: the card typed into, open while typed into, is kept open
-// after; one already kept closes at once, the typing going back to the
-// stage (toggleOpen). Without one, the terminal staged before this one (as
-// the stage key would bring back) opens or closes.
+// The card typed into, pinned open or unpinned; unpinned, it stays open
+// while the typing is in it and closes once the typing leaves.
+function togglePin(d, id) {
+  const on = !d.open.includes(id);
+  return { ...d, open: on ? [...d.open, id] : d.open.filter((x) => x !== id), moving: false, pinNote: { id, what: on ? 'pinned' : 'unpinned' } };
+}
+
+// Caps + Return: the card typed into is pinned or unpinned (togglePin).
+// Without one, the terminal staged before this one (as the stage key would
+// bring back) opens or closes.
 export function keepOpen(d) {
-  const id = d.typing;
-  if (id != null) return d.open.includes(id) ? toggleOpen(d, placeOfId(d, id)) : { ...d, open: [...d.open, id], said: 'kept open' };
+  if (d.typing != null) return togglePin(d, d.typing);
   const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
-  if (back == null) return { ...d, said: 'Caps + Return keeps the card typed into open, or opens the terminal staged before this one; there is neither' };
+  if (back == null) return { ...d, said: 'Caps + Return pins the card typed into, or opens the terminal staged before this one; there is neither' };
   return toggleOpen(d, placeOfId(d, back));
 }
 
@@ -340,7 +352,7 @@ export function stageId(d, id) {
 // update, and any but its own chord an armed close. The restart, the
 // update, a new terminal and a close are the window's to run.
 export function apply(d, a) {
-  const was = { ...d, said: null };
+  const was = { ...d, said: null, pinNote: null };
   const next = (() => {
     switch (a.type) {
       case 'arm':

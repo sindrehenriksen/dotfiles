@@ -575,7 +575,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
     `Opt + ${N}: open / close`,
-    `${esc(pinKey)}: keep open`,
+    `${esc(pinKey)}: pin / unpin`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
     ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
@@ -808,13 +808,47 @@ function draftStart(text) {
 }
 
 // A card's chevron, at the end of its head: what Opt + N does, by a click
-// (lib/desk.mjs, toggleOpen): an open card closes, a closed one opens.
-// Shown while the pointer is over the card, and always on a card the owner
-// keeps open.
-function foldMark(place, open, chosen) {
+// (lib/desk.mjs, toggleOpen): an open card closes, a closed one opens, and
+// the card typed into is pinned or unpinned. Solid (▼) is pinned open,
+// hollow (▽) the card typed into while unpinned, open only while the
+// typing is in it. Shown while the pointer is over the card, and always on
+// a pinned card and the card typed into.
+function foldMark(place, open, chosen, typing) {
   const key = place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
-  const tipText = open ? 'open: click to close' : 'closed: click to open';
-  return `<span class="fold${chosen ? ' on' : ''}" data-fold data-tip="${esc(tipText + key)}">${open ? '▾' : '▸'}</span>`;
+  const tipText = typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : open ? 'open: click to close' : 'closed: click to open';
+  const mark = typing && !chosen ? '▽' : open ? '▼' : '▶';
+  return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
+}
+
+// A pin, an unpin or a close by its key (lib/desk.mjs, pinNote), said in
+// the middle of its card for a moment, in the look and timing of the
+// notice Cmd + Opt + r shows over a Ghostty tab (Hammerspoon's hs.alert in
+// its default style, hammerspoon/init.lua): white on 75% black in a white
+// outline, two seconds, fading in and out over 0.15 s. Its text is sized
+// for a card rather than a screen. It sits over the card rather than in
+// it, so a closed card's head-sized box shows it whole, and takes no
+// pointer and never the focus.
+const PIN_WORDS = { pinned: 'Pinned: stays open', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed' };
+const PIN_NOTE_MS = 2000;
+let pinShown = null;
+let pinTimer = null;
+function pinNote() {
+  const el = $('pin-note');
+  const n = d.pinNote;
+  const card = n && cardEls.get(n.id)?.el;
+  const left = n ? d.pinNoteAt + PIN_NOTE_MS - Date.now() : 0;
+  if (!card || !PIN_WORDS[n.what] || left <= 0) return void el.classList.remove('on');
+  if (pinShown !== d.pinNoteAt) {
+    pinShown = d.pinNoteAt;
+    el.textContent = PIN_WORDS[n.what];
+    clearTimeout(pinTimer);
+    pinTimer = setTimeout(() => el.classList.remove('on'), left);
+  }
+  const box = card.getBoundingClientRect();
+  el.style.maxWidth = `${Math.max(160, box.width - 24)}px`;
+  el.style.left = `${box.left + box.width / 2}px`;
+  el.style.top = `${box.top + box.height / 2}px`;
+  el.classList.add('on');
 }
 
 // A tip, shown at once on hover over anything with `data-tip` (a warmth dot,
@@ -977,7 +1011,7 @@ function draw() {
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
     const st = typing ? 'typing here' : LABEL[c.state] || c.state;
-    const fold = foldMark(place, open, chosen);
+    const fold = foldMark(place, open, chosen, typing);
     if (c.kind === 'shell' || c.kind === 'editor') {
       const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
       const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${fold}</div>`;
@@ -998,6 +1032,7 @@ function draw() {
     measureCards();
     fitCardHeads();
   }
+  pinNote();
 }
 
 // The cards, kept by their terminal's id: each is changed only where its

@@ -179,24 +179,40 @@ test('any number of cards open; opening one moves nothing', () => {
   assert.deepEqual(d.slots, ['a', 'b', 'c', 'd']);
 });
 
-test('closing the card typed into gives the typing back to the stage; a closed card is open while typed into', () => {
+test('Opt + N on the card typed into pins or unpins it, never closing it or moving the typing; a closed card is open while typed into', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
   assert.equal(isOpen(d, 'b'), true);
   d = apply(d, { type: 'open', place: 2 });
-  assert.deepEqual([d.open, d.typing], [[], null]);
-  d = apply(d, { type: 'type', place: 2 });
+  assert.deepEqual([d.open, d.typing, d.stage, d.pinNote], [['b'], 'b', 'a', { id: 'b', what: 'pinned' }]);
+  d = apply(d, { type: 'open', place: 2 });
+  assert.deepEqual([d.open, d.typing, d.stage, d.pinNote], [[], 'b', 'a', { id: 'b', what: 'unpinned' }]);
   assert.equal(isOpen(d, 'b'), true);
   assert.equal(isOpen(apply(d, { type: 'untype' }), 'b'), false);
 });
 
-test('Caps + Return keeps the card typed into open after the typing leaves; on one kept, it closes at once and the typing goes to the stage', () => {
+test('Opt + N on a card not typed into opens it pinned, or closes it, the typing staying where it is', () => {
+  let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
+  d = apply(d, { type: 'open', place: 3 });
+  assert.deepEqual([d.open, d.typing, d.pinNote], [['c'], 'b', { id: 'c', what: 'pinned' }]);
+  assert.equal(isOpen(d, 'c'), true);
+  d = apply(d, { type: 'open', place: 3 });
+  assert.deepEqual([d.open, d.typing, d.pinNote], [[], 'b', { id: 'c', what: 'closed' }]);
+  assert.equal(isOpen(d, 'c'), false);
+  // What was said goes with the next action.
+  assert.equal(apply(d, { type: 'strip' }).pinNote, null);
+});
+
+test('Caps + Return pins the card typed into; on a pinned one it unpins, the typing stays, and the card closes once the typing leaves', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b', heights: { b: 1 } };
   d = apply(d, { type: 'pin' });
-  assert.deepEqual([d.open, d.typing, d.said], [['b'], 'b', 'kept open']);
+  assert.deepEqual([d.open, d.typing, d.said, d.pinNote], [['b'], 'b', null, { id: 'b', what: 'pinned' }]);
   assert.equal(isOpen(apply(d, { type: 'untype' }), 'b'), true);
   d = apply(d, { type: 'pin' });
-  assert.deepEqual([d.open, d.typing, d.stage, d.heights], [[], null, 'a', {}]);
-  assert.equal(isOpen(d, 'b'), false);
+  assert.deepEqual([d.open, d.typing, d.stage, d.heights, d.pinNote], [[], 'b', 'a', { b: 1 }, { id: 'b', what: 'unpinned' }]);
+  assert.equal(isOpen(d, 'b'), true);
+  // The typing moving elsewhere, to another card or the stage, closes it.
+  assert.equal(isOpen(apply(d, { type: 'type', place: 3 }), 'b'), false);
+  assert.equal(isOpen(apply(d, { type: 'untype' }), 'b'), false);
   // On the stage: the terminal staged before opens, or closes.
   const back = { ...desk(['a', 'b', 'c'], 'a'), back: 'c' };
   assert.deepEqual(apply(back, { type: 'pin' }).open, ['c']);
@@ -461,7 +477,9 @@ test('a height needs a card typed into, and goes when the card closes or its ter
   const d = desk(['a', 'b', 'c']);
   assert.match(apply(d, { type: 'height', dir: 1 }).said, /type into one first/);
   const sized = { ...d, heights: { b: 2, c: 1 } };
-  assert.deepEqual(toggleOpen({ ...sized, typing: 'b', open: ['b'] }, 2).heights, { c: 1 });
+  assert.deepEqual(toggleOpen({ ...sized, open: ['b'] }, 2).heights, { c: 1 });
+  // Unpinning the card typed into leaves it open, and its height with it.
+  assert.deepEqual(toggleOpen({ ...sized, typing: 'b', open: ['b'] }, 2).heights, { b: 2, c: 1 });
   assert.deepEqual(place(sized, ['a', 'b']).heights, { b: 2 });
 });
 

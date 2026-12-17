@@ -99,9 +99,9 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
 .card.typing, #stage-wrap.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
-.fold { flex: none; color: var(--dim); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; visibility: hidden; }
+.fold { flex: none; color: var(--dim); font-size: 10px; line-height: 1; padding: 0 2px; cursor: pointer; visibility: hidden; }
 .card:hover .fold, .fold.on { visibility: visible; }
-.fold:hover { color: var(--fg); }
+.fold:hover, .fold.pinned { color: var(--fg); }
 .typing .st { color: var(--typing); }
 .card.fresh .now { animation: catch 1.2s ease-out 2; }
 @keyframes catch { from { background: var(--ask); color: #000; } to { background: transparent; } }
@@ -182,3 +182,6 @@ footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; c
 /* A tip, shown at once on hover (app/renderer.js, tip). */
 #tip { position: fixed; z-index: 10; max-width: 380px; padding: 3px 7px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 12px; pointer-events: none; }
 #tip[hidden] { display: none; }
+/* Hammerspoon's hs.alert in its default style (renderer.js, pinNote). */
+#pin-note { position: fixed; z-index: 9; transform: translate(-50%, -50%); width: max-content; padding: 10px 22px; background: rgba(0, 0, 0, 0.75); color: #fff; border: 2px solid #fff; border-radius: 22px; font: 22px/1.25 -apple-system, system-ui, sans-serif; text-align: center; pointer-events: none; user-select: none; opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s 0.15s; }
+#pin-note.on { opacity: 1; visibility: visible; transition: opacity 0.15s; }

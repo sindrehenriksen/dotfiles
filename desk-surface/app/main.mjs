@@ -311,6 +311,8 @@ function sendScreen() {
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
+  // When a pin was said, so the page shows it over its card for a moment.
+  if (next.pinNote && next.pinNote !== was.pinNote) next = { ...next, pinNoteAt: Date.now() };
   d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }));
   save();
   toPage('desk', d);
@@ -578,8 +580,8 @@ function act(a, via) {
 //   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs);
 //                        { edge: true } where nothing lies that way, and
 //                        Hammerspoon moves the window focus instead
-//   { key: 'open' }      Caps + Return: keep the card typed into open, or
-//                        close one kept (lib/desk.mjs, keepOpen)
+//   { key: 'open' }      Caps + Return: pin or unpin the card typed into
+//                        (lib/desk.mjs, keepOpen)
 //   { key: 'stage' }     Caps + Shift + Return: the stage key (lib/desk.mjs,
 //                        swap)
 //   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
