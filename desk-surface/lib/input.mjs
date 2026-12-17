@@ -85,6 +85,13 @@ export function wheelAction(rows, { mouse, alternate, appCursor }) {
 const WHEEL = /^(?:\x1b\[<(?:6[4-9]|[78]\d|9[0-5]);\d+;\d+M|\x1b\[(?:9[6-9]|1[01]\d|12[0-7]);\d+;\d+M|\x1b\[M[\x60-\x7f][\x21-\uffff][\x21-\uffff]|\x1b[[O][AB])+$/;
 export const isWheelData = (data) => typeof data === 'string' && WHEEL.test(data);
 
+// Whether `data` is a mouse report, any button, in the SGR, urxvt or X10
+// encoding: what a press or a move over a terminal sends a program that
+// asked for the mouse. A press on a card not typed into only types into it,
+// so its reports go nowhere (app/renderer.js).
+const MOUSE = /^(?:\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[\d+;\d+;\d+M|\x1b\[M[\x20-\uffff]{3})+$/;
+export const isMouseReport = (data) => typeof data === 'string' && MOUSE.test(data);
+
 // A drop, as Ghostty 1.4 takes one (NSPasteboard.getOpinionatedStringContents
 // and Ghostty.Shell.escape): each file as its path with a backslash before
 // every character a shell reads specially, several joined by one space and

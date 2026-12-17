@@ -80,10 +80,9 @@ body:not(.cmd) .xterm.xterm-cursor-pointer, body:not(.cmd) .xterm .xterm-cursor-
 body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .xterm.enable-mouse-events .xterm-cursor-pointer { cursor: default; }
 /* Claude Code with the mouse on opens a link on a plain click. */
 .term.claude .xterm.enable-mouse-events.xterm-cursor-pointer, .term.claude .xterm.enable-mouse-events .xterm-cursor-pointer { cursor: pointer !important; }
-.card.typing a.link { color: inherit; text-decoration: underline dotted; cursor: pointer; }
-/* The terminal of the card typed into: laid out, so it can take focus, and
-   never seen; the card shows what it holds. */
-.term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
+/* A terminal staged at its card's size: laid out, so it can take focus, and
+   never seen until it has drawn at the stage's (app/renderer.js, show). */
+#stage > .term.typing:not(.on) { display: block; opacity: 0; pointer-events: none; z-index: -1; }
 
 /* The card column fills its height: the open cards share it evenly, each
    showing its terminal's screen; a closed card is as tall as its head (and
@@ -130,19 +129,16 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .heat.cold { border: 1px solid var(--dim); }
 #stage-head .heat-say { font-size: 12px; }
 .card.group-start { margin-top: 6px; }
-.tail { flex: 1; min-height: 0; overflow: hidden; margin-top: 3px; padding-top: 4px; border-top: 1px solid var(--line); font: 12px/1.35 var(--font); color: #c9c2b4; white-space: pre-wrap; word-break: break-word; display: flex; flex-direction: column; justify-content: flex-end; }
-
-/* A card's live view of its screen: the rows as the terminal has them, drawn
-   for the card (app/renderer.js, liveHtml), from the top, in the stage's
-   theme and the colours and attributes of each cell (lib/cells.mjs); a row
-   wider than the card, before its pty has taken the card's size, is cut.
-   A character two cells wide takes two cells. */
-.tail.live { justify-content: flex-start; white-space: pre; word-break: normal; padding: 4px 6px; border-top: none; border-radius: 4px; background: var(--term); color: var(--term-fg, var(--typing)); }
-.tail.live > div { flex: none; overflow: hidden; }
-.tail.live .w2 { display: inline-block; width: 2ch; vertical-align: top; }
-.tail.live .cur { background: var(--typing) !important; color: var(--term) !important; opacity: 1 !important; }
-/* A selection in a card (app/renderer.js, startSelect), in the theme's
-   selection colours as on the stage. */
+/* An open card's screen: the same xterm.js terminal the stage shows, its
+   element moved into the card (app/renderer.js, placeTerms), hidden until
+   it has drawn at the card's size. */
+.card > .live { flex: 1; min-height: 0; position: relative; overflow: hidden; margin-top: 3px; border-radius: 4px; background: var(--term); }
+/* Held at the bottom: a terminal taller than its card (at least 5 rows, as
+   on the stage) shows its last rows, where the prompt is. */
+.live > .term { inset: auto 6px 4px 6px; display: block; }
+.live > .term.hold { visibility: hidden; }
+/* A selection in a card's own lines (app/renderer.js, startSelect), in the
+   theme's selection colours as on the stage. */
 .card ::selection { background: var(--sel-bg, #504945); }
 .kept { color: var(--ask); }
 

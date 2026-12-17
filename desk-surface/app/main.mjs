@@ -6,7 +6,7 @@
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
 //   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3] [--live]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
-//                         [--after ms] [--frames DIR] [--clipboard ROW] [--copy] [--paste TEXT]
+//                         [--after ms] [--frames DIR] [--frame-times MS] [--clipboard ROW] [--copy] [--paste TEXT]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
 //
 // The state dir defaults to ~/.local/state/desk-surface (lib/client.mjs).
@@ -28,7 +28,7 @@
 // before-input-event sees them as typed), which needs no focus; Click:x:y
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
 // click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
-// pointer moved there, Drag:x:y:x2:y2 a drag), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// pointer moved there, Drag:x:y:x2:y2 a drag, DblDrag:x:y:x2:y2 one by words), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck); --copy copies as Cmd + c does, into a clipboard of its
@@ -1153,16 +1153,23 @@ async function press(spec) {
     return;
   }
   // Drag:x:y:x2:y2, a press at x:y, the pointer moved to x2:y2 with the
-  // button held, and its release there.
-  if (spec.startsWith('Drag:')) {
-    const [x, y, x2, y2] = spec.slice(5).split(':').map(Number);
+  // button held, and its release there; DblDrag:x:y:x2:y2 the same from
+  // the second press of a double click (a selection by words).
+  if (spec.startsWith('Drag:') || spec.startsWith('DblDrag:')) {
+    const [x, y, x2, y2] = spec.slice(spec.indexOf(':') + 1).split(':').map(Number);
+    const clickCount = spec.startsWith('Dbl') ? 2 : 1;
     win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
-    win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    if (clickCount === 2) {
+      win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      win.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount });
     for (let i = 1; i <= 8; i++) {
       await new Promise((r) => setTimeout(r, 15));
       win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(x + ((x2 - x) * i) / 8), y: Math.round(y + ((y2 - y) * i) / 8), button: 'left', modifiers: ['leftButtonDown'] });
     }
-    win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount: 1 });
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount });
     return;
   }
   // Hover:x:y, the pointer moved there.
@@ -1317,9 +1324,31 @@ async function takeShot() {
       where.saved = JSON.parse(fs.readFileSync(deskFile, 'utf8')).win ?? null;
     }
   }
+  // --frame-times MS: how smoothly the page draws over MS, from its
+  // animation frames (the gaps between them, in ms) and the tasks that held
+  // its main thread over 50 ms.
+  const frames = opt['frame-times']
+    ? await win.webContents.executeJavaScript(`new Promise((done) => {
+        const gaps = [];
+        let long = 0, longMs = 0, last = performance.now();
+        const po = new PerformanceObserver((l) => { for (const e of l.getEntries()) { long++; longMs += e.duration; } });
+        po.observe({ entryTypes: ['longtask'] });
+        const end = last + ${Number(opt['frame-times'])};
+        const tick = (t) => {
+          gaps.push(t - last);
+          last = t;
+          if (t < end) return requestAnimationFrame(tick);
+          po.disconnect();
+          gaps.sort((a, b) => a - b);
+          const at = (q) => Math.round(gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))] * 10) / 10;
+          done({ frames: gaps.length, p50: at(0.5), p95: at(0.95), max: at(1), longTasks: long, longMs: Math.round(longMs), visibleTerms: document.querySelectorAll('.live > .term').length });
+        };
+        requestAnimationFrame(tick);
+      })`)
+    : null;
   const img = await win.webContents.capturePage();
   fs.writeFileSync(shot, img.toPNG());
-  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}), ...(clip ? { clipboard: clip } : {}), ...(copy ? { copy } : {}), ...(paste ? { paste } : {}) }));
+  console.log(JSON.stringify({ shot, size: img.getSize(), ...(where ? { where } : {}), ...(clip ? { clipboard: clip } : {}), ...(copy ? { copy } : {}), ...(paste ? { paste } : {}), ...(frames ? { frames } : {}) }));
   app.quit();
 }
 

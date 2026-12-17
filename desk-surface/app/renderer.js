@@ -1,6 +1,6 @@
 // The page: one xterm.js terminal per hosted terminal, fed by the server's
-// view of its pty, the staged one shown; and a card per terminal, in its
-// numbered place. It
+// view of its pty, shown on the stage or in its open card, the same
+// terminal either way; and a card per terminal, in its numbered place. It
 // decides nothing: the desk (places, stage, open cards, the card typed into)
 // comes from the main process, and keys the window binds never reach this
 // page. Typing goes to the page terminal it is for, the staged one or the
@@ -47,7 +47,7 @@ const termOptions = () => ({
 // held, and always where a plain click opens it (style.css, .cmd, .claude).
 const plainOpens = (e) => {
   const el = e.target?.closest?.('.term');
-  for (const [id, t] of terms) if (t.el === el) return cards.get(id)?.kind === 'claude' && t.term.modes.mouseTrackingMode !== 'none';
+  for (const [id, t] of terms) if (t.el === el) return (id === d.stage || id === d.typing) && cards.get(id)?.kind === 'claude' && t.term.modes.mouseTrackingMode !== 'none';
   return false;
 };
 const openLink = (e, uri, kind) => (e.metaKey || (!e.ctrlKey && !e.altKey && !e.shiftKey && plainOpens(e))) && window.desk.openLink(uri, kind);
@@ -92,14 +92,12 @@ window.desk.on('look', (l) => {
   root.setProperty('--term', l.theme.background);
   root.setProperty('--term-fg', l.theme.foreground);
   root.setProperty('--sel-bg', l.theme.selectionBackground ?? '#504945');
-  shades = null;
   root.setProperty('--font', fontCss());
   // Ghostty draws glyphs without the font smoothing that thickens them,
   // unless font-thicken asks for it; Chromium thickens unless told not to.
   root.setProperty('--smoothing', l.fontThicken ? 'auto' : 'antialiased');
   for (const [k, v] of Object.entries(l.padding)) root.setProperty(`--pad-${k}`, `${v}px`);
   for (const { term } of terms.values()) Object.assign(term.options, termOptions());
-  cardCell = null;
   measure();
   measureCardsSoon();
 });
@@ -118,8 +116,13 @@ function termFor(id) {
   if (window.UnicodeGraphemesAddon) term.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   withLigatures(term);
   if (window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(e, uri, 'text')));
-  // What the wheel sends a card's terminal goes its own way (cardWheel).
-  term.onData((data) => (wheeling === id ? window.desk.wheelInput(id, data) : window.desk.input(id, data)));
+  // What the wheel sends goes its own way (wheel). A click on a card not
+  // typed into only types into it: its mouse reports go nowhere.
+  term.onData((data) => {
+    if (wheeling === id) return window.desk.wheelInput(id, data);
+    if (id !== d.stage && id !== d.typing && input?.isMouseReport(data)) return;
+    window.desk.input(id, data);
+  });
   term.attachCustomKeyEventHandler((e) => {
     const data = input?.keyData(e, cards.get(id)?.kind);
     if (data == null) return true;
@@ -132,96 +135,68 @@ function termFor(id) {
     // What a program writes after a resize is its redraw at the new size;
     // the frame after it is the one to show.
     if (settling.has(id)) requestAnimationFrame(() => settled(id));
-    if (live.has(id)) fillLiveSoon();
   });
   // Copy-on-select, as Ghostty's copy-on-select says.
   // Not a find's match, which is selected to be shown.
-  term.onSelectionChange(() => look?.copyOnSelect && finding?.id !== id && term.hasSelection() && window.desk.copy(term.getSelection()));
+  term.onSelectionChange(() => {
+    if (!term.hasSelection()) return;
+    selectedTerm = id;
+    if (look?.copyOnSelect && finding?.id !== id) window.desk.copy(term.getSelection());
+  });
   let search = null;
   if (window.SearchAddon) {
     search = new SearchAddon.SearchAddon();
     term.loadAddon(search);
     search.onDidChangeResults((r) => finding?.id === id && found(r));
   }
-  t = { term, el, search };
+  t = { term, el, search, fresh: false };
   terms.set(id, t);
   if (id === d.stage || id === d.typing) show();
+  placeTerms();
   measure();
   return t;
 }
 
 // The wheel and the trackpad scroll as far as they do in Ghostty, in each of
-// its three ways (lib/input.mjs). A wheel report goes through xterm.js's own
-// encoder, for the encoding the program asked for; that and the pointer's
-// cell are internal API, as cellSize's cell is, and without them the event
-// stays xterm.js's. Sideways and Shift scrolling stay xterm.js's too.
-// A card drawn as its terminal's screen (a shell's, an editor's, a Claude
-// Code session's typed into) scrolls the same way (`card`: its live view),
-// the pointer's cell read off the view; what that sends its program goes by
+// its three ways (lib/input.mjs), on the stage and in an open card alike. A
+// wheel report goes through xterm.js's own encoder, for the encoding the
+// program asked for; that and the pointer's cell are internal API, as
+// cellSize's cell is, and without them the event stays xterm.js's.
+// Sideways and Shift scrolling stay xterm.js's too. What it sends goes by
 // `wheeling`, which the main process takes for any terminal running, held
-// to wheel reports and arrow keys (lib/input.mjs, isWheelData). Typing and
-// the stage stay where they were.
+// to wheel reports and arrow keys (lib/input.mjs, isWheelData), so a card
+// not typed into scrolls too. Typing and the stage stay where they were.
 const wheelLeft = new Map();
 let wheeling = null;
-const scrolledBack = new Set();
-function wheel(id, term, e, card = null) {
+function wheel(id, term, e) {
   if (!input || e.shiftKey || !e.deltaY) return;
   const core = term._core;
   const mouse = term.modes.mouseTrackingMode !== 'none';
-  if (mouse && !(core?.coreMouseService?.triggerMouseEvent && (card || core._mouseService?.getMouseReportCoords))) return;
-  const cell = card ? cardCell?.height : cellSize(term).height;
+  if (mouse && !(core?.coreMouseService?.triggerMouseEvent && core._mouseService?.getMouseReportCoords)) return;
+  const cell = cellSize(term).height;
   if (!(cell > 0)) return;
   e.preventDefault();
   e.stopPropagation();
-  const rows = card ? Math.min(term.rows, cardFits.get(id)?.rows ?? term.rows) : term.rows;
-  const r = input.wheelRows(wheelLeft.get(id) ?? 0, e, { cell, dpr: window.devicePixelRatio || 1, scroll: look?.scroll, rows });
+  const r = input.wheelRows(wheelLeft.get(id) ?? 0, e, { cell, dpr: window.devicePixelRatio || 1, scroll: look?.scroll, rows: term.rows });
   wheelLeft.set(id, r.pending);
   const a = input.wheelAction(r.rows, { mouse, alternate: term.buffer.active.type === 'alternate', appCursor: term.modes.applicationCursorKeysMode });
-  gesture(e, r.rows, mouse ? 'reports' : a?.keys ? 'keys' : 'scrollback', cell, card ? 'card' : 'stage');
+  gesture(e, r.rows, mouse ? 'reports' : a?.keys ? 'keys' : 'scrollback', cell, id === onStage ? 'stage' : 'card');
   if (!a) return;
-  wheeling = card ? id : null;
+  wheeling = id;
   try {
     if (a.scroll) {
       term.scrollLines(a.scroll);
       scrolling(id);
-      if (card) scrolledBack.add(id);
     } else if (a.keys) term.input(a.keys, true);
     else {
-      const at = card ? cardCellAt(id, term, card, e) : core._mouseService.getMouseReportCoords(e, core.screenElement);
+      const at = core._mouseService.getMouseReportCoords(e, core.screenElement);
       if (!at) return;
       for (let i = 0; i < a.reports; i++) core.coreMouseService.triggerMouseEvent({ col: at.col, row: at.row, x: at.x, y: at.y, button: 4, action: a.up ? 0 : 1, ctrl: e.ctrlKey, alt: e.altKey, shift: false });
     }
   } finally {
     wheeling = null;
   }
-  if (card) fillLiveSoon();
 }
-
-// The terminal cell under the pointer in a card's live view, as
-// getMouseReportCoords gives it on the stage: 0-based, with its px.
-function cardCellAt(id, term, el, e) {
-  if (!cardCell) return null;
-  const box = el.getBoundingClientRect();
-  const cs = getComputedStyle(el);
-  const x = Math.max(0, e.clientX - box.left - parseFloat(cs.paddingLeft));
-  const y = Math.max(0, e.clientY - box.top - parseFloat(cs.paddingTop));
-  const col = Math.min(term.cols - 1, Math.floor(x / cardCell.width));
-  const row = Math.min(term.rows - 1, Math.floor(y / cardCell.height) + (liveStart.get(id) ?? 0));
-  return { col, row, x, y };
-}
-
-// The wheel over a card. A Claude Code session's summary card, not typed
-// into, shows no screen to scroll: the wheel does nothing there (click it,
-// or stage it, for its screen).
-$('places').addEventListener(
-  'wheel',
-  (e) => {
-    const live = e.target.closest?.('[data-live]');
-    const t = live && terms.get(live.dataset.live);
-    if (t) wheel(live.dataset.live, t.term, e, live);
-  },
-  { capture: true, passive: false },
-);
 
 // The scrollbar shows while the wheel scrolls the scrollback, and fades a
 // second after (style.css, .scrolling).
@@ -379,9 +354,35 @@ function show() {
     t.el.classList.toggle('on', id === onStage);
     t.el.classList.toggle('typing', id === d.typing || (id === d.stage && id !== onStage));
   }
+  placeTerms();
   // Shown after being hidden: draw what was written meanwhile.
   const t = terms.get(onStage);
   if (t) t.term.refresh(0, t.term.rows - 1);
+  focusTyping();
+}
+
+// Each terminal where it is shown: the one on the stage there, one whose
+// card is open in its card, the rest in the stage, unseen (the staged one
+// still at its card's size laid out to take the typing, style.css). The
+// element moves, the terminal stays: what a card shows, and how it takes
+// the mouse, the wheel, a selection and links, is the stage's by
+// construction. A terminal coming into a card is hidden until it has
+// drawn at the card's size (cardHolds).
+function placeTerms() {
+  let moved = false;
+  for (const [id, t] of terms) {
+    const view = id !== onStage ? cardEls.get(id)?.view : null;
+    const to = view ?? $('stage');
+    if (t.el.parentElement === to) continue;
+    to.appendChild(t.el);
+    t.fresh = !!view;
+    t.placedAt = Date.now();
+    t.el.classList.toggle('carded', !!view);
+    moved = true;
+  }
+  if (!moved) return;
+  holdCards();
+  // Moving a focused terminal's element takes the focus off it.
   focusTyping();
 }
 
@@ -490,7 +491,7 @@ window.desk.on('sizes', (m) => {
     term.resize(z.cols, z.rows);
     resizedHere(id);
   }
-  fillLiveSoon();
+  holdCards();
   if (d.stage !== onStage) show();
 });
 
@@ -650,85 +651,16 @@ function moveLine() {
   return `<span class="say">${esc(d.said)}</span>`;
 }
 
-// A card's live view of its terminal's screen, from this page's own terminal
-// for it. Its pty is drawn for the card (lib/stage.mjs, ptySize), so the
-// view is the screen row for row, from the top, as the card's size fits it:
-// an editor's lines wrapped where it wrapped them, a shell's last lines, a
-// Claude Code session typed into with its prompt box at the bottom. Until
-// the pty has taken the card's size, or for one that cannot (it ended), the
-// rows shown are those around the cursor, cut at the card's edge. Filled in
-// by fillLive, apart from the card's own drawing, so that a keystroke
-// redraws only this. The ids of the cards that show one:
+// The ids of the open cards that show their terminal's screen (putCards).
 const live = new Set();
-// The screen row each live view starts at, for the wheel's cell.
-const liveStart = new Map();
-
-function liveHtml(id, fits) {
-  const term = terms.get(id)?.term;
-  if (!term) return '<span class="dim">not running</span>';
-  const b = term.buffer.active;
-  const cy = b.cursorY;
-  const links = d.typing === id && cards.get(id)?.kind === 'claude';
-  const shown = Math.max(1, Math.min(term.rows, fits?.rows ?? term.rows));
-  // Each row in the colours and attributes the stage draws it with
-  // (lib/cells.mjs); until that has loaded, its text.
-  const row = (y, cursor = null) => {
-    const l = b.getLine(y);
-    if (!l) return '<div> </div>';
-    if (cells) return `<div>${cells.rowHtml(l, { theme: look?.theme, colours: colours(), cursor, links, cols: term.cols }) || ' '}</div>`;
-    const t = l.translateToString(true);
-    return `<div>${t ? esc(t) : ' '}</div>`;
-  };
-  // Scrolled back by the wheel over the card (a shell's scrollback): the
-  // viewport's last rows, without the cursor, until it is at the bottom
-  // again; typing brings it there.
-  if (b.viewportY >= b.baseY) scrolledBack.delete(id);
-  else if (scrolledBack.has(id)) {
-    liveStart.set(id, term.rows - shown);
-    const rows = [];
-    for (let k = 0; k < shown; k++) rows.push(row(b.viewportY + term.rows - shown + k));
-    return rows.join('');
-  }
-  // As low on the screen as still shows the cursor: the whole screen when
-  // it fits the card.
-  let last = term.rows - 1;
-  while (last > cy && !b.getLine(b.baseY + last)?.translateToString(true).trim()) last--;
-  const start = Math.max(0, Math.min(cy, last - shown + 1));
-  liveStart.set(id, start);
-  const out = [];
-  for (let y = start; y < start + shown; y++) out.push(row(b.baseY + y, y === cy && d.typing === id ? b.cursorX : null));
-  return out.join('');
-}
-
-// The page's own copy of the theme's 256 colours, made again when the look
-// changes.
-let cells = null;
-let shades = null;
-const colours = () => (shades ??= cells.palette(look?.theme));
-import('../lib/cells.mjs')
-  .then((m) => ((cells = m), fillLiveSoon()))
-  .catch((e) => ($('status').textContent = `cells: ${e.message}`));
-
-function fillLive() {
-  const sel = selectedIn();
-  for (const el of document.querySelectorAll('[data-live]')) {
-    // Redrawn, a view would lose a selection in it: it waits until the
-    // selection has gone.
-    if (holding(el.dataset.live) || sel?.contains(el) || el.contains(sel)) continue;
-    const html = liveHtml(el.dataset.live, cardFits.get(el.dataset.live));
-    if (el.dataset.html === html) continue;
-    el.dataset.html = html;
-    el.innerHTML = html;
-  }
-}
 
 // A terminal changing size shows its last frame until its program has
-// drawn at the new size, on the stage and in a card alike: in between, the
-// page's terminal holds the old screen cut or padded to the new size, and
-// a card coming to show its screen has the stage's size until its pty takes
-// the card's. Without this, each step was a frame of its own, a flash on
-// every change of typing or staging. A card with no frame yet stays empty
-// meanwhile. `settling`: terminals resized here whose program has not
+// drawn at the new size, on the stage: in between, the page's terminal
+// holds the old screen cut or padded to the new size. Without this, each
+// step was a frame of its own, a flash on every change of typing or
+// staging. A terminal coming into a card has the stage's size until its pty
+// takes the card's, and is hidden until it has drawn at it (cardHolds);
+// one already in its card shows its resize as a terminal does. `settling`: terminals resized here whose program has not
 // written since, each until it does or SETTLE_MS has passed. `waiting`:
 // cards showing their screen whose terminal is not yet at the card's size,
 // since when, given up after WAIT_MS (a pty that cannot take it, ended).
@@ -744,7 +676,7 @@ function settled(id) {
   if (!settling.has(id)) return;
   clearTimeout(settling.get(id));
   settling.delete(id);
-  fillLiveSoon();
+  holdCards();
   if (id === d.stage && id !== onStage) show();
 }
 function holding(id) {
@@ -756,42 +688,43 @@ function holding(id) {
   if (!t || !want || c?.state === 'exited' || c?.state === 'gone' || (t.cols === want.cols && t.rows === want.rows)) return void waiting.delete(id);
   if (!waiting.has(id)) {
     waiting.set(id, Date.now());
-    setTimeout(fillLiveSoon, WAIT_MS + 20);
+    setTimeout(holdCards, WAIT_MS + 20);
   }
   return Date.now() - waiting.get(id) < WAIT_MS;
 }
-let liveFrame = null;
-const fillLiveSoon = () => (liveFrame ??= requestAnimationFrame(() => ((liveFrame = null), fillLive())));
-
-// The columns and rows each live view fits, measured once the cards are
-// drawn or the column changes size, and sent to the main process, which
-// gives the pty that size when its card is where it is shown. A pty is
-// given at least 20 columns and 5 rows, as on the stage (lib/stage.mjs,
-// fit); a smaller view shows the rows around the cursor.
-const cardFits = new Map();
-const cardSize = (fits) => ({ cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) });
-let cardCell = null;
-let cardsSent = null;
-function liveCell(el) {
-  const probe = document.createElement('div');
-  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
-  probe.textContent = 'W'.repeat(100);
-  el.appendChild(probe);
-  const r = probe.getBoundingClientRect();
-  const lh = parseFloat(getComputedStyle(probe).lineHeight);
-  probe.remove();
-  return { width: r.width / 100, height: Number.isFinite(lh) ? lh : r.height };
+// A terminal new to its card stays hidden while it holds, or until its card
+// has been measured, at most WAIT_MS; from then on it shows as it changes.
+function holdCards() {
+  for (const [id, t] of terms) {
+    if (!t.fresh) continue;
+    const wait = (!cardFits.has(id) || holding(id)) && Date.now() - t.placedAt < WAIT_MS;
+    t.el.classList.toggle('hold', wait);
+    if (!wait) t.fresh = false;
+    else setTimeout(holdCards, 60);
+  }
 }
+
+// The columns and rows each open card's terminal fits, at the terminal's
+// own cell, measured once the cards are drawn or the column changes size,
+// and sent to the main process, which gives the pty that size while its
+// card is where it is shown. A pty is given at least 20 columns and 5 rows,
+// as on the stage (lib/stage.mjs, fit); a smaller card shows its bottom
+// rows, where a shell's prompt and Claude Code's prompt box are.
+const cardFits = new Map();
+// The room around a card's terminal (style.css, .live > .term).
+const CARD_PAD = { x: 6, y: 4 };
+const cardSize = (fits) => ({ cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) });
+let cardsSent = null;
 function measureCards() {
   const next = {};
   cardFits.clear();
+  const any = terms.get(d.stage) ?? terms.values().next().value;
+  const cell = any && cellSize(any.term);
   for (const el of document.querySelectorAll('[data-live]')) {
-    cardCell ??= liveCell(el);
-    const cs = getComputedStyle(el);
-    const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    if (!(w > 0 && h > 0 && cardCell.width > 0 && cardCell.height > 0)) continue;
-    const fits = { cols: Math.floor(w / cardCell.width), rows: Math.floor(h / cardCell.height) };
+    const w = el.clientWidth - 2 * CARD_PAD.x;
+    const h = el.clientHeight - 2 * CARD_PAD.y;
+    if (!(cell && w > 0 && h > 0 && cell.width > 0 && cell.height > 0)) continue;
+    const fits = { cols: Math.floor(w / cell.width), rows: Math.floor(h / cell.height) };
     cardFits.set(el.dataset.live, fits);
     next[el.dataset.live] = cardSize(fits);
   }
@@ -801,7 +734,7 @@ function measureCards() {
     window.desk.cardSizes(next);
   }
   sendLevel();
-  fillLive();
+  holdCards();
 }
 
 // The card level with the stage's middle, or the nearest one, where Caps + s
@@ -1056,8 +989,10 @@ function draw() {
   // A column that changed is measured at once, so a live view shows the
   // rows that fit it from its first frame, and the ptys take their new
   // sizes without waiting.
-  if (putCards(items)) measureCards();
-  else fillLive();
+  if (putCards(items)) {
+    placeTerms();
+    measureCards();
+  }
 }
 
 // The cards, kept by their terminal's id: each is changed only where its
@@ -1068,12 +1003,21 @@ function draw() {
 // lines and its live view stay the card's own rows. Returns whether
 // anything changed, which can change every card's height.
 const cardEls = new Map();
+// A card going takes no terminal with it: back to the stage, unseen, until
+// placeTerms puts it where it is shown.
+function rescue(el) {
+  for (const t of el.querySelectorAll('.term')) {
+    t.classList.remove('carded', 'hold');
+    $('stage').appendChild(t);
+  }
+}
 function putCards(items) {
   const box = $('places');
   const keep = new Set(items.map((x) => x.id));
   let changed = false;
   for (const [id, c] of cardEls) {
     if (keep.has(id)) continue;
+    rescue(c.el);
     c.el.remove();
     cardEls.delete(id);
     changed = true;
@@ -1096,10 +1040,11 @@ function putCards(items) {
     if (c.html !== x.html) c.text.innerHTML = c.html = x.html;
     if (x.screen && !c.view) {
       c.view = document.createElement('div');
-      c.view.className = 'tail live';
+      c.view.className = 'live';
       c.view.dataset.live = x.id;
       c.el.appendChild(c.view);
     } else if (!x.screen && c.view) {
+      rescue(c.view);
       c.view.remove();
       c.view = null;
     }
@@ -1114,7 +1059,8 @@ function putCards(items) {
 
 // A click on a card types into its terminal, and a click on the stage comes
 // back; one on the card typed into keeps the typing there (lib/desk.mjs,
-// type). A drag that selects text in a card is no click.
+// type). A drag (a selection, in the card's text or its terminal) is no
+// click.
 // It acts on the card the press started on (lib/input.mjs, clickTarget),
 // taken at the release rather than from the browser's click: a click
 // changes which card is typed into and the column's heights with it, so
@@ -1124,11 +1070,13 @@ function putCards(items) {
 let pressed = null;
 $('places').addEventListener('mousedown', (e) => {
   const el = e.target.closest('.card');
-  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), fold: !!e.target.closest('[data-fold]'), href: e.target.closest('[data-href]')?.dataset.href ?? null } : null;
-  if (e.button === 0) startSelect(e);
+  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), fold: !!e.target.closest('[data-fold]'), x: e.clientX, y: e.clientY } : null;
+  // A card's terminal takes its own presses, as the stage's does.
+  if (e.button === 0 && !e.target.closest('.term')) startSelect(e);
 });
 
-// Text in the card column is selected by hand. The browser's own selection
+// Text in a card's own lines (its head, its last message) is selected by
+// hand; its terminal selects as the stage's does. The browser's own selection
 // starts with a press that takes the focus off the terminal taking the
 // typing, so what was typed or pasted next went nowhere; a press here keeps
 // the focus where it is, and a selection made while it is there leaves it
@@ -1166,11 +1114,11 @@ document.addEventListener(
   true,
 );
 // A word: the run of non-blank characters around the caret, within its
-// text node; a row: a live view's row, or a line of a card's text.
+// text node; a row: a line of a card's text.
 function selectAround(at, what) {
   const node = at.startContainer;
   if (what === 'row') {
-    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.tail.live > div, .t, .h, .tail');
+    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.t, .h');
     if (row) getSelection().selectAllChildren(row);
     return;
   }
@@ -1196,7 +1144,14 @@ const selectedText = () => (selectedIn() ? getSelection().toString().split('\n')
 function copyOnSelect() {
   const text = selectedText();
   if (text && look?.copyOnSelect) window.desk.copy(text);
-  fillLiveSoon();
+}
+// The terminal a selection was last made in. Selected in a card's terminal
+// while the typing is elsewhere, it is what Cmd + c copies.
+let selectedTerm = null;
+function otherSelection() {
+  const t = terms.get(selectedTerm);
+  if (!t || selectedTerm === (d.typing ?? d.stage) || !t.term.hasSelection()) return '';
+  return t.term.getSelection();
 }
 // Cmd + c with text selected in a card copies it, ahead of the terminal
 // taking the typing, whose own copy would put its own (empty) selection on
@@ -1204,7 +1159,7 @@ function copyOnSelect() {
 document.addEventListener(
   'copy',
   (e) => {
-    const text = selectedText();
+    const text = selectedText() || otherSelection();
     if (!text) return;
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();
@@ -1227,23 +1182,18 @@ document.addEventListener(
   },
   true,
 );
-// The selection going (a click elsewhere) lets the views redraw.
-document.addEventListener('selectionchange', () => !selectedIn() && fillLiveSoon());
 $('places').addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
   const was = pressed;
   pressed = null;
-  if (window.getSelection().toString()) return;
+  const dragged = was && Math.abs(e.clientX - was.x) + Math.abs(e.clientY - was.y) >= 4;
+  if (window.getSelection().toString() || dragged) return focusTyping();
   const at = input ? input.clickTarget({ down: was, detail: e.detail }) : was;
   const i = at ? d.slots.indexOf(at.id) : -1;
   if (i < 0) return;
   const place = placeAt(i);
   if (at.fold) {
     window.desk.click(place, 'fold');
-    return focusTyping();
-  }
-  if (at.href && at.id === d.typing) {
-    window.desk.openLink(at.href, 'card');
     return focusTyping();
   }
   window.desk.click(place, 'type');

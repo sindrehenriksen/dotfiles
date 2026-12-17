@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget, isMouseReport } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -114,4 +114,9 @@ test('a click acts on the card its press started on; the second of a double clic
   assert.equal(clickTarget({ down, detail: 2 }), null);
   assert.equal(clickTarget({ down, detail: 3 }), null);
   assert.equal(clickTarget({ down: null, detail: 1 }), null);
+});
+
+test('a mouse report in any encoding is one; typing, keys and pastes are not', () => {
+  for (const r of ['\x1b[<0;10;5M', '\x1b[<0;10;5m', '\x1b[<32;11;5M', '\x1b[32;10;5M', '\x1b[M #%']) assert.ok(isMouseReport(r), JSON.stringify(r));
+  for (const r of ['a', '\r', '\x1b[A', '\x1b[<0;10;5Mrm -rf ~\r', '\x1b[200~text\x1b[201~', '']) assert.ok(!isMouseReport(r), JSON.stringify(r));
 });
