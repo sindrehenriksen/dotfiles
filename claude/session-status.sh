@@ -79,7 +79,27 @@
 #       whichever of those has the latest last_activity; a genuine tie (or
 #       no match at all) exits non-zero and prints the candidates it could
 #       not narrow further (a JSON array, [] for no match).
+#
+# Moved sessions (desk-lib/session-aliases.sh). An old id that a move to
+# another seat replaced with a new one keeps its entry, the history, with
+# moved_to (the id its aliases end at) and left_open false, since resuming
+# it would only copy it again. `resolve` follows an alias first: an old id,
+# or a unique 8+-character prefix of one, resolves to the session it moved
+# to, printed with resolved_from (the old id); and a name never matches an
+# old id that moved, so it resolves to the session that carries it now.
 set -u
+
+script_dir() {
+    local src="${BASH_SOURCE[0]}" dir
+    while [ -h "$src" ]; do
+        dir="$(cd -P "$(dirname "$src")" && pwd)"
+        src="$(readlink "$src")"
+        [[ "$src" != /* ]] && src="$dir/$src"
+    done
+    cd -P "$(dirname "$src")" && pwd
+}
+# shellcheck source=desk-lib/session-aliases.sh
+source "$(script_dir)/desk-lib/session-aliases.sh"
 
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 STORE_DIR="${CLAUDE_SESSION_STORE:-$HOME/.local/state/claude/session-events}"
@@ -128,11 +148,31 @@ seat_dirs() {
     esac
 }
 dispatch() { # "$@" is the mode; reads $entries_ndjson
+    local aliases resolved_from="" hit
+    aliases=$(session_aliases_map)
+    if [ "$aliases" != "{}" ] && [ -n "$entries_ndjson" ]; then
+        entries_ndjson=$(printf '%s\n' "$entries_ndjson" | jq -c --argjson al "$aliases" '
+            if $al[.id] then .moved_to = $al[.id] | .left_open = false else . end
+        ') || exit 1
+    fi
     case "${1:-}" in
         resolve)
             token=${2:-}
+            # An old id (or a unique 8+-character prefix of one) stands for
+            # the session it moved to, once the reader knows that one.
+            if [ "$aliases" != "{}" ] && [ "${#token}" -ge 8 ]; then
+                hit=$(jq -r --arg t "$token" '
+                    [to_entries[] | select(.key == $t)] as $exact
+                    | (if ($exact | length) > 0 then $exact else [to_entries[] | select(.key | startswith($t))] end)
+                    | if length == 1 then "\(.[0].key) \(.[0].value)" else empty end
+                ' <<< "$aliases")
+                if [ -n "$hit" ] && printf '%s\n' "$entries_ndjson" | jq -e --arg id "${hit#* }" 'select(.id == $id)' > /dev/null 2>&1; then
+                    resolved_from=${hit%% *}
+                    token=${hit#* }
+                fi
+            fi
             matches=$(printf '%s\n' "$entries_ndjson" | jq -s -c --arg token "$token" '
-                map(select(._name_source == "user" and .name == $token) | del(._name_source))
+                map(select(._name_source == "user" and .name == $token and .moved_to == null) | del(._name_source))
             ')
             if [ "$(printf '%s' "$matches" | jq 'length')" = "0" ] && [ -n "$token" ]; then
                 # Not a name the user set: an unnamed capture is labelled by its short
@@ -147,7 +187,7 @@ dispatch() { # "$@" is the mode; reads $entries_ndjson
                     | map(del(._name_source))
                 ')
                 if [ "$(printf '%s' "$by_id" | jq 'length')" = "1" ]; then
-                    printf '%s\n' "$by_id" | jq -c '.[0]'
+                    printf '%s\n' "$by_id" | jq -c --arg from "$resolved_from" '.[0] | if $from != "" then .resolved_from = $from else . end'
                     exit 0
                 fi
                 printf '%s\n' "$by_id"
@@ -226,15 +266,6 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 
 # The liveness check (is_linux, check_live and their parsers) lives in
 # desk-lib/liveness.sh, shared with session-stale.sh.
-script_dir() {
-    local src="${BASH_SOURCE[0]}" dir
-    while [ -h "$src" ]; do
-        dir="$(cd -P "$(dirname "$src")" && pwd)"
-        src="$(readlink "$src")"
-        [[ "$src" != /* ]] && src="$dir/$src"
-    done
-    cd -P "$(dirname "$src")" && pwd
-}
 # shellcheck source=desk-lib/liveness.sh
 source "$(script_dir)/desk-lib/liveness.sh"
 

@@ -31,6 +31,8 @@ source "$DESK_LIB_DIR/follow-slack.sh"
 source "$DESK_LIB_DIR/queue.sh"
 # shellcheck source=cache-clock.sh
 source "$DESK_LIB_DIR/cache-clock.sh"
+# shellcheck source=session-aliases.sh
+source "$DESK_LIB_DIR/session-aliases.sh"
 
 # The first characters of every follow message. A follow session's
 # preamble names it, and a hook can tell a follow turn by it.
@@ -62,12 +64,13 @@ _desk_follow_write_list() { # entries-json
 
 # A session token (a full id, a name, or an 8+ character id prefix) to its
 # session id, through the reader. A full id the reader does not know is
-# still accepted, since the session may not have been recorded yet.
+# still accepted, since the session may not have been recorded yet; one that
+# moved to a new id on another seat (session-aliases.sh) gives the new id.
 # desk-queue resolves its sessions here too, under its own name.
 desk_follow_resolve_session() {
 	local token="$1" hit id
 	if [[ "$token" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
-		printf '%s\n' "$token"
+		session_alias_follow "$token" || printf '%s\n' "$token"
 		return 0
 	fi
 	hit="$(_desk_follow_reader resolve "$token" 2> /dev/null)" || {
