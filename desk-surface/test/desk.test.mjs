@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, pin } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, pin, focusedId } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -408,4 +408,18 @@ test('a retired key changes nothing and says which chord does it now', () => {
   assert.equal(next.said, 'Ctrl + Return is Caps + Shift + Return now');
   assert.equal(next.stage, 'a');
   assert.equal(next.typing, 'b');
+});
+
+test('a move takes the card typed into, not the staged one, and the typing stays with it', () => {
+  const d = { ...desk(['a', 'b', 'c']), typing: 'c' };
+  assert.equal(focusedId(d), 'c');
+  const next = apply(apply(d, { type: 'move' }), { type: 'move', place: 1 });
+  assert.deepEqual(next.slots, ['c', 'b', 'a']);
+  assert.equal(next.stage, 'a');
+  assert.equal(next.typing, 'c');
+  assert.equal(next.said, 'swapped places 3 and 1');
+});
+
+test('with no card typed into, the terminal typed in is the staged one', () => {
+  assert.equal(focusedId(desk(['a', 'b'], 'b')), 'b');
 });

@@ -17,7 +17,8 @@
 //                            step); nothing is staged (the owner's Left
 //                            Ctrl and Left Shift taps send these through
 //                            Hammerspoon)
-//   Cmd + m, then place key  move the staged terminal to that place, trading
+//   Cmd + m, then place key  move the terminal typed in (the card typed
+//                            into, else the staged one) to that place, trading
 //                            with whoever holds it: like the Hammerspoon
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
@@ -34,7 +35,7 @@
 //                            before the page, so from a terminal too, and
 //                            never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip
-//   Cmd + r, then r          restart the staged session in place; the first
+//   Cmd + r, then r          restart the session typed in, in place; the first
 //                            press shows why it is worth it, Esc cancels
 //   Cmd + u, then u          take in new desk code (cli.mjs update): the
 //                            window and the server, never the holder; the
@@ -42,9 +43,9 @@
 //   Cmd + u, then h, then h  restart the holder too (update --holder), which
 //                            restarts every session; the second h confirms,
 //                            and with a session mid-turn a third is asked
-//   Cmd + t                  a new terminal, in the staged terminal's
+//   Cmd + t                  a new terminal, in the typed-in terminal's
 //                            folder, in the next free place; starts nothing
-//   Cmd + w, then Cmd + w    close the staged terminal, ending what runs
+//   Cmd + w, then Cmd + w    close the terminal typed in, ending what runs
 //                            there; the first press names it, any other key
 //                            cancels
 //

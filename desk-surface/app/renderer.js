@@ -612,13 +612,15 @@ function droppedNote(id) {
 // the stage's head, which keeps its height, so nothing moves.
 let saidTimer = null;
 function moveLine() {
+  // A move and a restart act on the terminal typed in (lib/desk.mjs, focusedId).
+  const focused = d.typing ?? d.stage;
   if (d.moving) {
-    const c = cards.get(d.stage);
-    return `<span class="say asking">Move <b>${esc(c?.name || d.stage)}</b> to: press a place's number · Esc cancels</span>`;
+    const c = cards.get(focused);
+    return `<span class="say asking">Move <b>${esc(c?.name || focused)}</b> to: press a place's number · Esc cancels</span>`;
   }
   if (d.armed === 'restart') {
-    const c = cards.get(d.stage);
-    return `<span class="say asking">Restart <b>${esc(c?.name || d.stage)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
+    const c = cards.get(focused);
+    return `<span class="say asking">Restart <b>${esc(c?.name || focused)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
   }
   // The main process words an update and the holder's confirmation whole.
   if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
@@ -1006,6 +1008,7 @@ function draw() {
     if (open) cls.push('open');
     if (collapsed) cls.push('collapsed');
     if (typing) cls.push('typing');
+    if (typing && d.moving) cls.push('moving');
     // A "now" that changed is caught by the eye once, its two flashes
     // (style.css, .fresh) left to run through the draws that follow.
     const prev = seenNow.get(id);

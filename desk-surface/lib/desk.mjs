@@ -178,10 +178,16 @@ export function step(d, dir, skip = [], column = null) {
   return { ...d, typing: next === d.stage ? null : next, moving: false };
 }
 
-// A move takes the staged terminal to place `to`, trading places with
+// The terminal typed in: the card typed into, else the staged one. The
+// keys that act on one terminal (a move, a restart, a close, a new
+// terminal's folder) act on this one.
+export const focusedId = (d) => d.typing ?? d.stage;
+
+// A move takes the terminal typed in to place `to`, trading places with
 // whoever holds it. Without a place it is the first step, which waits.
 export function move(d, to) {
-  const from = placeOfId(d, d.stage);
+  const id = focusedId(d);
+  const from = placeOfId(d, id);
   if (from == null) return { ...d, moving: false, said: null };
   if (to == null) return { ...d, moving: true, said: null };
   if (to === from) return { ...d, moving: false, said: `already in place ${to}` };
@@ -189,7 +195,7 @@ export function move(d, to) {
   const at = indexOfPlace(to);
   while (slots.length <= at) slots.push(null);
   const other = slots[at];
-  [slots[indexOfPlace(from)], slots[at]] = [other, d.stage];
+  [slots[indexOfPlace(from)], slots[at]] = [other, id];
   return { ...d, slots: trim(slots), moving: false, said: other == null ? `moved to place ${to}` : `swapped places ${from} and ${to}` };
 }
 

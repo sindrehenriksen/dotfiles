@@ -560,11 +560,11 @@ function act(a, via) {
   update(next.said ? { ...next, saidAt: Date.now() } : next);
   log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, secondary: a.type === 'pin' ? d.secondary : undefined, collapsed: a.type === 'open' ? (d.collapsed ?? []).includes(desk.idAt(d, a.place)) : undefined });
   if (a.type === 'arm') armed(a.what).catch((e) => logError('arm-error', e));
-  if (a.type === 'restart') restartStaged();
+  if (a.type === 'restart') restartFocused();
   if (a.type === 'update') runUpdate();
   if (a.type === 'holder') holderConfirmed(again);
   if (a.type === 'new') newTerminal();
-  if (a.type === 'close') closeStaged();
+  if (a.type === 'close') closeFocused();
 }
 
 // Caps chords, from Hammerspoon's Caps layer (hammerspoon/init.lua,
@@ -647,7 +647,7 @@ function withScreen(a) {
   return { ...a, screen: !!c && room(c, { typing: d.typing === id, secondary: d.secondary === id }) !== 'compact' };
 }
 
-// Cmd + t: a new terminal, a shell in the staged terminal's folder, staged once the
+// Cmd + t: a new terminal, a shell in the typed-in terminal's folder, staged once the
 // next poll gives it its place. What is typed meanwhile goes to it, in
 // order, once it exists (lib/stage.mjs, typeahead).
 let stageNext = null;
@@ -656,7 +656,7 @@ async function newTerminal() {
   ahead.start();
   let id = null;
   try {
-    const r = await server.request({ op: 'shell', from: d.stage, ...(grid ?? {}) });
+    const r = await server.request({ op: 'shell', from: desk.focusedId(d), ...(grid ?? {}) });
     if (!r.ok) return say(`new terminal failed: ${r.error}`);
     id = stageNext = r.session.id;
     await poll();
@@ -672,10 +672,11 @@ async function newTerminal() {
   }
 }
 
-// Cmd + w, Cmd + w: the staged terminal closes, ending what runs there, and the
-// next terminal takes the stage.
-async function closeStaged() {
-  const id = d.stage;
+// Cmd + w, Cmd + w: the terminal typed in closes, ending what runs there.
+// A card's gives the typing back to the stage; the staged one's stage goes
+// to the next terminal.
+async function closeFocused() {
+  const id = desk.focusedId(d);
   if (id == null) return;
   const name = lastCards.find((x) => x.id === id)?.name || id;
   const next = desk.neighbour(d, id);
@@ -683,7 +684,8 @@ async function closeStaged() {
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
     if (!r.ok) return say(`close failed: ${r.error}`);
-    update({ ...d, stage: next === id ? null : next, said: `closed ${name}`, saidAt: Date.now() });
+    const gone = id === d.typing ? { typing: null } : { stage: next === id ? null : next };
+    update({ ...d, ...gone, said: `closed ${name}`, saidAt: Date.now() });
     await poll();
   } catch (e) {
     say(`close failed: ${e.message}`);
@@ -700,12 +702,12 @@ const hold = (text) => update({ ...d, armedText: text });
 // repeats what it costs.
 async function armed(what) {
   if (what === 'close') {
-    const c = lastCards.find((x) => x.id === d.stage);
-    if (!c) return hold('nothing on the stage to close');
+    const c = lastCards.find((x) => x.id === desk.focusedId(d));
+    if (!c) return hold('nothing to close');
     return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id} · any other key cancels`);
   }
   if (what === 'restart') {
-    const c = lastCards.find((x) => x.id === d.stage);
+    const c = lastCards.find((x) => x.id === desk.focusedId(d));
     if (!c || c.kind !== 'claude') return hold('only a Claude Code session restarts');
     return hold(c.stale ? `why: ${c.stale.join('; ')}` : 'nothing stale; it would restart anyway');
   }
@@ -740,8 +742,8 @@ function holderConfirmed(again) {
   runUpdate({ holder: true });
 }
 
-async function restartStaged() {
-  const id = d.stage;
+async function restartFocused() {
+  const id = desk.focusedId(d);
   const name = lastCards.find((x) => x.id === id)?.name || id;
   say(`restarting ${name}…`);
   try {
