@@ -151,6 +151,7 @@ All by `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 - **Start a session in the desk:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`, as `claude -n <name> <prompt>` on that seat; `list` gives its desk id. A restore resumes it without sending the prompt again. Or `shell --cwd <dir>` for a terminal, where `claude` typed at its prompt is the desk's like any other.
 - **Close a terminal:** `kill --id <desk id>`, which ends what runs there; it comes back on a restore only when asked for by id.
 - **Move one in:** `/exit` it where it runs, then `open --cwd <its dir> --seat <its config dir> --resume <session id>`. Out: "Taking one back out" above.
+- **Move one to another seat, in its place:** `claude/move-session-seat.sh --end <session id|name> <seat>`, which ends it while idle, resumes it on that seat in the same terminal and carries over its name and what is keyed by its id.
 - **Is it here:** `where --session <session id>`; `show --session <session id>` stages it and brings the window forward (what an editor's jump to a session runs, `nvim/lua/desk/hotkey.lua`).
 - **Restart one in place:** `restart --session <session id>`. `claude/restart-session.sh` and `claude/session-stale.sh` take this path on their own for a session the desk hosts.
 

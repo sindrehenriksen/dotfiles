@@ -1,40 +1,202 @@
 #!/usr/bin/env bash
-# Moves a session to another seat of the work account, so it can be resumed
-# there (claude-work-2 --resume <id>) when the seat it was on is out of usage.
+# Moves a Claude Code session to another seat of the work account (when the
+# seat it is on is out of usage, say) and carries on with it there: one
+# command for the whole move.
 #
-# Usage: move-session-seat.sh <session-id> <seat>
+# Usage: move-session-seat.sh [--end] [--desk <desk id>] [--new <id>] <session id|name> <seat>
 #   <seat> is 1 (~/.claude-work) or n (~/.claude-work-<n>).
+#   --end   ends the session first when it is live, idle and hosted by the
+#           desk surface; without it a live session is refused.
+#   --desk  the desk terminal to resume it in, for a session already ended
+#           there by hand.
+#   --new   the new id a move resumed by hand already gave it (one made
+#           before this script finished moves, its transcript copied and
+#           the original left as <id>.jsonl.moved-to-<seat>): skips to
+#           step 5, after checking the new transcript is forkedFrom it.
 #
-# What a resume needs is the transcript alone: it is copied to the same
-# projects/<slug>/ path under the target seat, with the session's own
-# directory beside it (subagent transcripts, saved tool results) and its
-# file history when there are any. The original transcript is renamed
-# <id>.jsonl.moved-to-<seat>, which the reader (session-status.sh) does not
-# list, so the session shows once, on the seat that holds it. Refuses a live
-# session (close it first: close-session.sh), a target that already has the
-# session, and a session found on no seat. Prints the command that resumes it.
+# What Claude Code does on such a resume (2.1.35x). It looks for the
+# session in its own config dir only, so the transcript has to be on the
+# target seat first. When the transcript's owner (its `session-owner`
+# records: account and organization) is not the seat's login, it copies the
+# session into a NEW id, saying "Copied to <account> ... The original stays
+# with <account>": the new transcript holds only what came since the last
+# compaction, each record marked `forkedFrom` the old id, and is named after
+# its first prompt plus " (Branch)", not the session's name. A seat whose
+# login is the same account and organization resumes the old id as itself.
 #
-# Overrides (tests): $HOME, $DESK_READER.
+# The steps, each skipped when already done, so a run cut short is finished
+# by running the same command again:
+#  1. A live session: refused, or with --end ended as the desk would restart
+#     it: idle by its pid file and with nothing running (desk-lib/
+#     restartable.sh: no shell of its own, subagent or pending schedule),
+#     and its prompt box empty on the desk's screen reading; then SIGTERM.
+#     Only a session the desk hosts is ended: in a Ghostty tab there is no
+#     box to read and no shell to type the resume into (/exit it instead).
+#  2. Its transcript, its directory beside it (subagents, tool results,
+#     custom-title.json) and its file history are moved to the same paths
+#     under the target seat, and the move is recorded as pending in the
+#     alias file (desk-lib/session-aliases.sh). Moved, not copied: the old
+#     id's transcript is the session's full history and stays there,
+#     searchable as <seat>/projects/<slug>/<id>.jsonl and listed by the
+#     reader, once.
+#  3. The resume: typed into its desk terminal's shell, once that shell is
+#     back at its prompt (`cd <cwd> && CLAUDE_CONFIG_DIR=<seat> claude
+#     --resume <id>`, as the desk's own restart types). A session outside
+#     the desk gets the command printed, and the move is finished by running
+#     this again after resuming it (exit 4 until then).
+#  4. Which session came up: a new transcript on the target seat, made since
+#     the move, whose records are `forkedFrom` the old id; or the old id
+#     itself live there. If Claude Code asks which account continues it,
+#     the terminal waits for that answer (Continue); this says so and waits
+#     up to $MOVE_SESSION_WAIT_SECS (default 120).
+#  5. For a new id: the old name (a user-set one) is given back by typing
+#     `/rename <name>` once the session is idle at an empty prompt in the
+#     desk, else the command to type is printed; everything keyed by session
+#     id moves to the new id: the follow list and the follow pass's state
+#     (under the follow pass's lock), and the session queue's waiting
+#     messages and deliveries. The desk's own records follow the session by
+#     its hooks. Then the alias old id -> new id is recorded, which
+#     session-status.sh resolve, desk-follow and desk-queue follow.
+#
+# Refused: an id that is not a session's, a live session without --end (or
+# one --end cannot end), a session the reader reports twice, a transcript
+# under more than one seat, and a session already on that seat with no move
+# pending (the resume command is printed).
+#
+# Exit 0 when moved and finished, 1 refused or failed, 2 usage, 4 moved but
+# not finished (the resume is not seen yet): run it again.
+#
+# Overrides (tests): $HOME, $DESK_READER, $DESK_SURFACE_CLI,
+# $RESTART_SESSION_PS, $CLAUDE_SESSION_ALIASES, $DESK_STATE_DIR,
+# $DESK_LOCK_ROOT, $DESK_FOLLOW_FILE, $DESK_FOLLOW_STATE_FILE,
+# $DESK_QUEUE_DIR, $MOVE_SESSION_WAIT_SECS, $MOVE_SESSION_GRACE_SECS
+# (default 10), $MOVE_SESSION_POLL_SECS (default 1).
 set -u
 
+script_dir() {
+	local src="${BASH_SOURCE[0]}" dir
+	while [ -h "$src" ]; do
+		dir="$(cd -P "$(dirname "$src")" && pwd)"
+		src="$(readlink "$src")"
+		[[ "$src" != /* ]] && src="$dir/$src"
+	done
+	cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(script_dir)"
+# shellcheck source=desk-lib/common.sh
+source "$HERE/desk-lib/common.sh"
+# shellcheck source=desk-lib/lock.sh
+source "$HERE/desk-lib/lock.sh"
+# shellcheck source=desk-lib/follow.sh
+source "$HERE/desk-lib/follow.sh"
+# shellcheck source=desk-lib/restartable.sh
+source "$HERE/desk-lib/restartable.sh"
+# shellcheck source=desk-lib/desk-surface.sh
+source "$HERE/desk-lib/desk-surface.sh"
+
 READER="${DESK_READER:-session-status.sh}"
-id="${1:-}"
-seat="${2:-}"
+WAIT="${MOVE_SESSION_WAIT_SECS:-120}"
+GRACE="${MOVE_SESSION_GRACE_SECS:-10}"
+POLL="${MOVE_SESSION_POLL_SECS:-1}"
+UUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
 die() {
 	printf 'move-session-seat: %s\n' "$1" >&2
 	exit "${2:-1}"
 }
-[ $# -eq 2 ] || die "usage: move-session-seat.sh <session-id> <seat: 1, 2, ...>" 2
-[[ "$id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || die "not a session id" 2
+say() { printf '%s\n' "$1"; }
+
+end="" desk="" adopt=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--end) end=1; shift ;;
+		--new) [ $# -ge 2 ] || die "--new needs a session id" 2; adopt="$2"; shift 2 ;;
+		--desk) [ $# -ge 2 ] || die "--desk needs a desk id" 2; desk="$2"; shift 2 ;;
+		--*) die "unknown option $1" 2 ;;
+		*) break ;;
+	esac
+done
+[ $# -eq 2 ] || die "usage: move-session-seat.sh [--end] [--desk <desk id>] [--new <session id>] <session id|name> <seat: 1, 2, ...>" 2
+[ -z "$adopt" ] || [[ "$adopt" =~ $UUID_RE ]] || die "--new takes a full session id" 2
+token="$1" seat="$2"
 [[ "$seat" =~ ^[0-9]+$ ]] || die "seat is a number: 1 for ~/.claude-work, n for ~/.claude-work-n" 2
 
-target="$HOME/.claude-work"
-[ "$seat" = 1 ] || target="$HOME/.claude-work-$seat"
+seat_dir() { if [ "$1" = 1 ]; then printf '%s' "$HOME/.claude-work"; else printf '%s' "$HOME/.claude-work-$1"; fi; }
+seat_label() { # config dir -> w1, w2, ...
+	case "${1##*/}" in
+		.claude-work) printf 'w1' ;;
+		.claude-work-*) printf 'w%s' "${1##*/.claude-work-}" ;;
+		*) printf '%s' "${1##*/}" ;;
+	esac
+}
+target="$(seat_dir "$seat")"
 [ -d "$target" ] || die "$target does not exist (run install_symlinks.sh and log in there first)"
+resume_cmd() { # cwd id
+	printf 'cd %q && claude-work%s --resume %s' "${1:-<its directory>}" "$([ "$seat" = 1 ] || printf -- '-%s' "$seat")" "$2"
+}
 
-live="$("$READER" < /dev/null 2> /dev/null | jq -r --arg id "$id" 'select(.id == $id) | .live' 2> /dev/null)" \
-	|| die "the session reader ($READER) failed"
-[ "$live" != true ] || die "the session is live; close it first (close-session.sh)"
+all=""
+refresh() { all="$("$READER" < /dev/null 2> /dev/null)" || die "the session reader ($READER) failed"; }
+entry_of() { jq -c --arg id "$1" 'select(.id == $id)' <<< "$all" 2> /dev/null; }
+field() { jq -r --arg id "$1" "select(.id == \$id) | $2 // empty" <<< "$all" 2> /dev/null | head -n 1; }
+
+# --- which session ---
+
+refresh
+if [[ "$token" =~ $UUID_RE ]]; then
+	id="$token"
+else
+	id="$("$READER" resolve "$token" < /dev/null 2> /dev/null | jq -r '.id // empty' 2> /dev/null)"
+	[ -n "$id" ] || die "no single session matches '$token'"
+fi
+if to="$(session_alias_follow "$id")"; then
+	say "$id moved to $to before; moving that"
+	id="$to"
+fi
+n="$(entry_of "$id" | jq -s 'length')"
+[ "$n" -le 1 ] || die "the reader reports $n entries for $id"
+name="$(field "$id" 'select(.name_source == "user") | .name')"
+cwd="$(field "$id" '.cwd')"
+pending="$(session_aliases_json | jq -c --arg id "$id" '.pending[$id] // empty')"
+on_target_live() { [ "$(field "$1" '.live')" = true ] && [ "$(field "$1" '.config_dir' | sed 's:/*$::')" = "$target" ]; }
+
+# --- 1. a live session ---
+
+if [ "$(field "$id" '.live')" = true ]; then
+	if on_target_live "$id"; then
+		[ -n "$pending" ] || die "it is already live on seat $seat"
+	else
+		[ -n "$end" ] || die "the session is live; pass --end to end it here while idle (in the desk), or /exit it first"
+		[ "$(field "$id" '.duplicate_pids')" != true ] || die "more than one process holds this session"
+		[ "${CLAUDE_CODE_SESSION_ID:-}" != "$id" ] || die "this is the session running the command"
+		pid="$(field "$id" '.pid')"
+		[[ "$pid" =~ ^[0-9]+$ ]] || die "the reader gives no pid"
+		comm="$(ps -o comm= -p "$pid" 2> /dev/null)"
+		case "$comm" in claude | */claude) ;; *) die "pid $pid is not a claude process" ;; esac
+		desk_surface_running "$id" || die "it is not hosted by the desk surface, where --end can read its prompt box and type the resume; /exit it, then run this again"
+		desk="$desk_surface_id"
+		CONFIG_DIR="$(field "$id" '.config_dir' | sed 's:/*$::')"
+		pidfile="$CONFIG_DIR/sessions/$pid.json"
+		transcript="$(field "$id" '.transcript_path')"
+		[ -n "$transcript" ] || die "no transcript, so no way to tell whether subagents are running"
+		box_empty() {
+			desk_surface screen --id "$desk" < /dev/null 2> /dev/null | tail -n 1 \
+				| jq -e '.state == "idle" and .box.empty == true' > /dev/null 2>&1
+		}
+		restartable_procs || die "could not list processes"
+		restartable_idle "$pid" "$pidfile" "$(dirname "$transcript")/$id/subagents" || die "$restartable_why"
+		restartable_schedules "$pidfile" "$transcript" || die "$restartable_why"
+		box_empty || die "its prompt box is not empty, or it is not at its prompt (desk terminal $desk)"
+		kill -TERM "$pid" 2> /dev/null || die "could not signal pid $pid"
+		until_s=$((SECONDS + GRACE))
+		while kill -0 "$pid" 2> /dev/null && [ "$SECONDS" -lt "$until_s" ]; do sleep 0.2; done
+		! kill -0 "$pid" 2> /dev/null || die "pid $pid survived SIGTERM for ${GRACE}s; nothing more done"
+		say "ended it (pid $pid) in desk terminal $desk"
+		refresh
+	fi
+fi
+
+# --- 2. its files ---
 
 src=""
 for d in "$HOME/.claude-work" "$HOME"/.claude-work-[0-9]*; do
@@ -46,19 +208,196 @@ for d in "$HOME/.claude-work" "$HOME"/.claude-work-[0-9]*; do
 done
 [ -n "$src" ] || die "no transcript for that session on any work seat"
 from="${src%/projects/*}"
-[ "$from" != "$target" ] || die "it is already on seat $seat"
-slug="$(basename "$(dirname "$src")")"
-dest="$target/projects/$slug"
-[ ! -e "$dest/$id.jsonl" ] || die "seat $seat already has a transcript for it"
-
-mkdir -p "$dest" || die "could not create $dest"
-cp -p "$src" "$dest/$id.jsonl" || die "could not copy the transcript"
-[ ! -d "$(dirname "$src")/$id" ] || cp -Rp "$(dirname "$src")/$id" "$dest/$id" || die "could not copy $id/ beside the transcript"
-if [ -d "$from/file-history/$id" ]; then
-	mkdir -p "$target/file-history" && cp -Rp "$from/file-history/$id" "$target/file-history/$id" 2> /dev/null
+history="$target/projects/$(basename "$(dirname "$src")")/$id.jsonl"
+if [ "$from" = "$target" ]; then
+	if [ -n "$pending" ]; then
+		moved_at="$(jq -r '.moved_at' <<< "$pending")"
+		from="$(jq -r '.from_seat // empty' <<< "$pending")"
+	elif [ -n "$adopt" ]; then
+		moved_at=0 from=""
+		for d in "$HOME/.claude-work" "$HOME"/.claude-work-[0-9]*; do
+			for t in "$d"/projects/*/"$id".jsonl.moved-to-*; do [ -f "$t" ] && from="${t%/projects/*}"; done
+		done
+	else
+		die "it is already on seat $seat; resume: $(resume_cmd "$cwd" "$id")"
+	fi
+else
+	moved_at="$(date +%s)"
+	dest="$(dirname "$history")"
+	mkdir -p "$dest" || die "could not create $dest"
+	mv "$src" "$history" || die "could not move the transcript to $dest"
+	if [ -d "$(dirname "$src")/$id" ]; then
+		if [ -e "$dest/$id" ]; then
+			say "note: $dest/$id already exists; its directory stays at $(dirname "$src")/$id"
+		else
+			mv "$(dirname "$src")/$id" "$dest/$id" || say "note: could not move $(dirname "$src")/$id"
+		fi
+	fi
+	if [ -d "$from/file-history/$id" ] && [ ! -e "$target/file-history/$id" ]; then
+		if ! { mkdir -p "$target/file-history" && mv "$from/file-history/$id" "$target/file-history/$id" 2> /dev/null; }; then
+			say "note: could not move its file history"
+		fi
+	fi
+	session_aliases_update '.pending[$id] = {seat: $seat, from_seat: $from, history: $h, moved_at: ($at | tonumber)}' \
+		--arg id "$id" --arg seat "$target" --arg from "$from" --arg h "$history" --arg at "$moved_at" \
+		|| say "note: could not record the move as pending in $SESSION_ALIASES_FILE"
+	say "moved ${name:-$id} ($id) from $(seat_label "$from") to $(seat_label "$target"): $history"
 fi
-mv "$src" "$src.moved-to-$seat" || die "copied, but could not mark the original as moved"
+[ -n "$cwd" ] || cwd="$(jq -r 'select(.cwd != null) | .cwd' "$history" 2> /dev/null | head -n 1)"
 
-cwd="$(jq -r 'select(.cwd != null) | .cwd' "$dest/$id.jsonl" 2> /dev/null | head -n 1)"
-printf 'moved %s from %s to %s\nresume: cd %q && claude-work%s --resume %s\n' \
-	"$id" "${from##*/}" "${target##*/}" "${cwd:-<its directory>}" "$([ "$seat" = 1 ] || printf -- '-%s' "$seat")" "$id"
+# --- 3 and 4. the resume, and which session came up ---
+
+# The newest transcript on the target seat made since <epoch> whose records
+# are forkedFrom <id>: Claude Code's copy of it. Made since, by birth time
+# where the file system keeps one, so a /branch of it from before is not
+# taken for the copy.
+marker="$(mktemp)"
+trap 'rm -f "$marker"' EXIT
+birth_of() { stat -c %W "$1" 2> /dev/null || stat -f %B "$1" 2> /dev/null; }
+find_fork() { # id since
+	local f b best="" best_b=-1
+	perl -e 'utime $ARGV[0], $ARGV[0], $ARGV[1]' "$2" "$marker" 2> /dev/null
+	while IFS= read -r f; do
+		[ "$(basename "$f" .jsonl)" != "$1" ] || continue
+		b="$(birth_of "$f")"
+		[[ "$b" =~ ^[0-9]+$ ]] || b=0
+		[ "$b" = 0 ] || [ "$b" -ge "$2" ] || continue
+		head -n 50 "$f" | jq -R -r 'fromjson? | .forkedFrom.sessionId? // empty' 2> /dev/null | grep -qx "$1" || continue
+		[ "$b" -lt "$best_b" ] || { best="$f"; best_b="$b"; }
+	done < <(find "$target/projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$marker" 2> /dev/null)
+	printf '%s' "$best"
+}
+
+if [ -n "$adopt" ]; then
+	fork=""
+	for t in "$target"/projects/*/"$adopt".jsonl; do [ -f "$t" ] && fork="$t"; done
+	[ -n "$fork" ] || die "no transcript for $adopt on seat $seat"
+	head -n 50 "$fork" | jq -R -r 'fromjson? | .forkedFrom.sessionId? // empty' 2> /dev/null | grep -qx "$id" \
+		|| die "$adopt is not a copy of $id (its records are not forkedFrom it)"
+else
+	fork="$(find_fork "$id" "$moved_at")"
+fi
+if [ -z "$fork" ] && ! on_target_live "$id"; then
+	if [ -z "$desk" ]; then
+		say "resume: $(resume_cmd "$cwd" "$id")"
+		say "then run this again to finish the move (name, follow list, queue, alias)"
+		exit 4
+	fi
+	# The terminal's shell, once nothing named claude runs under it.
+	shell_pid="$(desk_surface list < /dev/null 2> /dev/null | jq -r --arg d "$desk" '.[]? | select(.id == $d) | .pid // empty' 2> /dev/null)"
+	[[ "$shell_pid" =~ ^[0-9]+$ ]] || die "the desk has no terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
+	claude_under() {
+		restartable_procs && awk -v p="$shell_pid" '$2 == p { print $3 }' <<< "$procs" | grep -Eq '(^|/)claude$'
+	}
+	until_s=$((SECONDS + 15))
+	while claude_under && [ "$SECONDS" -lt "$until_s" ]; do sleep 0.25; done
+	! claude_under || die "claude still runs in desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
+	sleep 0.5
+	keys() { desk_surface keys --id "$desk" --data "$(jq -cn --arg s "$1" '$s')" < /dev/null > /dev/null 2>&1; }
+	keys $'\003' || die "could not type into desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
+	sleep 0.3
+	keys " cd $(restartable_shq "$cwd") && CLAUDE_CONFIG_DIR=$(restartable_shq "$target") claude --resume $id"$'\r' \
+		|| die "could not type the resume into desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
+	say "resuming it in desk terminal $desk"
+	told=""
+	until_s=$((SECONDS + WAIT))
+	while [ "$SECONDS" -lt "$until_s" ]; do
+		fork="$(find_fork "$id" "$moved_at")"
+		[ -z "$fork" ] || break
+		refresh
+		! on_target_live "$id" || break
+		if [ -z "$told" ] && desk_surface screen --id "$desk" < /dev/null 2> /dev/null | grep -Eq 'Continue this session as|Change login'; then
+			say "Claude Code asks which account continues it: choose Continue in desk terminal $desk; waiting"
+			told=1
+		fi
+		sleep "$POLL"
+	done
+	if [ -z "$fork" ] && ! on_target_live "$id"; then
+		say "no resumed session seen on $(seat_label "$target") within ${WAIT}s; look at desk terminal $desk, then run this again to finish the move"
+		exit 4
+	fi
+fi
+
+if [ -z "$fork" ]; then
+	session_aliases_update 'del(.pending[$id])' --arg id "$id" > /dev/null 2>&1
+	say "resumed as itself on $(seat_label "$target"): nothing else to carry over"
+	exit 0
+fi
+new="$(basename "$fork" .jsonl)"
+say "Claude Code copied it to a new id: $new (the old id's transcript is the history, at $history)"
+
+# --- 5. the name, what is keyed by id, the alias ---
+
+refresh
+named() { [ "$(field "$new" '.name')" = "$name" ] && [ "$(field "$new" '.name_source')" = user ]; }
+if [ -n "$name" ] && ! named; then
+	if [[ "$name" =~ [[:cntrl:]] ]]; then
+		say "name it by hand: /rename $name"
+	elif desk_surface_running "$new"; then
+		ndesk="$desk_surface_id"
+		ready() {
+			[ "$(field "$new" '.live')" = true ] && [ "$(field "$new" '.status')" = idle ] \
+				&& desk_surface screen --id "$ndesk" < /dev/null 2> /dev/null | tail -n 1 \
+				| jq -e '.state == "idle" and .box.empty == true' > /dev/null 2>&1
+		}
+		until_s=$((SECONDS + WAIT))
+		until ready || [ "$SECONDS" -ge "$until_s" ]; do sleep "$POLL"; refresh; done
+		if ready && desk_surface keys --id "$ndesk" --data "$(jq -cn --arg s "/rename $name"$'\r' '$s')" < /dev/null > /dev/null 2>&1; then
+			until_s=$((SECONDS + 15))
+			until named || [ "$SECONDS" -ge "$until_s" ]; do sleep "$POLL"; refresh; done
+			if named; then say "named it $name"; else say "typed /rename $name, but the reader does not show the name yet"; fi
+		else
+			say "it was not idle at an empty prompt within ${WAIT}s; name it by hand: /rename $name"
+		fi
+	else
+		say "name it: /rename $name"
+	fi
+fi
+
+# The follow list and the follow pass's state, under the follow pass's lock:
+# every key and every string that is the old id becomes the new one; where
+# both are keys already, lists are joined and objects merged, the new id's
+# values winning.
+rekeyed=""
+rekey_file() { # file
+	local out
+	[ -f "$1" ] && grep -qF "$id" "$1" || return 0
+	rekeyed=1
+	out="$(jq -c --arg o "$id" --arg n "$new" '
+		def merge($a; $b): if ($a | type) == "array" and ($b | type) == "array" then $a + $b
+			elif ($a | type) == "object" and ($b | type) == "object" then $a * $b else $b end;
+		walk(if type == "object" and has($o) then
+				(if has($n) then .[$n] = merge(.[$o]; .[$n]) else .[$n] = .[$o] end) | del(.[$o])
+			elif type == "string" and . == $o then $n else . end)' "$1")" || return 1
+	desk_write_atomic "$1" "$out"$'\n'
+}
+if DESK_LOCK_NAME="$DESK_FOLLOW_LOCK_NAME" DESK_LOCK_MAX_WAIT_SECS="${DESK_FOLLOW_LOCK_WAIT_SECS:-60}" desk_lock_acquire; then
+	if rekey_file "$DESK_FOLLOW_FILE" && rekey_file "$DESK_FOLLOW_STATE_FILE"; then
+		[ -z "$rekeyed" ] || say "follow list and state: moved to the new id"
+	else
+		say "note: could not rewrite $DESK_FOLLOW_FILE or $DESK_FOLLOW_STATE_FILE"
+	fi
+	desk_lock_release
+else
+	say "note: the follow pass held its lock; the follow list still names the old id"
+fi
+
+# The session queue: waiting messages go to the new id's queue; the
+# deliveries (and with them a delivery not yet taken in, which comes back at
+# the new id's next prompt) move when the new id has none of its own.
+moved_msgs=0
+for f in "$DESK_QUEUE_DIR/$id"/*.json; do
+	[ -f "$f" ] || continue
+	mkdir -p "$DESK_QUEUE_DIR/$new" && mv -n "$f" "$DESK_QUEUE_DIR/$new/" && moved_msgs=$((moved_msgs + 1))
+done
+rmdir "$DESK_QUEUE_DIR/$id" 2> /dev/null
+if [ -d "$DESK_QUEUE_DIR/.delivered/$id" ] && [ ! -e "$DESK_QUEUE_DIR/.delivered/$new" ]; then
+	mv "$DESK_QUEUE_DIR/.delivered/$id" "$DESK_QUEUE_DIR/.delivered/$new" 2> /dev/null
+fi
+[ "$moved_msgs" -eq 0 ] || say "queue: $moved_msgs waiting message(s) moved to the new id"
+
+session_aliases_update '.aliases[$o] = {id: $n, seat: $seat, transcript: $t, history: $h, from_seat: $from, at: $at} | del(.pending[$o])' \
+	--arg o "$id" --arg n "$new" --arg seat "$target" --arg t "$fork" --arg h "$history" --arg from "$from" \
+	--arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+	|| die "could not record the alias $id -> $new in $SESSION_ALIASES_FILE"
+say "alias: $id -> $new (session-status.sh resolve $id gives the new one)"
