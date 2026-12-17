@@ -546,6 +546,30 @@ export function lastFromTranscript(text) {
   return null;
 }
 
+// The session's name, from a transcript (JSONL; the first line may be
+// cut): the last `custom-title` record, which `-n` and /rename write. Null
+// when it has none.
+export function titleFromTranscript(text) {
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"custom-title"')) continue;
+    try {
+      const r = JSON.parse(lines[i]);
+      if (r.type === 'custom-title' && typeof r.customTitle === 'string' && r.customTitle.trim()) return r.customTitle.trim();
+    } catch {}
+  }
+  return null;
+}
+
+// The name a screen shows, against the one recorded: a name cut short to
+// fit a narrow screen ("desk-surf…") is not a new name.
+export function nameFromScreen(screenName, recorded) {
+  if (!screenName) return null;
+  const cut = /…$/.exec(screenName);
+  if (cut && recorded && recorded.startsWith(screenName.slice(0, -1))) return null;
+  return screenName;
+}
+
 // Hooks. Each hosted session reports its own state: it runs with
 // `--plugin-dir` on a plugin whose hooks run hook.mjs, which appends one
 // line per event to <state dir>/hooks/<desk id>.ndjson. The server passes

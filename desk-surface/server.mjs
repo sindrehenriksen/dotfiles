@@ -384,6 +384,23 @@ function sessionInfo(s) {
   return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells, cols: s.term.cols, rows: s.term.rows };
 }
 
+// A session's name from its transcript (lib/claude.mjs,
+// titleFromTranscript): its last megabyte first, then the whole file, read
+// once when the session is opened.
+function titleOf(file) {
+  try {
+    const size = fs.statSync(file).size;
+    const tail = Math.min(size, 1024 * 1024);
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(tail);
+    fs.readSync(fd, buf, 0, tail, size - tail);
+    fs.closeSync(fd);
+    return claude.titleFromTranscript(buf.toString('utf8')) ?? (size > tail ? claude.titleFromTranscript(fs.readFileSync(file, 'utf8')) : null);
+  } catch {
+    return null;
+  }
+}
+
 // The transcript's last message, re-read only when the file has changed.
 // Only its tail is read: transcripts grow to many megabytes.
 function lastFromTranscript(holder, rec) {
@@ -581,10 +598,14 @@ async function cardOf(s) {
   if (rec) {
     const last = lastFromTranscript(s, rec);
     if (last !== undefined) c.last = last;
-    if (c.name && rec.name !== c.name) {
-      rec.name = c.name;
+    // A screen too narrow for the name (a card typed into) shows none, or
+    // a cut one: the name recorded stands.
+    const named = claude.nameFromScreen(c.name, rec.name);
+    if (named && rec.name !== named) {
+      rec.name = named;
       saveRecords();
     }
+    c.name = rec.name || c.name;
     c.unrestored = rec.unrestored ?? null;
     c.restarted = restarts.noteShown(rec.autoRestart);
     c.restartFailed = restarts.noteShown(rec.restartFailed);
@@ -1637,6 +1658,12 @@ async function handle(sock, msg) {
         }
         const session = await spawnSession(launch);
         startedRecord(id, launch, session);
+        // Resumed without a name, it keeps the one its transcript has.
+        const name = msg.name || (msg.resume ? titleOf(records[id]?.transcript) : null);
+        if (name && records[id]) {
+          records[id].name = name;
+          saveRecords();
+        }
         return reply({ session });
       }
       case 'shell': {

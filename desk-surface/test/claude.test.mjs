@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { classify, plan, card } from '../lib/claude.mjs';
+import { classify, plan, card, titleFromTranscript, nameFromScreen } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -282,4 +282,24 @@ test('other screens say why in now, and have no last message when none is on scr
   assert.equal(trust.state, 'other');
   assert.equal(trust.now, 'folder trust dialog');
   assert.equal(card(fixture('idle-placeholder')).last, null);
+});
+
+test('titleFromTranscript: the last custom title, past a cut first line and other records', () => {
+  const lines = [
+    'cut": "half a record',
+    JSON.stringify({ type: 'custom-title', customTitle: 'first-name', sessionId: 'abc' }),
+    JSON.stringify({ type: 'user', message: { content: 'mentions "custom-title" in text' } }),
+    JSON.stringify({ type: 'custom-title', customTitle: 'harbour-work', sessionId: 'abc' }),
+    JSON.stringify({ type: 'assistant', message: { content: [] } }),
+  ];
+  assert.equal(titleFromTranscript(lines.join('\n')), 'harbour-work');
+  assert.equal(titleFromTranscript(JSON.stringify({ type: 'user' })), null);
+});
+
+test('nameFromScreen: a name cut to fit is not a new name; a different one is', () => {
+  assert.equal(nameFromScreen(null, 'harbour-work'), null);
+  assert.equal(nameFromScreen('harbour-w…', 'harbour-work'), null);
+  assert.equal(nameFromScreen('harbour-work', 'harbour-work'), 'harbour-work');
+  assert.equal(nameFromScreen('ferry-plan', 'harbour-work'), 'ferry-plan');
+  assert.equal(nameFromScreen('ferry…', null), 'ferry…');
 });
