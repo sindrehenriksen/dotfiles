@@ -95,10 +95,13 @@ export function fromSaved(saved, notesId) {
     }
   }
   if (!(saved.v >= 3) && out.open?.length) out = { ...out, open: [] };
+  // A v3 desk's pinned secondary card comes back open and its collapsed
+  // ones closed. Its `open`, sessions at rest opened to their last lines,
+  // does not: a closed card shows its last message already, and open now
+  // means its whole screen.
   if (saved.v === 3) {
     const { secondary, collapsed, ...rest } = out;
-    const open = [...(out.open ?? []), ...(secondary && !(out.open ?? []).includes(secondary) ? [secondary] : [])].filter((id) => !(collapsed ?? []).includes(id));
-    out = { ...rest, open, closed: collapsed ?? [] };
+    out = { ...rest, open: secondary && !(collapsed ?? []).includes(secondary) ? [secondary] : [], closed: collapsed ?? [] };
   }
   return out;
 }

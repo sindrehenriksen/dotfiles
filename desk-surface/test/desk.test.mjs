@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, keepOpen, sent, endRuns, arrived, focusedId } from '../lib/desk.mjs';
+import { running } from '../lib/heat.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -390,8 +391,8 @@ test('a desk saved before the notes were a terminal puts them on place 0, where 
   assert.deepEqual(place({ ...empty(), ...fromSaved(old, 'notes') }, ['a', 'b']).slots, ['a', 'b']);
 });
 
-test('a desk saved with secondary and collapsed cards comes back with those open and closed', () => {
-  assert.deepEqual(fromSaved({ v: 3, slots: ['a', 'b', 'c', 'notes'], open: ['b'], collapsed: ['notes', 'c'], secondary: 'a' }, 'notes'), { v: 3, slots: ['a', 'b', 'c', 'notes'], open: ['b', 'a'], closed: ['notes', 'c'] });
+test('a desk saved with secondary and collapsed cards comes back with those open and closed, and its opened sessions closed', () => {
+  assert.deepEqual(fromSaved({ v: 3, slots: ['a', 'b', 'c', 'notes'], open: ['b'], collapsed: ['notes', 'c'], secondary: 'a' }, 'notes'), { v: 3, slots: ['a', 'b', 'c', 'notes'], open: ['a'], closed: ['notes', 'c'] });
   assert.deepEqual(fromSaved({ v: 3, slots: ['a'], open: [], collapsed: ['a'], secondary: 'a' }, 'notes'), { v: 3, slots: ['a'], open: [], closed: ['a'] });
 });
 
@@ -479,4 +480,18 @@ test('the staged terminal closing gives the stage to place 1, else the lowest pl
   const ten = desk(['a', null, null, null, null, null, null, null, null, 'z', 'k']);
   assert.equal(heir(ten, 'a'), 'z');
   assert.equal(heir(desk(['a']), 'a'), null);
+});
+
+test('an idle session is closed however warm, rung or lately typed into, unless opened', () => {
+  const card = { id: 'b', kind: 'claude', state: 'idle', heat: 'warm', needsYou: false };
+  assert.equal(running(card), false);
+  let d = { ...desk(['a', 'b']), rung: ['b'] };
+  assert.equal(isOpen(d, 'b', running(card)), false);
+  // Typed into, it is open; once the typing leaves, closed again.
+  d = apply(d, { type: 'type', place: 2 });
+  assert.equal(isOpen(d, 'b', running(card)), true);
+  d = apply(d, { type: 'untype' });
+  assert.equal(isOpen(d, 'b', running(card)), false);
+  // Opened by the owner, it stays open.
+  assert.equal(isOpen(apply(d, { type: 'open', place: 2, running: false }), 'b', false), true);
 });
