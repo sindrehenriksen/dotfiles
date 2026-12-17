@@ -69,7 +69,12 @@ file** (name, id, transcript path, what it held) and searches that
 transcript (`rg` or `jq` for a key or phrase, never read whole)
 before concluding something was not decided or known, or asking the
 owner again. It starts from the old session's state file, handoffs
-and queue, without waking a cold session just to ask.
+and queue, without waking a cold session just to ask. Taking the old
+session's name (`/rename <name>`) also records the takeover by
+machine: once the old session is not running, `session-status.sh`
+aliases its id to the new one (`renewed_to`) and moves its follows
+and queued messages; `session-status.sh renew <old> <new>` records it
+by hand when the names differ.
 
 **A long session compacts when it sits idle**, shortly before its
 one-hour prompt cache expires, as well as when its context fills;
