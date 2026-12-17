@@ -87,8 +87,8 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
    (lib/heat.mjs, room). */
 #places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card > .text { display: contents; }
-.card { flex: 2 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
-.card.open { flex: 5 1 0; }
+.card { flex: calc(2 * var(--grow, 1)) 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
+.card.open { flex: calc(5 * var(--grow, 1)) 1 0; }
 .card.staged { flex: 0 0 auto; }
 .card.compact { flex: 0 1 auto; }
 .card.collapsed { flex: 0 0 auto; }
@@ -97,7 +97,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.exited { border-color: var(--stopped); }
 .card.rung { border-color: var(--ask); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
-.card.typing { flex: 5 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
+.card.typing { flex: calc(5 * var(--grow, 1)) 1 0; outline: 2px solid var(--typing); outline-offset: -2px; }
 /* The secondary card: open at the top of the column, typed into or not. */
 .card.secondary { flex: 5 1 0; }
 .pin, .fold { flex: none; color: var(--dim); font-size: 11px; cursor: pointer; visibility: hidden; }

@@ -276,7 +276,7 @@ import('../lib/layout.mjs')
 function layout() {
   if (!shares) return;
   const main = document.querySelector('main');
-  const l = shares({ width: window.innerWidth, height: window.innerHeight, screen: screenWidth ?? window.screen.availWidth });
+  const l = shares({ width: window.innerWidth, height: window.innerHeight, screen: screenWidth ?? window.screen.availWidth, split: d.split ?? 0 });
   main.style.setProperty('--stage-w', `${l.stage}px`);
   main.style.setProperty('--cards-w', 'minmax(0, 1fr)');
   main.style.setProperty('--tiles-h', `${l.tiles}px`);
@@ -484,7 +484,9 @@ window.desk.on('sizes', (m) => {
 
 window.desk.on('desk', (next) => {
   const moved = next.stage !== d.stage || next.typing !== d.typing;
+  const split = (next.split ?? 0) !== (d.split ?? 0);
   d = next;
+  if (split) layout();
   if (moved) show();
   draw();
 });
@@ -549,7 +551,7 @@ $('update').addEventListener('click', () => {
 // The stage key and the pin by the chords the window gives (lib/keys.mjs),
 // for the stage's head and a pin's tip.
 let keyLabels = { stage: 'Caps + Shift + Return', pin: 'Caps + Return' };
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, capsGo, capsSize }) => {
   keyLabels = { stage: stageKey, pin: pinKey };
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
@@ -567,10 +569,11 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `${esc(pinKey)}: pin`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
+    ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -984,7 +987,10 @@ function draw() {
     const g = id === d.slots[0] ? 'lead' : secondary ? 'secondary' : (shownGroups?.[id]?.group ?? null);
     if (group != null && g !== group) cls.push('group-start');
     group = g;
-    const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen });
+    // A height given with Caps + Shift + t/n, half as much again per step
+    // (lib/desk.mjs, height): style.css multiplies a card's share by it.
+    const grow = d.heights?.[id] ? String(1.5 ** d.heights[id]) : '';
+    const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
@@ -1096,7 +1102,8 @@ function putCards(items) {
       c = { el, text, view: null };
       cardEls.set(x.id, c);
     }
-    if (c.cls !== x.cls || c.html !== x.html || !!c.view !== x.screen) changed = true;
+    if (c.cls !== x.cls || c.html !== x.html || !!c.view !== x.screen || c.grow !== x.grow) changed = true;
+    if (c.grow !== x.grow) c.el.style.setProperty('--grow', (c.grow = x.grow) || null);
     if (c.cls !== x.cls) c.el.className = c.cls = x.cls;
     if (c.place !== x.place) c.el.dataset.place = c.place = x.place;
     if (c.html !== x.html) c.text.innerHTML = c.html = x.html;

@@ -36,9 +36,16 @@
 //                               what was dropped into a card's terminal
 //                               while it was not typed into, said on its
 //                               card until it is typed into or staged
-//     secondary: id | null }    the card pinned as secondary: it leads the
+//     secondary: id | null      the card pinned as secondary: it leads the
 //                               column, expanded with its terminal's screen
 //                               whether typed into or not; saved
+//     split: n                  steps the line between the stage and the
+//                               cards has moved, positive for a wider stage
+//                               (lib/layout.mjs); saved
+//     heights: { id: n }        steps a card's height has been given, more
+//                               or less than its share (Caps + Shift + t/n);
+//                               saved, and dropped when it collapses or its
+//                               terminal goes
 //
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
@@ -142,7 +149,7 @@ export function place(d, ids) {
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }
-  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), collapsed: (d.collapsed ?? []).filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null };
+  const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), collapsed: (d.collapsed ?? []).filter((id) => live.has(id)), secondary: d.secondary != null && live.has(d.secondary) ? d.secondary : null, heights: unsize(d.heights, (id) => !live.has(id)) };
   if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
   return untype(next);
 }
@@ -250,7 +257,7 @@ export function toggleOpen(d, place, screen = false) {
   const collapsed = d.collapsed ?? [];
   const without = (l) => l.filter((x) => x !== id);
   if (collapsed.includes(id)) return { ...d, collapsed: without(collapsed), moving: false };
-  if (screen) return { ...d, open: without(d.open), collapsed: [...collapsed, id], typing: d.typing === id ? null : d.typing, moving: false };
+  if (screen) return { ...d, open: without(d.open), collapsed: [...collapsed, id], typing: d.typing === id ? null : d.typing, heights: unsize(d.heights, (x) => x === id), moving: false };
   if (d.open.includes(id)) return { ...d, open: without(d.open), moving: false };
   return { ...d, open: [...d.open, id], moving: false };
 }
@@ -264,6 +271,26 @@ export function pin(d, place = null) {
   const id = place != null ? idAt(d, place) : (d.typing ?? (d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null));
   if (id == null) return { ...d, said: place != null ? `nothing in place ${place}` : 'Caps + Return pins the card typed into, or the terminal staged before this one; there is neither' };
   return id === d.secondary ? { ...d, secondary: null } : { ...d, secondary: id };
+}
+
+// Caps + Shift + t, n: the card typed into a step less or more height
+// than its share, which it keeps (`heights`) until it collapses or its
+// terminal goes. Each step is half as much again (app/renderer.js, `--grow`).
+export const HEIGHT_STEPS = 3;
+export function height(d, dir) {
+  const id = d.typing;
+  if (id == null) return { ...d, said: 'Caps + Shift + t, n size the card typed into; type into one first' };
+  const n = (d.heights?.[id] ?? 0) + dir;
+  if (Math.abs(n) > HEIGHT_STEPS) return { ...d, said: dir > 0 ? 'as tall as a card goes' : 'as short as a card goes' };
+  const heights = { ...d.heights, [id]: n };
+  if (n === 0) delete heights[id];
+  return { ...d, heights };
+}
+
+// The heights kept, less those `drop` names.
+function unsize(heights, drop) {
+  if (!heights) return heights;
+  return Object.fromEntries(Object.entries(heights).filter(([id]) => !drop(id)));
 }
 
 // A terminal staged by its id, as a jump from an editor asks: only one that
@@ -306,6 +333,10 @@ export function apply(d, a) {
         return toggleOpen(was, a.place, !!a.screen);
       case 'pin':
         return pin(was, a.place ?? null);
+      case 'split':
+        return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
+      case 'height':
+        return height(was, a.dir);
       case 'retired':
         return { ...was, said: `${a.was} is ${a.now} now` };
       case 'cancel':

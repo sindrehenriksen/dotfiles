@@ -47,7 +47,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
-import { layout } from '../lib/layout.mjs';
+import { layout, splitStep } from '../lib/layout.mjs';
 import { room } from '../lib/heat.mjs';
 import { NOTES_ID } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize } from '../lib/stage.mjs';
@@ -268,7 +268,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 3, slots: d.slots, stage: d.stage, open: d.open, collapsed: d.collapsed ?? [], strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 3, slots: d.slots, stage: d.stage, open: d.open, collapsed: d.collapsed ?? [], strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, secondary: d.secondary ?? null, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
 }
 
 function placement() {
@@ -582,6 +582,10 @@ function act(a, via) {
 //   { key: 'open' }      Caps + Return: the pin (lib/desk.mjs, pin)
 //   { key: 'stage' }     Caps + Shift + Return: the stage key (lib/desk.mjs,
 //                        swap)
+//   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
+//                        and the cards a step west or east (lib/layout.mjs)
+//   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
+//                        less or more height (lib/desk.mjs, height)
 //
 // A request naming another process (`pid`, the focused app's) is answered as
 // an edge, so a scratch desk focused while this one listens gets the window
@@ -621,6 +625,16 @@ function capsKey(m) {
     act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
     return { ok: true, done: true };
   }
+  if (m?.key === 'split' && (m.dir === 'west' || m.dir === 'east')) {
+    const dir = m.dir === 'east' ? 1 : -1;
+    const { width, height } = win && !win.isDestroyed() ? win.getContentBounds() : { width: 0, height: 0 };
+    act({ type: 'split', dir, to: splitStep({ width, height, screen: win ? screenSize().width : width }, d.split ?? 0, dir) }, 'caps');
+    return { ok: true, done: true };
+  }
+  if (m?.key === 'height' && (m.dir === 'north' || m.dir === 'south')) {
+    act({ type: 'height', dir: m.dir === 'south' ? 1 : -1 }, 'caps');
+    return { ok: true, done: true };
+  }
   const plain = { open: { type: 'pin' }, stage: { type: 'swap' } }[m?.key];
   if (plain) {
     act(plain, 'caps');
@@ -634,7 +648,7 @@ function capsKey(m) {
 function columnShown() {
   if (!win || win.isDestroyed()) return true;
   const { width, height } = win.getContentBounds();
-  return layout({ width, height, screen: screenSize().width }).cards > 0;
+  return layout({ width, height, screen: screenSize().width, split: d.split }).cards > 0;
 }
 
 // Opt + N and a card's chevron collapse a card that shows its screen, and
@@ -1070,7 +1084,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, capsGo: 'Caps + h/t/n/s' });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
     shownLine = null;
     updateLine();

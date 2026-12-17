@@ -1661,19 +1661,28 @@ end
 
 -- A Caps chord the desk acts on, with nothing to fall back to: one it did
 -- not take is said in the console, never typed.
-function DeskKeys.press(key)
+function DeskKeys.press(key, dir)
   local pid = DeskKeys.target()
   if not pid then return end
-  DeskKeys.send({ key = key, pid = pid }, function(reply)
+  DeskKeys.send({ key = key, dir = dir, pid = pid }, function(reply)
     if not reply then print("DeskKeys: the desk did not take " .. key) end
   end)
 end
 
 -- Caps + h/t/n/s: the typing that way inside the desk, else (another app in
--- front, the desk's edge, no answer) the window focus.
-function DeskKeys.go(dir, focus_window)
+-- front, the desk's edge, no answer) the window focus. With Shift, inside
+-- the desk: h/s move the line between its stage and its cards, t/n give
+-- the card typed into less or more height, and nothing falls through.
+-- Outside it, Shift changes nothing, as before.
+function DeskKeys.go(dir, focus_window, mods)
   local pid = DeskKeys.target()
   if not pid then return focus_window(dir) end
+  local shift = false
+  for _, m in ipairs(mods or {}) do shift = shift or m == "shift" end
+  if shift then
+    local key = (dir == "West" or dir == "East") and "split" or "height"
+    return DeskKeys.press(key, dir:lower())
+  end
   DeskKeys.send({ key = "go", dir = dir:lower(), pid = pid }, function(reply)
     if not (reply and reply.done) then focus_window(dir) end
   end)
@@ -1684,6 +1693,8 @@ end
 --   Tap                  → Escape
 --   Hold + h/t/n/s       → focus window west/north/south/east; in the desk
 --                          surface, its terminals first (DeskKeys above)
+--   Hold + Shift + h/t/n/s, in the desk surface only → its split and the
+--                          height of the card typed into
 --   Hold + c/g/l/r/z/b/w → launch or focus an app
 --   Hold + (Shift +) Return, in the desk surface only → its pin, its stage
 --                          key (DeskKeys above); elsewhere Return as before
@@ -1722,7 +1733,7 @@ local hold_apps = {
 
 local hold_actions = {}
 for k, dir in pairs(directions) do
-  hold_actions[hs.keycodes.map[k]] = function() DeskKeys.go(dir, focus) end
+  hold_actions[hs.keycodes.map[k]] = function(mods) DeskKeys.go(dir, focus, mods) end
 end
 for k, app in pairs(hold_apps) do
   hold_actions[hs.keycodes.map[k]] = function() hs.application.launchOrFocus(app) end

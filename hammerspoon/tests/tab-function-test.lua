@@ -1200,6 +1200,31 @@ assert_eq("Caps + Return in another app asks no desk", 0, #sockets)
 assert_eq("...and Return still reaches it, as before", RET, typed[1] and typed[1].kc)
 assert_eq("...down and up, with no Escape", 2, #typed)
 
+-- Caps + Shift + h/t/n/s: the desk's split and the card's height, and the
+-- window focus as before anywhere else.
+reset()
+front = desk_app
+local function shift_chord(code)
+  tap(F18, true)
+  tap(code, true, { shift = true })
+  tap(code, false, { shift = true })
+  tap(F18, false)
+end
+shift_chord(kc.s)
+assert_eq("Caps + Shift + s in the desk widens the stage", '{"dir":"east","key":"split","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+shift_chord(kc.n)
+assert_eq("Caps + Shift + n gives the card typed into more height", '{"dir":"south","key":"height","pid":4242}\n', sockets[2] and sockets[2].sent[1])
+sockets[2].reader('{"ok":true,"done":true}\n')
+timers[#timers].fn()
+assert_eq("...and neither moves the window focus, answered or not", 0, #focused_moves)
+assert_eq("...or types anything", 0, #typed)
+
+reset()
+front = other_app
+shift_chord(kc.h)
+assert_eq("Caps + Shift + h in another app moves the window focus, as before", "West", focused_moves[1])
+assert_eq("...asking no desk", 0, #sockets)
+
 print()
 print(string.format("=== summary: %d passed, %d failed ===", pass, fail))
 os.exit(fail == 0 and 0 or 1)

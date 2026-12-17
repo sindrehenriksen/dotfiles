@@ -423,3 +423,31 @@ test('a move takes the card typed into, not the staged one, and the typing stays
 test('with no card typed into, the terminal typed in is the staged one', () => {
   assert.equal(focusedId(desk(['a', 'b'], 'b')), 'b');
 });
+
+test('a card typed into takes a step more or less height, kept by terminal, within bounds', () => {
+  let d = { ...desk(['a', 'b', 'c']), typing: 'b' };
+  d = apply(apply(d, { type: 'height', dir: 1 }), { type: 'height', dir: 1 });
+  assert.deepEqual(d.heights, { b: 2 });
+  d = apply({ ...d, typing: 'c' }, { type: 'height', dir: -1 });
+  assert.deepEqual(d.heights, { b: 2, c: -1 });
+  d = apply(d, { type: 'height', dir: 1 });
+  assert.deepEqual(d.heights, { b: 2 });
+  for (let i = 0; i < 3; i++) d = apply({ ...d, typing: 'b' }, { type: 'height', dir: 1 });
+  assert.equal(d.heights.b, 3);
+  assert.equal(d.said, 'as tall as a card goes');
+});
+
+test('a height needs a card typed into, and goes when the card collapses or its terminal does', () => {
+  const d = desk(['a', 'b', 'c']);
+  assert.match(apply(d, { type: 'height', dir: 1 }).said, /type into one first/);
+  const sized = { ...d, heights: { b: 2, c: 1 } };
+  assert.deepEqual(toggleOpen(sized, 2, true).heights, { c: 1 });
+  assert.deepEqual(place(sized, ['a', 'b']).heights, { b: 2 });
+});
+
+test('a split is kept as given, and one that goes no further says so', () => {
+  const d = desk(['a', 'b']);
+  assert.equal(apply(d, { type: 'split', dir: 1, to: 2 }).split, 2);
+  assert.equal(apply(d, { type: 'split', dir: 1, to: null }).said, 'the stage is as wide as it goes');
+  assert.equal(apply(d, { type: 'split', dir: -1, to: null }).said, 'the cards are as wide as they go');
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout } from '../lib/layout.mjs';
+import { layout, splitStep } from '../lib/layout.mjs';
 
 // Window widths as the window manager places them (hammerspoon/init.lua:
 // 10 px from a screen's edge, 5 px from the next column).
@@ -35,4 +35,31 @@ test('a very narrow window has no cards, a low one no tiles', () => {
 
 test('with no screen known the window stands in for it', () => {
   assert.equal(layout({ width: 1512, height: 949 }).stage, 741);
+});
+
+test('a split moves the line by a twentieth of the shared width, either way', () => {
+  const dims = { width: 2278, height: 1372, screen: 3440 };
+  assert.equal(layout({ ...dims, split: 1 }).stage, 1237);
+  assert.equal(layout({ ...dims, split: -1 }).stage, 1012);
+  assert.equal(layout({ ...dims, split: 1 }).cards + layout({ ...dims, split: 1 }).stage, 2248);
+});
+
+test('a split keeps the cards their minimum and the stage 30% of the shared width', () => {
+  const dims = { width: 2278, height: 1372, screen: 3440 };
+  assert.equal(layout({ ...dims, split: 20 }).cards, 620);
+  assert.equal(layout({ ...dims, split: -20 }).stage, Math.round(2248 * 0.3));
+  // A window narrower than two thirds: the stage at its third is already at
+  // the cards' minimum, so it can only narrow.
+  assert.equal(layout({ width: 1132, height: 1372, screen: 3440, split: 3 }).stage, 762);
+});
+
+test('a split step stops at a bound, and the first press back moves the line', () => {
+  const dims = { width: 2278, height: 1372, screen: 3440 };
+  assert.equal(splitStep(dims, 0, 1), 1);
+  assert.equal(splitStep(dims, 0, -1), -1);
+  let n = 0;
+  while (splitStep(dims, n, 1) != null) n = splitStep(dims, n, 1);
+  assert.equal(layout({ ...dims, split: n }).cards, 620);
+  assert.ok(layout({ ...dims, split: splitStep(dims, 30, -1) }).stage < layout({ ...dims, split: 30 }).stage);
+  assert.equal(splitStep({ width: 500, height: 900, screen: 1512 }, 0, 1), null);
 });

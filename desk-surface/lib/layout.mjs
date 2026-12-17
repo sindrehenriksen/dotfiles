@@ -20,17 +20,36 @@
 // the stage the whole width. The tile area takes 18% of the height under
 // the stage (140 to 220 px), and none in a window under 600 px high, where
 // every row goes to the stage.
+//
+// `split` moves the line between the stage and the cards from there, by
+// that many steps of a twentieth of the width they share (Caps + Shift +
+// h/s, app/main.mjs, capsKey): positive widens the stage, negative the
+// cards. The cards keep their minimum, and the stage keeps 30% of that
+// width, or its third when that is less.
 
 const PAD = 10; // main's padding left and right, and the gap between
 const EDGE = 15; // the margins left and right of a window placed on two thirds of a screen
 
 const tilesFor = (height) => (height < 600 ? 0 : Math.min(220, Math.max(140, Math.round(height * 0.18))));
 
-export function layout({ width, height, screen }) {
+export function layout({ width, height, screen, split = 0 }) {
   if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles: tilesFor(height) };
   const room = width - 3 * PAD;
   const third = (((screen || width) * 2) / 3 - EDGE - 3 * PAD) / 2;
   const cardsMin = width < 760 ? 200 : Math.min(620, Math.max(320, Math.round(width * 0.3)));
-  const stage = Math.max(0, Math.round(Math.min(Math.max(third, room / 2), room - cardsMin)));
+  const base = Math.max(0, Math.min(Math.max(third, room / 2), room - cardsMin));
+  const moved = base + (Number.isInteger(split) ? split : 0) * (room / 20);
+  const stage = Math.round(Math.max(Math.min(base, room * 0.3), Math.min(moved, room - cardsMin)));
   return { stage, cards: room - stage, tiles: tilesFor(height) };
+}
+
+// The split one step `dir` (1 wider stage, -1 wider cards) from `split` in a
+// window of `dims`, or null when the line goes no further that way. Steps
+// past a bound (a split kept from a wider window) are dropped first, so the
+// first press back moves the line.
+export function splitStep(dims, split, dir) {
+  const at = (n) => layout({ ...dims, split: n }).stage;
+  let n = Number.isInteger(split) ? split : 0;
+  while (n !== 0 && at(n - Math.sign(n)) === at(n)) n -= Math.sign(n);
+  return at(n + dir) === at(n) ? null : n + dir;
 }
