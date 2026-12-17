@@ -249,10 +249,15 @@ export function alive(pid) {
   }
 }
 
-// Removes what a scratch session leaves in the seat's config dir.
+// Removes what a scratch session leaves in the seat's config dir: its
+// transcripts, and the trust its folder got in the seat's .claude.json,
+// which claude-trust takes off under Claude Code's own lock. claude-trust
+// handles work seats only, so on another seat that step does nothing.
 export function forgetTranscripts(cwds) {
-  for (const cwd of cwds) {
-    const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-    if (/-desk-surface-/.test(path.basename(dir))) fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const scratch = cwds.filter((cwd) => /-desk-surface-/.test(cwd.replace(/[^a-zA-Z0-9]/g, '-')));
+  for (const cwd of scratch) fs.rmSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')), { recursive: true, force: true });
+  if (!scratch.length) return;
+  try {
+    execFileSync(path.join(import.meta.dirname, '../../claude/claude-trust'), ['forget', '--quiet', '--seat', process.env.CLAUDE_CONFIG_DIR, '--', ...scratch], { stdio: 'ignore' });
+  } catch {}
 }
