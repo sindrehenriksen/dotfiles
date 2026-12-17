@@ -935,7 +935,9 @@ function draw() {
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
-      if (d.moving) cls.push('moving');
+      // A move takes the terminal typed in: the staged one only when no
+      // card is typed into.
+      if (d.moving && !d.typing) cls.push('moving');
       return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${name}</b><span class="st">on the stage</span></div>`);
     }
     if (c.needsYou) cls.push('needs');
