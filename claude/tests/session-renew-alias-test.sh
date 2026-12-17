@@ -100,6 +100,8 @@ assert_eq "the waiting message moved to the new id's queue" "1-1-1.json" "$(ls "
 assert_eq "...and the deliveries" "yes no" "$([ -d "$DESK_QUEUE_DIR/.delivered/$L" ] && echo yes || echo no) $([ -e "$DESK_QUEUE_DIR/$P" ] && echo yes || echo no)"
 got="$(bash -c 'source "$1/../desk-lib/common.sh"; source "$1/../desk-lib/follow.sh"; desk_follow_resolve_session "$2"' _ "$HERE" "$P")"
 assert_eq "desk-follow and desk-queue given the old id reach the new one" "$L" "$got"
+got="$(DESK_READER="$READER" bash -c 'source "$1/../desk-lib/common.sh"; source "$1/../desk-lib/follow.sh"; desk_follow_address "$2"' _ "$HERE" "$P")"
+assert_eq "a message addressed to the old id goes to the new one by its name" area "$got"
 before="$(cat "$CLAUDE_SESSION_ALIASES")"
 listing > /dev/null
 assert_eq "a second listing writes nothing" "$before" "$(cat "$CLAUDE_SESSION_ALIASES")"

@@ -140,7 +140,10 @@ _desk_follow_valid_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; }
 
 # desk_follow_address <session id>: the name a message to that session goes
 # to. Prints its current name and returns 0 only while it is live, one
-# process holds it and the name resolves back to it alone. Otherwise prints
+# process holds it and the name resolves back to it alone. An id that moved
+# or was renewed (session-aliases.sh) stands for the session its aliases
+# end at, so a central_session the config names from before a renewal
+# still gets the brief. Otherwise prints
 # why, `not running`, `unnamed` (live, with no name to address it by) or
 # `ambiguous <name>`, and returns 1: the message
 # waits for a later run. The follow pass and the central brief both send
@@ -148,6 +151,8 @@ _desk_follow_valid_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; }
 desk_follow_address() {
 	local sid="$1" hit name live dup back
 	hit="$(_desk_follow_reader resolve "$sid" 2> /dev/null)" || hit=""
+	sid="$(jq -r '.id // empty' <<< "$hit" 2> /dev/null)"
+	[ -n "$sid" ] || sid="$1"
 	name="$(jq -r '.name // empty' <<< "$hit" 2> /dev/null)"
 	live="$(jq -r '.live // false' <<< "$hit" 2> /dev/null)"
 	dup="$(jq -r '.duplicate_pids // false' <<< "$hit" 2> /dev/null)"
