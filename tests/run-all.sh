@@ -77,6 +77,7 @@ BASH_SUITES=(
 	nvim/tests/desk-follow-test.sh
 	nvim/tests/desk-slack-text-test.sh
 	nvim/tests/desk-alerts-test.sh
+	claude/tests/claude-trust-test.sh
 	claude/tests/close-session-test.sh
 	claude/tests/restart-session-test.sh
 	claude/tests/ghostty-update-test.sh
@@ -104,6 +105,7 @@ BASH_SUITES=(
 	git-hooks/test-desk-denylist.sh
 	tests/shellrc-desk-switch-test.sh
 	tests/shellrc-claude-restart-test.sh
+	tests/shellrc-claude-trust-test.sh
 	tests/shellrc-claude-desk-surface-test.sh
 )
 

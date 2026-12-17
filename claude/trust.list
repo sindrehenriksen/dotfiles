@@ -1,0 +1,8 @@
+# Folders Claude Code trusts on every work seat (claude-trust sync); trust
+# on those seats for any other folder is removed. One absolute or ~/ path per
+# line. A repository is listed by its root: trust covers the whole
+# repository and its worktrees, but not a repository nested inside a listed
+# folder, which needs its own line. Work paths go on the private list
+# instead (claude-trust add routes them there).
+~/dotfiles
+~/Downloads

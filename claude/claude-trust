@@ -1,0 +1,378 @@
+#!/usr/bin/env bash
+# Keeps Claude Code's folder trust the same on every work seat, from
+# versioned lists rather than from whatever each seat's dialog answers
+# collected. The personal config dir (~/.claude) is never read or written.
+#
+# Usage: claude-trust sync [--seat <dir>]... [--dry-run] [--quiet] [-v]
+#        claude-trust pending
+#        claude-trust add [--public|--private] [--dry-run] <path>
+#        claude-trust forget [--seat <dir>]... [--dry-run] <path>...
+#
+#   sync     For each work seat (default: ~/.claude-work and every
+#            ~/.claude-work-<n> with a .claude.json): trusts each listed
+#            folder that exists, and takes trust off every other folder: the
+#            projects entry goes when the folder is gone, only the flag when
+#            it exists. A folder inside a listed repository is reported apart
+#            from one on no list, since Claude Code reads its trust from the
+#            repository root anyway. With no private list configured, folders
+#            on no list are kept and reported instead, so a run from an
+#            environment without the overlay's variables cannot untrust the
+#            overlay's folders. --quiet prints one line, only when a folder
+#            that exists lost its trust (the shell wrapper runs it before
+#            each work launch); -v also lists the removed folders that are
+#            gone.
+#   pending  The trusted folders on any work seat that are on no list, with
+#            the seats: what the next sync takes trust off.
+#   add      Puts a folder on a list, then syncs every work seat. The private
+#            list takes it when it is under a folder already on that list or
+#            its lowercased path matches $CLAUDE_TRUST_PRIVATE_MATCH;
+#            otherwise the public list, which then needs --public on a
+#            machine with no private list.
+#   forget   Takes a folder's trust off the work seats now (the entry itself
+#            when the folder is gone), for scratch sessions cleaning up after
+#            themselves. Refused for a listed folder.
+#
+# How Claude Code keys trust (2.1.35x, and code.claude.com/docs/en/permissions,
+# "Project allow rules and workspace trust"): `projects[<path>]
+# .hasTrustDialogAccepted` in the seat's .claude.json, where <path> is the git
+# repository root (a worktree's main checkout root), or the folder itself
+# outside a repository. A repository nested in a trusted folder is not
+# covered, so each one is listed by its own root. Home is never recorded.
+#
+# Writing .claude.json safely. Running sessions save it under a lock, the
+# directory `.claude.json.lock` (proper-lockfile), re-read it under that lock
+# and replace it by rename. So an edit here takes the same lock with mkdir,
+# applies its change to the file as read under the lock, writes a temp file
+# beside it and renames it over; the next save of a running session starts
+# from that. The previous content is kept as `.claude.json.claude-trust-prev`.
+# A lock still held after $CLAUDE_TRUST_LOCK_WAIT seconds (default 15) skips
+# that seat, and the run exits 1.
+#
+# The lists: one path per line, absolute or ~/, # comments. The public one is
+# trust.list beside this script ($CLAUDE_TRUST_LIST); a private overlay names
+# its own with $CLAUDE_TRUST_PRIVATE_LIST and the paths that belong on it
+# with $CLAUDE_TRUST_PRIVATE_MATCH (an extended regex), both exported from
+# ~/.shellrc.early (docs/overlays.md, "The local-hook inversion").
+#
+# Exit 0 done, 1 a seat could not be read or written, 2 usage or refused.
+set -u
+
+script_dir() {
+	local src="${BASH_SOURCE[0]}" dir
+	while [ -h "$src" ]; do
+		dir="$(cd -P "$(dirname "$src")" && pwd)"
+		src="$(readlink "$src")"
+		[[ "$src" != /* ]] && src="$dir/$src"
+	done
+	cd -P "$(dirname "$src")" && pwd
+}
+HERE="$(script_dir)"
+PUBLIC_LIST="${CLAUDE_TRUST_LIST:-$HERE/trust.list}"
+PRIVATE_LIST="${CLAUDE_TRUST_PRIVATE_LIST:-}"
+PRIVATE_MATCH="${CLAUDE_TRUST_PRIVATE_MATCH:-}"
+LOCK_WAIT="${CLAUDE_TRUST_LOCK_WAIT:-15}"
+
+die() {
+	printf 'claude-trust: %s\n' "$1" >&2
+	exit "${2:-2}"
+}
+say() { printf '%s\n' "$1"; }
+tilde() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
+
+# The real path of an existing directory; anything else as given, with ~
+# expanded and a trailing slash dropped.
+canon() {
+	local p="$1"
+	case "$p" in "~") p=$HOME ;; "~/"*) p="$HOME/${p#\~/}" ;; esac
+	[ "$p" = / ] || p="${p%/}"
+	if [ -d "$p" ]; then (cd -P "$p" 2> /dev/null && pwd -P) || printf '%s' "$p"; else printf '%s' "$p"; fi
+}
+
+seats() {
+	local d
+	for d in "$HOME/.claude-work" "$HOME"/.claude-work-[0-9]*; do
+		[ -f "$d/.claude.json" ] && printf '%s\n' "$d"
+	done
+}
+seat_name() {
+	case "$1" in
+		"$HOME/.claude-work") printf 'w1' ;;
+		*) printf 'w%s' "${1##*-}" ;;
+	esac
+}
+
+declare -A LISTED=()
+load_list() {
+	local file="$1" route="$2" line p
+	while IFS= read -r line || [ -n "$line" ]; do
+		line="${line%%#*}"
+		line="${line#"${line%%[![:space:]]*}"}"
+		line="${line%"${line##*[![:space:]]}"}"
+		[ -n "$line" ] || continue
+		p="$(canon "$line")"
+		case "$p" in /*) ;; *) printf 'claude-trust: %s: not an absolute path, skipped: %s\n' "$file" "$line" >&2; continue ;; esac
+		[ "$p" = "$HOME" ] && { printf 'claude-trust: %s: home is never trusted on disk, skipped\n' "$file" >&2; continue; }
+		LISTED[$p]=$route
+	done < "$file"
+}
+load_lists() {
+	[ -f "$PUBLIC_LIST" ] || die "no list at $PUBLIC_LIST" 1
+	load_list "$PUBLIC_LIST" public
+	if [ -n "$PRIVATE_LIST" ]; then
+		[ -f "$PRIVATE_LIST" ] || die "\$CLAUDE_TRUST_PRIVATE_LIST names $PRIVATE_LIST, which is missing" 1
+		load_list "$PRIVATE_LIST" private
+	fi
+}
+
+# The root of the repository a directory is in, for a worktree its main
+# checkout's; fails outside a repository and for one whose git directory is
+# not a .git beside its files (a submodule, a bare repository).
+repo_root() {
+	local common
+	common="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" || return 1
+	case "$common" in */.git) canon "${common%/.git}" ;; *) return 1 ;; esac
+}
+
+# classify <seat dir>: fills SET (listed, not yet trusted), DEL (trusted,
+# gone), COVERED (path<TAB>listed repository root), DROP (trusted, on no
+# list) and KEPT (DROP's folders when no private list is configured).
+classify() {
+	local f="$1/.claude.json" k root p keys
+	SET=() DEL=() COVERED=() DROP=() KEPT=()
+	declare -A trusted=()
+	keys="$(jq -r '(.projects // {}) | to_entries[] | select(.value.hasTrustDialogAccepted == true) | .key' "$f")" || return 1
+	while IFS= read -r k; do
+		[ -n "$k" ] || continue
+		trusted[$k]=1
+		[[ "$k" == /* ]] && [ "$k" != "$HOME" ] || continue
+		[ -n "${LISTED[$k]:-}" ] && continue
+		if [ ! -d "$k" ]; then
+			DEL+=("$k")
+		elif root="$(repo_root "$k")" && [ "$root" != "$k" ] && [ -n "${LISTED[$root]:-}" ]; then
+			COVERED+=("$k	$root")
+		elif [ -n "$PRIVATE_LIST" ]; then
+			DROP+=("$k")
+		else
+			KEPT+=("$k")
+		fi
+	done <<< "$keys"
+	for p in "${!LISTED[@]}"; do
+		[ -d "$p" ] && [ -z "${trusted[$p]:-}" ] && SET+=("$p")
+	done
+	return 0
+}
+
+HELD_LOCK=""
+release() { [ -z "$HELD_LOCK" ] || rmdir "$HELD_LOCK" 2> /dev/null; HELD_LOCK=""; }
+trap release EXIT
+trap 'release; exit 130' INT TERM
+
+json_array() { if [ $# -eq 0 ]; then printf '[]'; else printf '%s\n' "$@" | jq -R . | jq -sc .; fi; }
+
+# apply <seat dir> <set json> <unset json> <del json>: the change, made to the
+# file as read under the lock Claude Code's own saves take.
+apply() {
+	local f="$1/.claude.json" set="$2" unset="$3" del="$4" tmp deadline rc
+	[ -L "$f" ] && { printf 'claude-trust: %s is a symlink; not writing through it\n' "$(tilde "$f")" >&2; return 1; }
+	deadline=$((SECONDS + LOCK_WAIT))
+	until mkdir "$f.lock" 2> /dev/null; do
+		if [ "$SECONDS" -ge "$deadline" ]; then
+			printf 'claude-trust: %s stayed locked for %ss; skipped\n' "$(tilde "$f")" "$LOCK_WAIT" >&2
+			return 1
+		fi
+		sleep 0.05
+	done
+	HELD_LOCK="$f.lock"
+	tmp="$(mktemp "$f.claude-trust.XXXXXX")" || { release; return 1; }
+	if ! jq --argjson set "$set" --argjson unset "$unset" --argjson del "$del" '
+		.projects = ((.projects // {})
+			| reduce $del[] as $k (.; del(.[$k]))
+			| reduce $unset[] as $k (.; if has($k) then .[$k] |= del(.hasTrustDialogAccepted) else . end)
+			| reduce $set[] as $k (.; .[$k] = ((.[$k] // {}) + {hasTrustDialogAccepted: true})))' "$f" > "$tmp" ||
+		! jq -ne --slurpfile a "$f" --slurpfile b "$tmp" '($a[0] | del(.projects)) == ($b[0] | del(.projects))' > /dev/null; then
+		printf 'claude-trust: could not rewrite %s; left as it was\n' "$(tilde "$f")" >&2
+		rm -f "$tmp"
+		release
+		return 1
+	fi
+	cp -p "$f" "$f.claude-trust-prev" && mv -f "$tmp" "$f"
+	rc=$?
+	rm -f "$tmp"
+	release
+	return $rc
+}
+
+DRY="" QUIET="" VERBOSE=""
+SEATS=()
+seat_opt() {
+	local d="${1%/}"
+	case "$d" in "~"/*) d="$HOME/${d#\~/}" ;; esac
+	case "$d" in "$HOME/.claude-work" | "$HOME"/.claude-work-[0-9]*) ;; *) die "$1 is not a work seat (~/.claude-work or ~/.claude-work-<n>)" ;; esac
+	[ -f "$d/.claude.json" ] || die "no .claude.json in $1"
+	SEATS+=("$d")
+}
+all_seats() { [ ${#SEATS[@]} -gt 0 ] || mapfile -t SEATS < <(seats); }
+
+do_sync() {
+	local seat name rc=0 e dropped=() kept=0
+	all_seats
+	for seat in "${SEATS[@]}"; do
+		name="$(seat_name "$seat")"
+		if ! classify "$seat"; then
+			printf 'claude-trust: %s: .claude.json could not be read\n' "$name" >&2
+			rc=1
+			continue
+		fi
+		local unset_keys=(${DROP[@]+"${DROP[@]}"})
+		for e in ${COVERED[@]+"${COVERED[@]}"}; do unset_keys+=("${e%%	*}"); done
+		if [ $((${#SET[@]} + ${#unset_keys[@]} + ${#DEL[@]})) -gt 0 ] && [ -z "$DRY" ]; then
+			apply "$seat" "$(json_array ${SET[@]+"${SET[@]}"})" "$(json_array ${unset_keys[@]+"${unset_keys[@]}"})" "$(json_array ${DEL[@]+"${DEL[@]}"})" || { rc=1; continue; }
+		fi
+		for e in ${DROP[@]+"${DROP[@]}"}; do dropped+=("$name $(tilde "$e")"); done
+		kept=$((kept + ${#KEPT[@]}))
+		[ -n "$QUIET" ] && continue
+		say "$name: ${DRY:+would }trust ${#SET[@]}, untrust ${#DROP[@]} on no list, unset ${#COVERED[@]} inside a listed repository, remove ${#DEL[@]} gone${KEPT[0]:+; ${#KEPT[@]} kept (no private list)}"
+		for e in ${SET[@]+"${SET[@]}"}; do say "  + $(tilde "$e")"; done
+		for e in ${DROP[@]+"${DROP[@]}"}; do say "  - $(tilde "$e") (on no list)"; done
+		for e in ${COVERED[@]+"${COVERED[@]}"}; do say "  ~ $(tilde "${e%%	*}") (inside $(tilde "${e#*	}"))"; done
+		[ -z "$VERBOSE" ] || for e in ${DEL[@]+"${DEL[@]}"}; do say "  x $(tilde "$e") (gone)"; done
+		for e in ${KEPT[@]+"${KEPT[@]}"}; do say "  ? $(tilde "$e") (on no list; kept, as no private list is configured)"; done
+	done
+	if [ -n "$QUIET" ] && [ ${#dropped[@]} -gt 0 ] && [ -z "$DRY" ]; then
+		printf 'claude-trust: took trust off folders on no list: %s (claude-trust add <path> keeps one on every work seat)\n' "$(printf '%s, ' "${dropped[@]}" | sed 's/, $//')" >&2
+	elif [ -z "$QUIET" ] && [ "$kept" -gt 0 ]; then
+		say "Set \$CLAUDE_TRUST_PRIVATE_LIST for folders on no list to lose their trust, or claude-trust add / forget each one."
+	fi
+	return $rc
+}
+
+do_pending() {
+	local seat e rc=0
+	declare -A where=()
+	all_seats
+	for seat in "${SEATS[@]}"; do
+		classify "$seat" || { rc=1; continue; }
+		for e in ${DROP[@]+"${DROP[@]}"} ${KEPT[@]+"${KEPT[@]}"}; do where[$e]="${where[$e]:+${where[$e]} }$(seat_name "$seat")"; done
+	done
+	for e in "${!where[@]}"; do printf '%s\t%s\n' "$(tilde "$e")" "${where[$e]}"; done | sort
+	return $rc
+}
+
+# Under (or at) a folder on the private list, or matching the private pattern.
+is_private() {
+	local p="$1" l
+	[ -n "$PRIVATE_LIST" ] || return 1
+	for l in "${!LISTED[@]}"; do
+		[ "${LISTED[$l]}" = private ] || continue
+		case "$p" in "$l" | "$l"/*) return 0 ;; esac
+	done
+	[ -n "$PRIVATE_MATCH" ] && [[ "${p,,}" =~ $PRIVATE_MATCH ]]
+}
+
+do_add() {
+	local want="" p root route list
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--public) want=public; shift ;;
+			--private) want=private; shift ;;
+			--dry-run) DRY=1; shift ;;
+			--*) die "unknown option $1" ;;
+			*) break ;;
+		esac
+	done
+	[ $# -eq 1 ] || die "usage: claude-trust add [--public|--private] [--dry-run] <path>"
+	p="$(canon "$1")"
+	[ -d "$p" ] || die "$1 is not a directory"
+	[ "$p" != "$HOME" ] || die "home is never trusted on disk"
+	[ -z "${LISTED[$p]:-}" ] || die "$(tilde "$p") is already on the ${LISTED[$p]} list"
+	if root="$(repo_root "$p")" && [ "$root" != "$p" ]; then
+		die "$(tilde "$p") is inside the repository $(tilde "$root"), whose root is what Claude Code trusts: add that instead"
+	fi
+	route=public
+	is_private "$p" && route=private
+	if [ -n "$want" ] && [ "$want" != "$route" ]; then
+		[ "$route" = private ] && die "$(tilde "$p") belongs on the private list; not putting it on the public one"
+		[ -n "$PRIVATE_LIST" ] || die "no private list on this machine (\$CLAUDE_TRUST_PRIVATE_LIST)"
+		route=private
+	fi
+	if [ "$route" = public ] && [ -z "$PRIVATE_LIST" ] && [ "$want" != public ]; then
+		die "no private list on this machine (\$CLAUDE_TRUST_PRIVATE_LIST), so nothing can say $(tilde "$p") is not private: pass --public if it is meant for the public list"
+	fi
+	list="$PUBLIC_LIST"
+	[ "$route" = private ] && list="$PRIVATE_LIST"
+	if [ -n "$DRY" ]; then
+		say "would add $(tilde "$p") to $(tilde "$list")"
+	else
+		[ ! -s "$list" ] || [ -z "$(tail -c 1 "$list")" ] || printf '\n' >> "$list"
+		printf '%s\n' "$(tilde "$p")" >> "$list" || die "could not write $list" 1
+		say "added $(tilde "$p") to $(tilde "$list")"
+	fi
+	LISTED[$p]=$route
+	do_sync
+}
+
+do_forget() {
+	local args=() cands=() p c seat e rc=0
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--seat) [ $# -ge 2 ] || die "--seat needs a config dir"; seat_opt "$2"; shift 2 ;;
+			--dry-run) DRY=1; shift ;;
+			--quiet) QUIET=1; shift ;;
+			--) shift; args+=("$@"); break ;;
+			--*) die "unknown option $1" ;;
+			*) args+=("$1"); shift ;;
+		esac
+	done
+	[ ${#args[@]} -gt 0 ] || die "usage: claude-trust forget [--seat <dir>]... [--dry-run] [--quiet] <path>..."
+	# A folder that is gone cannot be resolved, and Claude Code keyed it by
+	# its real path: /tmp and /var are /private/tmp and /private/var on macOS.
+	for p in "${args[@]}"; do
+		c="$(canon "$p")"
+		[ -z "${LISTED[$c]:-}" ] || die "$(tilde "$c") is on the ${LISTED[$c]} list; take it off the list first"
+		cands+=("$c")
+		case "$c" in /tmp/* | /var/*) [ -d "$c" ] || cands+=("/private$c") ;; esac
+	done
+	all_seats
+	for seat in "${SEATS[@]}"; do
+		local unset_keys=() del_keys=() trusted
+		trusted="$(jq -r --argjson c "$(json_array "${cands[@]}")" '.projects // {} | to_entries[] | select(.value.hasTrustDialogAccepted == true and (.key | IN($c[]))) | .key' "$seat/.claude.json")" || { rc=1; continue; }
+		while IFS= read -r c; do
+			[ -n "$c" ] || continue
+			if [ -d "$c" ]; then unset_keys+=("$c"); else del_keys+=("$c"); fi
+		done <<< "$trusted"
+		[ $((${#unset_keys[@]} + ${#del_keys[@]})) -gt 0 ] || continue
+		if [ -z "$DRY" ]; then
+			apply "$seat" '[]' "$(json_array ${unset_keys[@]+"${unset_keys[@]}"})" "$(json_array ${del_keys[@]+"${del_keys[@]}"})" || { rc=1; continue; }
+		fi
+		[ -n "$QUIET" ] && continue
+		for e in ${unset_keys[@]+"${unset_keys[@]}"}; do say "$(seat_name "$seat"): ${DRY:+would }untrust $(tilde "$e")"; done
+		for e in ${del_keys[@]+"${del_keys[@]}"}; do say "$(seat_name "$seat"): ${DRY:+would }remove $(tilde "$e") (gone)"; done
+	done
+	return $rc
+}
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+	-h | --help | help) sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+	sync | pending | add | forget) ;;
+	*) die "usage: claude-trust sync|pending|add|forget (claude-trust --help)" ;;
+esac
+load_lists
+case "$cmd" in
+	sync)
+		while [ $# -gt 0 ]; do
+			case "$1" in
+				--seat) [ $# -ge 2 ] || die "--seat needs a config dir"; seat_opt "$2"; shift 2 ;;
+				--dry-run) DRY=1; shift ;;
+				--quiet) QUIET=1; shift ;;
+				-v | --verbose) VERBOSE=1; shift ;;
+				*) die "unknown argument $1" ;;
+			esac
+		done
+		do_sync
+		;;
+	pending) [ $# -eq 0 ] || die "pending takes no arguments"; do_pending ;;
+	add) do_add "$@" ;;
+	forget) do_forget "$@" ;;
+esac

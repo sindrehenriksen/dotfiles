@@ -194,6 +194,13 @@ __claude-run() {
     local desk_config desk_state desk_mark
     __desk-instance "$account"
     echo "[claude] using ${account} account (${dir##*/})" >&2
+    # A work seat's folder trust comes from the lists claude-trust reads, so
+    # every seat trusts the same folders (claude/claude-trust). It runs here,
+    # before Claude Code reads its config, for this seat only, and never
+    # holds up the launch for long.
+    if [ "$account" = work ] && command -v claude-trust > /dev/null 2>&1; then
+        CLAUDE_TRUST_LOCK_WAIT=2 claude-trust sync --quiet --seat "$dir" || true
+    fi
     # CLAUDE_CODE_NO_FLICKER=1 enables alt-screen rendering so the input stays
     # pinned and scrolling doesn't snap to bottom. Upstream's accepted answer
     # for anthropics/claude-code#13591 — also reachable via `/tui fullscreen`.
