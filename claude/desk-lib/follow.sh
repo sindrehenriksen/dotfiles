@@ -82,6 +82,59 @@ desk_follow_resolve_session() {
 	printf '%s\n' "$id"
 }
 
+# desk_session_rekey <old id> <new id>: what is keyed by session id moves
+# from the old id to the new one, for a session that moved seats or was
+# renewed (session-aliases.sh). The follow list and the follow pass's
+# state, under the follow pass's lock ($DESK_FOLLOW_LOCK_WAIT_SECS, default
+# 60): every key and every string that is the old id becomes the new one;
+# where both are keys already, lists are joined and objects merged, the new
+# id's values winning. Then the session queue: waiting messages go to the
+# new id's queue; the deliveries (and with them a delivery not yet taken
+# in, which comes back at the new id's next prompt) move when the new id
+# has none of its own. Needs common.sh and lock.sh. Prints a line for each
+# thing it moved or could not; returns 0, 1 when a follow file could not be
+# rewritten, 2 when the follow pass held its lock (the queue moves either
+# way).
+desk_session_rekey() {
+	local old="$1" new="$2" out=0 f moved=0
+	_desk_session_rekeyed=""
+	if DESK_LOCK_NAME="$DESK_FOLLOW_LOCK_NAME" DESK_LOCK_MAX_WAIT_SECS="${DESK_FOLLOW_LOCK_WAIT_SECS:-60}" desk_lock_acquire; then
+		if _desk_session_rekey_file "$DESK_FOLLOW_FILE" "$old" "$new" && _desk_session_rekey_file "$DESK_FOLLOW_STATE_FILE" "$old" "$new"; then
+			[ -z "$_desk_session_rekeyed" ] || echo "follow list and state: moved to the new id"
+		else
+			echo "note: could not rewrite $DESK_FOLLOW_FILE or $DESK_FOLLOW_STATE_FILE"
+			out=1
+		fi
+		desk_lock_release
+	else
+		echo "note: the follow pass held its lock; the follow list still names the old id"
+		out=2
+	fi
+	for f in "$DESK_QUEUE_DIR/$old"/*.json; do
+		[ -f "$f" ] || continue
+		mkdir -p "$DESK_QUEUE_DIR/$new" && mv -n "$f" "$DESK_QUEUE_DIR/$new/" && moved=$((moved + 1))
+	done
+	rmdir "$DESK_QUEUE_DIR/$old" 2> /dev/null
+	if [ -d "$DESK_QUEUE_DIR/.delivered/$old" ] && [ ! -e "$DESK_QUEUE_DIR/.delivered/$new" ]; then
+		mv "$DESK_QUEUE_DIR/.delivered/$old" "$DESK_QUEUE_DIR/.delivered/$new" 2> /dev/null
+	fi
+	[ "$moved" -eq 0 ] || echo "queue: $moved waiting message(s) moved to the new id"
+	return "$out"
+}
+
+_desk_session_rekey_file() { # file old new
+	local out
+	[ -f "$1" ] && grep -qF "$2" "$1" || return 0
+	_desk_session_rekeyed=1
+	out="$(jq -c --arg o "$2" --arg n "$3" '
+		def merge($a; $b): if ($a | type) == "array" and ($b | type) == "array" then $a + $b
+			elif ($a | type) == "object" and ($b | type) == "object" then $a * $b else $b end;
+		walk(if type == "object" and has($o) then
+				(if has($n) then .[$n] = merge(.[$o]; .[$n]) else .[$n] = .[$o] end) | del(.[$o])
+			elif type == "string" and . == $o then $n else . end)' "$1")" || return 1
+	desk_write_atomic "$1" "$out"$'\n'
+}
+
 _desk_follow_valid_key() { [[ "$1" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; }
 _desk_follow_valid_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; }
 

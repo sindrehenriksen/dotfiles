@@ -150,7 +150,7 @@ else
 	[ -n "$id" ] || die "no single session matches '$token'"
 fi
 if to="$(session_alias_follow "$id")"; then
-	say "$id moved to $to before; moving that"
+	say "$id now goes on as $to (an alias); moving that"
 	id="$to"
 fi
 n="$(entry_of "$id" | jq -s 'length')"
@@ -354,49 +354,11 @@ if [ -n "$name" ] && ! named; then
 	fi
 fi
 
-# The follow list and the follow pass's state, under the follow pass's lock:
-# every key and every string that is the old id becomes the new one; where
-# both are keys already, lists are joined and objects merged, the new id's
-# values winning.
-rekeyed=""
-rekey_file() { # file
-	local out
-	[ -f "$1" ] && grep -qF "$id" "$1" || return 0
-	rekeyed=1
-	out="$(jq -c --arg o "$id" --arg n "$new" '
-		def merge($a; $b): if ($a | type) == "array" and ($b | type) == "array" then $a + $b
-			elif ($a | type) == "object" and ($b | type) == "object" then $a * $b else $b end;
-		walk(if type == "object" and has($o) then
-				(if has($n) then .[$n] = merge(.[$o]; .[$n]) else .[$n] = .[$o] end) | del(.[$o])
-			elif type == "string" and . == $o then $n else . end)' "$1")" || return 1
-	desk_write_atomic "$1" "$out"$'\n'
-}
-if DESK_LOCK_NAME="$DESK_FOLLOW_LOCK_NAME" DESK_LOCK_MAX_WAIT_SECS="${DESK_FOLLOW_LOCK_WAIT_SECS:-60}" desk_lock_acquire; then
-	if rekey_file "$DESK_FOLLOW_FILE" && rekey_file "$DESK_FOLLOW_STATE_FILE"; then
-		[ -z "$rekeyed" ] || say "follow list and state: moved to the new id"
-	else
-		say "note: could not rewrite $DESK_FOLLOW_FILE or $DESK_FOLLOW_STATE_FILE"
-	fi
-	desk_lock_release
-else
-	say "note: the follow pass held its lock; the follow list still names the old id"
-fi
+# The follow list, the follow pass's state and the session queue
+# (desk-lib/follow.sh's desk_session_rekey says how).
+desk_session_rekey "$id" "$new"
 
-# The session queue: waiting messages go to the new id's queue; the
-# deliveries (and with them a delivery not yet taken in, which comes back at
-# the new id's next prompt) move when the new id has none of its own.
-moved_msgs=0
-for f in "$DESK_QUEUE_DIR/$id"/*.json; do
-	[ -f "$f" ] || continue
-	mkdir -p "$DESK_QUEUE_DIR/$new" && mv -n "$f" "$DESK_QUEUE_DIR/$new/" && moved_msgs=$((moved_msgs + 1))
-done
-rmdir "$DESK_QUEUE_DIR/$id" 2> /dev/null
-if [ -d "$DESK_QUEUE_DIR/.delivered/$id" ] && [ ! -e "$DESK_QUEUE_DIR/.delivered/$new" ]; then
-	mv "$DESK_QUEUE_DIR/.delivered/$id" "$DESK_QUEUE_DIR/.delivered/$new" 2> /dev/null
-fi
-[ "$moved_msgs" -eq 0 ] || say "queue: $moved_msgs waiting message(s) moved to the new id"
-
-session_aliases_update '.aliases[$o] = {id: $n, seat: $seat, transcript: $t, history: $h, from_seat: $from, at: $at} | del(.pending[$o])' \
+session_aliases_update '.aliases[$o] = {id: $n, kind: "moved", seat: $seat, transcript: $t, history: $h, from_seat: $from, at: $at} | del(.pending[$o])' \
 	--arg o "$id" --arg n "$new" --arg seat "$target" --arg t "$fork" --arg h "$history" --arg from "$from" \
 	--arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 	|| die "could not record the alias $id -> $new in $SESSION_ALIASES_FILE"

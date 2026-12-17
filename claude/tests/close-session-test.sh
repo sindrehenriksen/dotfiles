@@ -38,6 +38,9 @@ PROJ_DIR="$CONFIG_DIR/projects/-tmp-close-project"
 mkdir -p "$CONFIG_DIR/sessions" "$PROJ_DIR" "$TMP/store" "$TMP/cache" "$TMP/ctl" "$TMP/bin"
 export CLAUDE_CONFIG_DIR="$CONFIG_DIR"
 export CLAUDE_SESSION_STORE="$TMP/store"
+# The reader records renewals, moving follows and queues, and prunes the
+# alias file: all of it in scratch, never the live files.
+export CLAUDE_SESSION_ALIASES="$TMP/aliases.json" DESK_STATE_DIR="$TMP/desk" DESK_QUEUE_DIR="$TMP/queue"
 export CLAUDE_SESSION_READER_CACHE="$TMP/cache"
 export CLAUDE_SESSION_RECORDER_LOG="$TMP/recorder.log"
 export DESK_READER="$READER"

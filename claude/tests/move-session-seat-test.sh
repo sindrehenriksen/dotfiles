@@ -125,7 +125,7 @@ assert_eq "...and the old transcript as the history" "$S2/projects/-p/$ID.jsonl"
 assert_eq "...and the move is no longer pending" null "$(jq -c --arg id $ID '.pending[$id]' "$CLAUDE_SESSION_ALIASES")"
 [ -f "$S2/projects/-p/$ID.jsonl" ]; assert_eq "the history stays where the reader and a search find it" 0 $?
 out=$("$MOVE" $ID 2 2>&1); assert_eq "moving it again is refused" 1 $?
-assert_has "...following the alias to the new id" "moved to $NEW" "$out"
+assert_has "...following the alias to the new id" "goes on as $NEW" "$out"
 "$MOVE" $NEW 3 > /dev/null 2>&1; assert_eq "a seat that does not exist is refused" 1 $?
 "$MOVE" $ID > /dev/null 2>&1; assert_eq "a missing seat is a usage error" 2 $?
 

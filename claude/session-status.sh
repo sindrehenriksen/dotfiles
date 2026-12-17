@@ -80,13 +80,48 @@
 #       no match at all) exits non-zero and prints the candidates it could
 #       not narrow further (a JSON array, [] for no match).
 #
-# Moved sessions (desk-lib/session-aliases.sh). An old id that a move to
-# another seat replaced with a new one keeps its entry, the history, with
-# moved_to (the id its aliases end at) and left_open false, since resuming
-# it would only copy it again. `resolve` follows an alias first: an old id,
-# or a unique 8+-character prefix of one, resolves to the session it moved
-# to, printed with resolved_from (the old id); and a name never matches an
-# old id that moved, so it resolves to the session that carries it now.
+#   session-status.sh renew <old id> <new id|name>
+#       Records by hand that the new session renewed the old one, as a
+#       listing records it on its own (below), and moves the old id's
+#       follows and queued messages to the new one, waiting for the follow
+#       pass's lock as a move does. <old id> is a full id or a unique
+#       8+-character prefix; <new> resolves as `resolve` resolves it.
+#       Refused: an old id the reader does not know or that has an alias
+#       already, the same session twice, and a new one whose aliases lead
+#       back to the old one.
+#
+# Moved and renewed sessions (desk-lib/session-aliases.sh). An old id that
+# a move to another seat replaced with a new one, or that a fresh session
+# renewed, keeps its entry, the history, with moved_to or renewed_to (the
+# id its aliases end at; which field is its own record's kind) and
+# left_open false, since resuming it would only copy it again or reopen
+# work that goes on elsewhere. `resolve` follows an alias first: an old
+# id, or a unique 8+-character prefix of one, resolves to the session its
+# aliases end at, printed with resolved_from (the old id); and a name never
+# matches such an old id, so it resolves to the session that carries it
+# now.
+#
+# A listing (no mode) that sees every seat, or the one config dir (not one
+# held to some seats by $CLAUDE_SESSION_CONFIG_DIRS, as each seat's part of
+# a merged run is), also keeps the alias file:
+#  - A renewal is recorded when a live session has a user-set name other
+#    sessions have too, none of them live: the one of those last active,
+#    and only it, is renewed to the live one, when the live one took the
+#    name after it did (each by its custom-title.json's time while that
+#    holds the name, else its transcript's first timestamped record), and
+#    neither has an alias or a pending move or was started by a scheduled
+#    desk-run call. Its follows and queued messages move to the new id;
+#    the follow pass's lock is tried once, and while the pass holds it
+#    nothing is recorded and the next listing tries again. Two live
+#    sessions with one name get no record.
+#  - A chain of aliases (moves and renewals, every old id leading to one
+#    end) is pruned whole once this run knows none of its ids any more: no
+#    transcript, event record or pid file, which Claude Code's transcript
+#    retention brings about (session_aliases_prune). While any one is
+#    known, every old id in it keeps resolving to the end. The listing is
+#    the one place that sees every seat often, so it prunes rather than
+#    the writers.
+# Both write only when there is something to write.
 set -u
 
 script_dir() {
@@ -147,19 +182,84 @@ seat_dirs() {
         *) printf '%s\n' "${CONFIG_DIR%/}" ;;
     esac
 }
+# take_time <id> <transcript path> <name>: the epoch the session took
+# <name>, by its custom-title.json (beside its transcript) while that holds
+# <name>, else the first timestamped record of its transcript; nothing and
+# 1 when neither says.
+take_time() {
+    local t=""
+    [ -n "$2" ] || return 1
+    t=$(jq -r --arg n "$3" 'select(.customTitle == $n) | .at // empty
+        | try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch empty' "$(dirname "$2")/$1/custom-title.json" 2>/dev/null)
+    [ -n "$t" ] || t=$(head -n 200 "$2" 2>/dev/null | jq -R -r 'fromjson? | .timestamp? // empty | strings
+        | try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch empty' 2>/dev/null | head -n 1)
+    [[ "$t" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "$t"
+}
+# record_renewal <old id> <new id> <auto|hand>: moves the old id's follows
+# and queue to the new one, then records the renewal. auto tries the follow
+# pass's lock once and records nothing (returns 2) when the pass holds it.
+record_renewal() {
+    local old="$1" new="$2" by="$3" rc lib o_seat o_tp n_seat n_tp n_name
+    lib="$(script_dir)/desk-lib"
+    IFS=$'\x1f' read -r o_seat o_tp < <(printf '%s\n' "$entries_ndjson" | jq -r --arg id "$old" \
+        'select(.id == $id) | [.config_dir // "", .transcript_path // ""] | join("\u001f")' | head -n 1)
+    IFS=$'\x1f' read -r n_seat n_tp n_name < <(printf '%s\n' "$entries_ndjson" | jq -r --arg id "$new" \
+        'select(.id == $id) | [.config_dir // "", .transcript_path // "", .name // ""] | join("\u001f")' | head -n 1)
+    (
+        # shellcheck source=desk-lib/common.sh
+        source "$lib/common.sh" && source "$lib/lock.sh" && source "$lib/follow.sh" || exit 3
+        [ "$by" != auto ] || DESK_FOLLOW_LOCK_WAIT_SECS=0
+        desk_session_rekey "$old" "$new"
+    )
+    rc=$?
+    [ "$by" != auto ] || [ "$rc" -lt 2 ] || return 2
+    session_alias_record_renewal "$old" "$new" "${o_seat:-}" "${n_seat:-}" "${o_tp:-}" "${n_tp:-}" "${n_name:-}" "$by"
+}
+# keep_aliases: a listing's upkeep of the alias file (the header says what).
+keep_aliases() {
+    local old new otp ntp name t_old t_new ids
+    while IFS=$'\x1f' read -r old new otp ntp name; do
+        [ -n "$old" ] || continue
+        t_old=$(take_time "$old" "$otp" "$name" < /dev/null) || continue
+        t_new=$(take_time "$new" "$ntp" "$name" < /dev/null) || continue
+        [ "$t_new" -gt "$t_old" ] || continue
+        record_renewal "$old" "$new" auto < /dev/null > /dev/null 2>&1
+    done < <(printf '%s\n' "$entries_ndjson" | jq -s -r --argjson full "$(session_aliases_json)" '
+        ($full.aliases // {}) as $al | ($full.pending // {}) as $pend
+        | map(select(._name_source == "user" and (.name // "") != "" and .any_desk_run_start != true))
+        | group_by(.name)[] | select(length > 1)
+        | (map(select(.live == true))) as $live
+        | select(($live | length) == 1 and $live[0].duplicate_pids != true)
+        | $live[0] as $l
+        | (map(select(.id != $l.id)) | max_by(.last_activity // 0)) as $p
+        | select($al[$l.id] == null and $al[$p.id] == null and $pend[$l.id] == null and $pend[$p.id] == null)
+        | [$p.id, $l.id, $p.transcript_path // "", $l.transcript_path // "", $l.name] | join("\u001f")' 2>/dev/null)
+    [ -f "$SESSION_ALIASES_FILE" ] || return 0
+    ids=$(printf '%s\n' "$entries_ndjson" | jq -r '.id' 2>/dev/null)
+    [ -n "$ids" ] || return 0
+    session_aliases_prune <(printf '%s\n' "$ids") "${seats[@]}" > /dev/null 2>&1
+}
 dispatch() { # "$@" is the mode; reads $entries_ndjson
-    local aliases resolved_from="" hit
-    aliases=$(session_aliases_map)
+    local ends aliases resolved_from="" hit
+    if [ -z "${1:-}" ] && [ -z "${CLAUDE_SESSION_CONFIG_DIRS:-}" ] && [ -n "$entries_ndjson" ]; then
+        keep_aliases
+    fi
+    ends=$(session_aliases_ends)
+    aliases=$(jq -c 'map_values(.id)' <<< "$ends")
     if [ "$aliases" != "{}" ] && [ -n "$entries_ndjson" ]; then
-        entries_ndjson=$(printf '%s\n' "$entries_ndjson" | jq -c --argjson al "$aliases" '
-            if $al[.id] then .moved_to = $al[.id] | .left_open = false else . end
+        entries_ndjson=$(printf '%s\n' "$entries_ndjson" | jq -c --argjson al "$ends" '
+            if $al[.id] then
+                (if $al[.id].kind == "renewed" then .renewed_to else .moved_to end) = $al[.id].id
+                | .left_open = false
+            else . end
         ') || exit 1
     fi
     case "${1:-}" in
         resolve)
             token=${2:-}
             # An old id (or a unique 8+-character prefix of one) stands for
-            # the session it moved to, once the reader knows that one.
+            # the session its aliases end at, once the reader knows that one.
             if [ "$aliases" != "{}" ] && [ "${#token}" -ge 8 ]; then
                 hit=$(jq -r --arg t "$token" '
                     [to_entries[] | select(.key == $t)] as $exact
@@ -172,7 +272,7 @@ dispatch() { # "$@" is the mode; reads $entries_ndjson
                 fi
             fi
             matches=$(printf '%s\n' "$entries_ndjson" | jq -s -c --arg token "$token" '
-                map(select(._name_source == "user" and .name == $token and .moved_to == null) | del(._name_source))
+                map(select(._name_source == "user" and .name == $token and .moved_to == null and .renewed_to == null) | del(._name_source))
             ')
             if [ "$(printf '%s' "$matches" | jq 'length')" = "0" ] && [ -n "$token" ]; then
                 # Not a name the user set: an unnamed capture is labelled by its short
@@ -215,6 +315,28 @@ dispatch() { # "$@" is the mode; reads $entries_ndjson
             fi
             printf '%s\n' "$narrowed"
             exit 1
+            ;;
+        renew)
+            [ $# -eq 3 ] || { printf 'usage: session-status.sh renew <old id> <new id|name>\n' >&2; exit 2; }
+            local old new to
+            old=$(printf '%s\n' "$entries_ndjson" | jq -s -r --arg t "$2" '
+                (map(select(.id == $t))) as $exact
+                | if ($exact | length) > 0 then $exact
+                  elif ($t | length) >= 8 then map(select(.id | startswith($t)))
+                  else [] end
+                | if length == 1 then .[0].id else empty end')
+            [ -n "$old" ] || { printf 'session-status.sh: no single session has the id %s\n' "$2" >&2; exit 1; }
+            new=$( (dispatch resolve "$3") 2>/dev/null | jq -r '.id // empty' 2>/dev/null)
+            [ -n "$new" ] || { printf 'session-status.sh: no single session matches %s\n' "$3" >&2; exit 1; }
+            [ "$new" != "$old" ] || { printf 'session-status.sh: %s is %s itself, or its aliases lead back to it\n' "$3" "$old" >&2; exit 1; }
+            to=$(jq -r --arg o "$old" '.[$o] // empty' <<< "$aliases")
+            if [ "$to" = "$new" ]; then
+                printf 'already recorded: %s -> %s\n' "$old" "$new"
+                exit 0
+            fi
+            [ -z "$to" ] || { printf 'session-status.sh: %s has an alias already, to %s\n' "$old" "$to" >&2; exit 1; }
+            record_renewal "$old" "$new" hand || { printf 'session-status.sh: could not record %s -> %s in %s\n' "$old" "$new" "$SESSION_ALIASES_FILE" >&2; exit 1; }
+            printf 'renewed: %s -> %s (session-status.sh resolve %s gives the new one)\n' "$old" "$new" "$old"
             ;;
         "")
             # name_source ("user" vs "ai_or_none") tells apart a session the user

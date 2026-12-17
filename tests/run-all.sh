@@ -99,6 +99,8 @@ BASH_SUITES=(
 	claude/tests/subagent-start-test.sh
 	claude/tests/login-expiry-test.sh
 	claude/tests/move-session-seat-test.sh
+	claude/tests/session-status-alias-test.sh
+	claude/tests/session-renew-alias-test.sh
 	git-hooks/test-commit-msg.sh
 	hammerspoon/tests/hs-timeout-test.sh
 	linux/desk/tests/tabs-test.sh

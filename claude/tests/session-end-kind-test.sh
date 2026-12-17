@@ -55,6 +55,9 @@ mkdir -p "$CONFIG_DIR/sessions" "$CONFIG_DIR/projects" "$STORE_DIR" "$TMP/cache"
 
 export CLAUDE_CONFIG_DIR="$CONFIG_DIR"
 export CLAUDE_SESSION_STORE="$STORE_DIR"
+# The reader records renewals, moving follows and queues, and prunes the
+# alias file: all of it in scratch, never the live files.
+export CLAUDE_SESSION_ALIASES="$TMP/aliases.json" DESK_STATE_DIR="$TMP/desk" DESK_QUEUE_DIR="$TMP/queue"
 export CLAUDE_SESSION_READER_CACHE="$TMP/cache"
 export CLAUDE_SESSION_RECORDER_LOG="$TMP/recorder.log"
 unset DESK_HEADLESS

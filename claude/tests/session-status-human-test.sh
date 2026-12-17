@@ -22,6 +22,9 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 export CLAUDE_CONFIG_DIR="$TMP/config"
 export CLAUDE_SESSION_STORE="$TMP/store"
+# The reader records renewals, moving follows and queues, and prunes the
+# alias file: all of it in scratch, never the live files.
+export CLAUDE_SESSION_ALIASES="$TMP/aliases.json" DESK_STATE_DIR="$TMP/desk" DESK_QUEUE_DIR="$TMP/queue"
 export CLAUDE_SESSION_READER_CACHE="$TMP/cache"
 export CLAUDE_SESSION_RECORDER_LOG="$TMP/recorder.log"
 PROJ="$CLAUDE_CONFIG_DIR/projects/-tmp-fixture"
