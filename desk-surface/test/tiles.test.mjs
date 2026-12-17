@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, sourceOf, seatName, seatWindows, left, ago, modelWindows, modelPart, MODEL_MAX_AGE } from '../lib/tiles.mjs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parse, sourceOf, seatName, seatWindows, left, ago, modelWindows, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
@@ -88,6 +90,29 @@ test('seats: names as the owner says them, windows whose reset has not passed, t
   assert.deepEqual(w, { seenAt: s - 60, five: { used: 26, resetsAt: s + 7300 }, week: null });
   assert.equal(seatWindows('nope', now), null);
   assert.deepEqual([left(7300), left(1800), left(90000, true), left(7300, true)], ['2h', '30m', '1d', '2h']);
+});
+
+test("the pace script: each week's time left in the seat's basis, working days of 8 hours on a work seat", () => {
+  const usagePace = fileURLToPath(new URL('../../claude/usage-pace.sh', import.meta.url));
+  const at = (iso) => String(Date.parse(iso) / 1000);
+  const monday = at('2026-12-07T00:00:00Z');
+  const run = (...windows) =>
+    execFileSync('/bin/bash', ['-c', PACE_SCRIPT, 'pace', usagePace, ...windows.flat()], {
+      encoding: 'utf8',
+      env: { ...process.env, TZ: 'UTC', XDG_CONFIG_HOME: '/nonexistent' },
+    })
+      .trimEnd()
+      .split('\n');
+  assert.deepEqual(
+    run(
+      ['.claude-work', '50', at('2026-11-30T12:00:00Z'), '18000', at('2026-11-30T09:00:00Z')],
+      ['.claude-work', '0', monday, '604800', at('2026-11-30T09:00:00Z')],
+      ['.claude-work-2', '0', monday, '604800', at('2026-12-04T12:00:00Z')],
+      ['.claude-work', '0', at('2026-12-07T10:00:00Z'), '604800', at('2026-12-05T12:00:00Z')],
+      ['.claude', '0', monday, '604800', at('2026-11-30T09:00:00Z')],
+    ),
+    ['1 ', '0 5d', '0 5h', '0 1h', '0 6d'],
+  );
 });
 
 test("a model's own week, from the reading the status line shows: by name, used, its reset, the reading's age", () => {

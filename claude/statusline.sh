@@ -21,10 +21,11 @@
 # the tier's draw on the limits. No figure when w: is not known.
 # The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
 # 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
-# They are marked, as !3h: and !5d:, when the window is ahead of pace by the rule in
-# usage-pace.sh (more than 10% more used than its elapsed share), the week's elapsed
-# share counted in the seat's basis from the same file: working hours on a work seat,
-# calendar time on any other, unless configured.
+# The week's time left, like its elapsed share, is counted in the seat's basis from
+# usage-pace.sh: working hours on a work seat (a day being 8h of 09-17, so at most 5d),
+# calendar time on any other, unless configured. Both are marked, as !3h: and !5d:, when
+# the window is ahead of pace by the rule in the same file (more than 10% more used than
+# its elapsed share).
 # On a work seat, w1 or w2 leads the line after q:; fs: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
@@ -276,8 +277,6 @@ window_pace() {
 }
 # Whole hours, or minutes under an hour.
 left_hours() { if [ "$1" -ge 3600 ]; then echo "$(($1 / 3600))h"; else echo "$(($1 / 60))m"; fi; }
-# Whole days, or hours under a day.
-left_days() { if [ "$1" -ge 86400 ]; then echo "$(($1 / 86400))d"; else left_hours "$1"; fi; }
 
 five_used=$(jq -r '.rate_limits.five_hour.used_percentage // empty' <<<"$input")
 five_reset=$(jq -r 'if (.rate_limits.five_hour.resets_at | type) == "number" then (.rate_limits.five_hour.resets_at | floor | tostring) else empty end' <<<"$input")
@@ -293,9 +292,12 @@ if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
     week_seat=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
     week_seat=${week_seat%/}
     week_seat=${week_seat##*/}
-    # shellcheck disable=SC2046 # the basis is words by design
-    IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 $(usage_week_basis "$week_seat"))"
-    [ -n "$week_left" ] && week_label=$(left_days "$week_left")
+    week_basis=$(usage_week_basis "$week_seat")
+    # shellcheck disable=SC2086 # the basis is words by design
+    IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 $week_basis)"
+    # shellcheck disable=SC2086
+    [ -n "$week_left" ] && week_label=$(usage_left_label "$week_reset" "$now" $week_basis)
+    [ -n "$week_label" ] || week_label="w"
 fi
 
 # Each model's own weekly window (the strongest model's, on a Max plan), from

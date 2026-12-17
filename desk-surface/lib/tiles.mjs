@@ -134,6 +134,14 @@ export function left(sec, days = false) {
   return sec >= 3600 ? `${Math.floor(sec / 3600)}h` : `${Math.floor(sec / 60)}m`;
 }
 
+// The bash the server runs once per read for every window's pace mark and
+// each week's time left, both from claude/usage-pace.sh in the seat's basis:
+// `bash -c PACE_SCRIPT pace <usage-pace.sh> [<seat> <used> <reset> <length>
+// <now>]…`. A line per window: the mark (1 or 0), and for a week (length
+// 604800) its label after a space.
+export const PACE_SCRIPT =
+  '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar l=; [ "$4" = 604800 ] && b=$(usage_week_basis "$1") && l=$(usage_left_label "$3" "$5" $b); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then m=1; else m=0; fi; echo "$m $l"; shift 5; done';
+
 // One seat's file (usage-<seat>.json) as windows to show: the five-hour and
 // the week, each { used, resetsAt }, left out once its reset has passed.
 export function seatWindows(raw, now = Date.now()) {

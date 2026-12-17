@@ -160,19 +160,25 @@ WRESET=$(epoch "2026-12-07 00:00:00")
 FIVE=$((WRESET + 99999))
 wk() { CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
 out=$(wk "2026-11-30 13:00:00" 11)
-check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked" '[[ $out == *" 6d:89% "* ]]'
+check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked, 36 working hours left" '[[ $out == *" 4d:89% "* ]]'
 out=$(wk "2026-11-30 13:00:00" 12)
-check "week: Monday 13:00, 12% used is marked" '[[ $out == *" !6d:88% "* ]]'
+check "week: Monday 13:00, 12% used is marked" '[[ $out == *" !4d:88% "* ]]'
 out=$(wk "2026-11-30 08:00:00" 1)
-check "week: Monday before 09:00 counts no working time, any use is marked" '[[ $out == *" !6d:99% "* ]]'
+check "week: Monday before 09:00 counts no working time, any use is marked" '[[ $out == *" !5d:99% "* ]]'
 out=$(wk "2026-12-04 13:00:00" 99)
-check "week: Friday 13:00 is 36 of 40 hours: 99% is not marked, labelled in days" '[[ $out == *" 2d:1% "* ]]'
+check "week: Friday 13:00 is 36 of 40 hours: 99% is not marked, 4 working hours left" '[[ $out == *" 4h:1% "* ]]'
 out=$(wk "2026-12-04 13:00:00" 100)
-check "week: Friday 13:00, 100% used is marked" '[[ $out == *" !2d:0% "* ]]'
+check "week: Friday 13:00, 100% used is marked" '[[ $out == *" !4h:0% "* ]]'
 out=$(wk "2026-12-05 12:00:00" 90)
-check "week: Saturday counts the whole working week as gone: 90% used is not marked, a day left" '[[ $out == *" 1d:10% "* ]]'
-out=$(wk "2026-12-06 20:00:00" 90)
-check "week: under a day left shows hours" '[[ $out == *" 4h:10% "* ]]'
+check "week: Saturday counts the whole working week as gone: 90% used is not marked, no working time left" '[[ $out == *" 0m:10% "* ]]'
+out=$(wk "2026-12-04 16:30:00" 90)
+check "week: under a working hour left shows minutes" '[[ $out == *" 30m:10% "* ]]'
+out=$(wk "2026-11-30 09:00:00" 0)
+check "week: Monday 09:00 with the reset next Monday is five 8-hour working days" '[[ $out == *" 5d:100% "* ]]'
+out=$(wk "2026-12-04 12:00:00" 0)
+check "week: Friday 12:00 has 5 working hours left" '[[ $out == *" 5h:100% "* ]]'
+out=$(CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "2026-12-05 12:00:00")" 0 $FIVE 0 "$(epoch "2026-12-07 10:00:00")")
+check "week: on the weekend, a Monday 10:00 reset is an hour away" '[[ $out == *" 1h:100% "* ]]'
 # The private seat, and a session with no config dir (which is that seat), count calendar time.
 priv() { CLAUDE_CONFIG_DIR="$HOME/.claude" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
 out=$(priv "2026-11-30 13:00:00" 8)
@@ -186,19 +192,19 @@ check "no config dir counts as the private seat" '[[ $out == *" !1d:10% "* ]]'
 mkdir -p "$XDG_CONFIG_HOME"
 printf '# seat basis\n.claude hours 12345 9-17\n.claude-work calendar\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
-check "a configured basis wins: the private seat on working hours" '[[ $out == *" 6d:89% "* ]]'
+check "a configured basis wins: the private seat on working hours" '[[ $out == *" 4d:89% "* ]]'
 out=$(wk "2026-12-05 12:00:00" 90)
 check "a configured basis wins: a work seat on calendar time" '[[ $out == *" !1d:10% "* ]]'
 printf '.claude-work hours 0 25-9\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(wk "2026-11-30 13:00:00" 11)
-check "a malformed line is ignored: the seat keeps its default" '[[ $out == *" 6d:89% "* ]]'
+check "a malformed line is ignored: the seat keeps its default" '[[ $out == *" 4d:89% "* ]]'
 printf '.claude hours 12345 9-17' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
-check "a last line without a newline still counts" '[[ $out == *" 6d:89% "* ]]'
+check "a last line without a newline still counts" '[[ $out == *" 4d:89% "* ]]'
 printf '.claude hours 12345 9-17\r\n.claude-work calendar\r\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
 out2=$(wk "2026-12-05 12:00:00" 90)
-check "lines ending in CRLF count" '[[ $out == *" 6d:89% "* && $out2 == *" !1d:10% "* ]]'
+check "lines ending in CRLF count" '[[ $out == *" 4d:89% "* && $out2 == *" !1d:10% "* ]]'
 rm -f "$XDG_CONFIG_HOME/claude-week-basis"
 settle
 
@@ -219,6 +225,10 @@ check "working hours, clocks going back: 20 of 40 by Monday 13:00" \
     '[ "$(oslo $((1792620000 + 604800)) 1793016000 hours 12345 9 17)" = 50 ]'
 check "working hours, clocks going forward: 20 of 40 by Monday 13:00" \
     '[ "$(oslo $((1774479600 + 604800)) 1774868400 hours 12345 9 17)" = 50 ]'
+check "working hours left, clocks going back: 20 from Monday 13:00" \
+    '[ "$(TZ=Europe/Oslo usage_left_seconds $((1792620000 + 604800)) 1793016000 hours 12345 9 17)" = 72000 ]'
+check "time left on calendar time is the plain seconds; none once the reset has passed" \
+    '[ "$(usage_left_label 1000090000 1000000000 calendar)" = 1d ] && [ -z "$(usage_left_label 1000000000 1000000000 calendar)" ]'
 
 # The weekly window began at its reset time minus seven days.
 RESET=1900000000

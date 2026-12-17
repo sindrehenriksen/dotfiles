@@ -1085,9 +1085,9 @@ async function readSource(src) {
 }
 
 // The seats' line: each seat's five-hour and week windows, as the
-// statusline shows them (time left, used, "!" ahead of pace by
-// claude/usage-pace.sh), and each model's own week from the reading the
-// statusline shows (f:29%), or null with no usage files.
+// statusline shows them (time left, the week's in the seat's basis, used,
+// "!" ahead of pace by claude/usage-pace.sh), and each model's own week from
+// the reading the statusline shows (f:29%), or null with no usage files.
 async function readSeats(now = Date.now()) {
   let names = [];
   try {
@@ -1108,8 +1108,9 @@ async function readSeats(now = Date.now()) {
     if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w, models });
   }
   if (!seats.length) return null;
-  // One bash for every window's pace mark, so the desk and the statusline
-  // never disagree about one.
+  // One bash for every window's pace mark and each week's time left
+  // (tiles.PACE_SCRIPT), so the desk and the statusline never disagree about
+  // either.
   const args = [];
   for (const x of seats) {
     for (const [k, len] of [['five', 18000], ['week', 604800]]) if (x[k]) args.push(x.seat, String(x[k].used), String(x[k].resetsAt), String(len), String(Math.floor(now / 1000)));
@@ -1118,9 +1119,8 @@ async function readSeats(now = Date.now()) {
   }
   let marks = [];
   if (fs.existsSync(paceScript)) {
-    const script = '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar; [ "$4" = 604800 ] && b=$(usage_week_basis "$1"); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then echo 1; else echo 0; fi; shift 5; done';
     try {
-      marks = (await promisify(execFile)('/bin/bash', ['-c', script, 'pace', paceScript, ...args], { timeout: 5000 })).stdout.trim().split('\n');
+      marks = (await promisify(execFile)('/bin/bash', ['-c', tiles.PACE_SCRIPT, 'pace', paceScript, ...args], { timeout: 5000 })).stdout.trim().split('\n');
     } catch (e) {
       log('seats-pace-failed', { error: e.message });
     }
@@ -1128,11 +1128,17 @@ async function readSeats(now = Date.now()) {
   let i = 0;
   const nowS = now / 1000;
   return seats.map((x) => {
-    const part = (k, days) => x[k] && `${marks[i++] === '1' ? '!' : ''}${tiles.left(x[k].resetsAt - nowS, days)}:${100 - x[k].used}%`;
+    // Without the shell's label (the script failed), the week falls back to
+    // calendar time left.
+    const part = (k, days) => {
+      if (!x[k]) return null;
+      const [mark, label] = (marks[i++] ?? '').split(' ');
+      return `${mark === '1' ? '!' : ''}${(days && label) || tiles.left(x[k].resetsAt - nowS, days)}:${100 - x[k].used}%`;
+    };
     const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';
     // In the order the marks were asked for.
     const parts = [part('five', false), part('week', true)];
-    for (const m of x.models) parts.push(tiles.modelPart(m, marks[i++] === '1'));
+    for (const m of x.models) parts.push(tiles.modelPart(m, (marks[i++] ?? '').startsWith('1')));
     return `${x.name} ${parts.filter(Boolean).join(' ')}${old}`;
   });
 }
