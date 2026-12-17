@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, neighbour, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, keepOpen, sent, endRuns, arrived, focusedId } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, keepOpen, sent, endRuns, arrived, focusedId } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -97,7 +97,6 @@ test('place 0 is the tenth, after 9 as on the number row; places past it have no
   let d = focus(desk(ids), 0);
   assert.equal(d.stage, 's10');
   assert.equal(placeOfId(d, 's10'), 0);
-  assert.equal(neighbour(d, 's10', 1), 's11');
   assert.equal(placeOfId(d, 's11'), 11);
   assert.equal(placeOfId(d, 's9'), 9);
   assert.equal(idAt(d, 10), null);
@@ -471,4 +470,13 @@ test('a split is kept as given, and one that goes no further says so', () => {
   assert.equal(apply(d, { type: 'split', dir: 1, to: 2 }).split, 2);
   assert.equal(apply(d, { type: 'split', dir: 1, to: null }).said, 'the stage is as wide as it goes');
   assert.equal(apply(d, { type: 'split', dir: -1, to: null }).said, 'the cards are as wide as they go');
+});
+
+test('the staged terminal closing gives the stage to place 1, else the lowest place left', () => {
+  const d = { ...desk(['a', null, 'c', 'd']), stage: 'd' };
+  assert.equal(heir(d, 'd'), 'a');
+  assert.equal(heir({ ...d, stage: 'a' }, 'a'), 'c');
+  const ten = desk(['a', null, null, null, null, null, null, null, null, 'z', 'k']);
+  assert.equal(heir(ten, 'a'), 'z');
+  assert.equal(heir(desk(['a']), 'a'), null);
 });

@@ -503,9 +503,9 @@ async function poll() {
   toPage('account', r.gone ? { gone: r.gone } : unseen);
   // A running session closed by the owner opens again on its next run.
   let next = desk.endRuns(desk.place(d, ids), r.cards.filter(running).map((c) => c.id));
-  if (stageNext && next.slots.includes(stageNext)) {
-    next = desk.stageId(next, stageNext);
-    stageNext = null;
+  if (typeNext && next.slots.includes(typeNext)) {
+    next = desk.arrived(next, typeNext);
+    typeNext = null;
   }
   if (JSON.stringify(next) !== JSON.stringify(d)) update(next);
   const rung = desk.bellsRung(bellCounts, r.cards);
@@ -663,10 +663,12 @@ function withRunning(a) {
   return a;
 }
 
-// Cmd + t: a new terminal, a shell in the typed-in terminal's folder, staged once the
-// next poll gives it its place. What is typed meanwhile goes to it, in
-// order, once it exists (lib/stage.mjs, typeahead).
-let stageNext = null;
+// Cmd + t: a new terminal, a shell in the typed-in terminal's folder, in
+// the first empty place, opened as a card typed into once the next poll
+// gives it its place (lib/desk.mjs, arrived); the stage keeps what it
+// shows. What is typed meanwhile goes to it, in order, once it exists
+// (lib/stage.mjs, typeahead).
+let typeNext = null;
 const ahead = typeahead();
 async function newTerminal() {
   ahead.start();
@@ -674,7 +676,7 @@ async function newTerminal() {
   try {
     const r = await server.request({ op: 'shell', from: desk.focusedId(d), ...(grid ?? {}) });
     if (!r.ok) return say(`new terminal failed: ${r.error}`);
-    id = stageNext = r.session.id;
+    id = typeNext = r.session.id;
     await poll();
   } catch (e) {
     say(`new terminal failed: ${e.message}`);
@@ -690,17 +692,17 @@ async function newTerminal() {
 
 // Cmd + w, Cmd + w: the terminal typed in closes, ending what runs there.
 // A card's gives the typing back to the stage; the staged one's stage goes
-// to the next terminal.
+// to place 1's terminal, else the lowest place left (lib/desk.mjs, heir).
 async function closeFocused() {
   const id = desk.focusedId(d);
   if (id == null) return;
   const name = lastCards.find((x) => x.id === id)?.name || id;
-  const next = desk.neighbour(d, id);
+  const next = desk.heir(d, id);
   say(`closing ${name}…`);
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
     if (!r.ok) return say(`close failed: ${r.error}`);
-    const gone = id === d.typing ? { typing: null } : { stage: next === id ? null : next };
+    const gone = id === d.typing ? { typing: null } : { stage: next };
     update({ ...d, ...gone, said: `closed ${name}`, saidAt: Date.now() });
     await poll();
   } catch (e) {

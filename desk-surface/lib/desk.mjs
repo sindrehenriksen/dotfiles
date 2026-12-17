@@ -175,13 +175,11 @@ export function focus(d, place) {
   return { ...d, stage: id, moving: false };
 }
 
-// The terminal next to `id` in place order (`dir` 1 or -1), wrapping, holes
-// skipped: what takes the stage when the staged one closes.
-export function neighbour(d, id, dir = 1) {
-  const order = held(d);
-  if (!order.length) return null;
-  const at = order.indexOf(id);
-  return order[at < 0 ? 0 : (at + dir + order.length) % order.length];
+// What takes the stage when the staged terminal `id` closes: place 1's, the
+// central session, else the lowest-numbered place left (0 after 9, as on
+// the number row), or none.
+export function heir(d, id) {
+  return held(d).find((x) => x !== id) ?? null;
 }
 
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous

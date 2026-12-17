@@ -76,8 +76,8 @@ The window's own keys; every other press goes to the terminal on the stage, or t
 | Cmd + r, then r | restart the session you're typing in, in place; the first press says why it is worth it |
 | Cmd + u, then u | take in new desk code: window, server, dependencies; the first press says what it restarts |
 | Cmd + u, then h, then h | restart the holder too, and so every session; mid-turn, a third h is asked |
-| Cmd + t | a new terminal in the folder of the terminal you're typing in, starting nothing |
-| Cmd + w, then Cmd + w | close the terminal you're typing in, ending what runs there; the first press names it. A card's closing gives the typing back to the stage |
+| Cmd + t | a new terminal in the folder of the terminal you're typing in, starting nothing, in the first empty place: its card opens with the typing in it, and the stage keeps what it shows |
+| Cmd + w, then Cmd + w | close the terminal you're typing in, ending what runs there; the first press names it. A card's closing gives the typing back to the stage; the staged one's gives the stage to place 1's terminal, or the lowest place left when place 1 is the one closing |
 
 A two-step key waits without a timeout; Esc cancels it, and any other key cancels it and then does what it always does.
 
@@ -205,7 +205,7 @@ Reading a session's screen leans on the owner's own setup: `CLAUDE_CODE_NO_FLICK
 - Every place holds a terminal. A Claude Code session starts as a terminal starts one: the login shell, interactive, runs `claude "$@"`, so the shell profile and its wrapper apply, and then stays as the terminal's shell. Nothing seat-specific is in the repo.
 - A session typed in a terminal is known by its hooks, not by reading command lines: the owner's wrapper adds the plugin when `$DESK_SURFACE_PLUGIN` is set, which the desk sets for each terminal's shell (after the scrub of `DESK_*`), and never inside a Claude Code session (`CLAUDECODE`), whose hooks would report into the slot of the one that started it. Outside the desk the wrapper passes what it always did.
 - A session has left its terminal when no claude process has been under the terminal's shell for two seconds while the shell lives, looked for every other second and at once after its SessionEnd hook. A shell that ends with claude still in it (a lost holder, a logout) brings the session back.
-- Cmd+T and Cmd+W are a terminal app's tab keys: a new terminal in the typed-in terminal's folder, starting nothing (the account and folder are the owner's to choose by typing `claude` or `claude-work`); closing arms on the first press, as restart and update do, but on the same chord again rather than a plain letter.
+- Cmd+T and Cmd+W are a terminal app's tab keys: a new terminal in the typed-in terminal's folder, starting nothing (the account and folder are the owner's to choose by typing `claude` or `claude-work`), opened as a card typed into rather than staged, so what the stage shows stays; closing the staged one hands the stage to place 1, the central session, rather than to the next place, which put the notes on the stage; closing arms on the first press, as restart and update do, but on the same chord again rather than a plain letter.
 - The window opens where it was, on that screen, kept inside it; on the primary screen when that screen is gone. `--size` overrides.
 - After a restore the window shows one line, until clicked away: what came back where, what did not and why, what was lost.
 - A terminal with only a shell comes back in the directory it was last in, and loses what ran in it.
