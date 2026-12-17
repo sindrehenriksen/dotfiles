@@ -871,12 +871,12 @@ function staleShort(reason) {
   return kind === 'account' ? 'for another account' : kind === 'shell' ? 'for a changed shell' : `for ${kind}`;
 }
 
-// The stage's head is one line. Where it has no room, its parts go whole,
-// the least needed first (data-drop: what a restart would bring, the
-// warmth in words, the state), never cut mid-word; the place, the name and
-// what is being done stay.
-function fitHead() {
-  const el = $('stage-head');
+// The stage's head is one line, and so is a card's. Where one has no room,
+// its parts go whole, the least needed first (data-drop: on the stage what a
+// restart would bring, the folder, the warmth in words, the state; on a
+// card the folder), never cut mid-word; the place, the name and what is
+// being done stay.
+function fit(el) {
   const parts = [...el.querySelectorAll('[data-drop]')].sort((a, b) => a.dataset.drop - b.dataset.drop);
   for (const p of parts) p.hidden = false;
   el.classList.add('fitting');
@@ -886,7 +886,14 @@ function fitHead() {
   }
   el.classList.remove('fitting');
 }
+const fitHead = () => fit($('stage-head'));
+const fitCardHeads = () => {
+  for (const h of $('places').querySelectorAll('.card .h')) fit(h);
+};
 new ResizeObserver(fitHead).observe($('stage-head'));
+new ResizeObserver(fitCardHeads).observe($('places'));
+// A terminal's folder in short (lib/folder.mjs), dim beside its name.
+const folderMark = (c, drop) => (c.folder ? `<span class="folder" data-drop="${drop}">${esc(c.folder)}</span>` : '');
 
 function draw() {
   const staged = cards.get(d.stage);
@@ -900,7 +907,7 @@ function draw() {
         ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
         : null;
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b><span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span><b>${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}<span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
@@ -973,10 +980,10 @@ function draw() {
     const fold = foldMark(place, open, chosen);
     if (c.kind === 'shell' || c.kind === 'editor') {
       const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
-      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b><span class="st">${esc(st)}</span>${fold}</div>`;
+      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${fold}</div>`;
       return item(`${head}${asks}${droppedNote(id)}${failed}`, screen);
     }
-    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${fold}</div>`;
+    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${fold}</div>`;
     // One line at most, its whole text in a tip on hover. A screen says
     // what its last message was and what it does now.
     const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
@@ -989,6 +996,7 @@ function draw() {
   if (putCards(items)) {
     placeTerms();
     measureCards();
+    fitCardHeads();
   }
 }
 

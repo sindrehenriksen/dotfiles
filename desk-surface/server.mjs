@@ -39,6 +39,7 @@ import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
+import { shortFolder, gitTop } from './lib/folder.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -621,6 +622,19 @@ function shortPath(p) {
   const t = home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p;
   const parts = t.split('/');
   return t.length > 40 && parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : t;
+}
+
+// Each card's folder in short (lib/folder.mjs), for its head: where its
+// session works, its shell is, or its editor's file is. Where git works for
+// a directory is looked up once; a terminal's directory changes seldom.
+const tops = new Map();
+function withFolder(c) {
+  const rec = records[c.id];
+  const file = c.kind === 'editor' ? rec?.editing?.file : null;
+  const dir = file ? path.dirname(file) : (rec?.cwd ?? c.cwd ?? null);
+  if (!dir) return c;
+  if (!tops.has(dir)) tops.set(dir, gitTop(dir, fs.existsSync));
+  return { ...c, folder: shortFolder(dir, { home: process.env.HOME, top: tops.get(dir) }) };
 }
 
 // The directory a terminal's shell is in now, else the one last recorded.
@@ -1685,7 +1699,7 @@ async function handle(sock, msg) {
         if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
         const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         return reply({
-          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)],
+          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)].map(withFolder),
           gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
           account,
           asks,
