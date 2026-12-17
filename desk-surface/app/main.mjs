@@ -29,7 +29,8 @@
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
 // click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
 // pointer moved there, Drag:x:y:x2:y2 a drag, DblDrag:x:y:x2:y2 one by words), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
-// move, Drop:x:y:path|path files dropped there (main.mjs, press). --clipboard
+// move, Drop:x:y:path|path files dropped there, Caps:key a Caps chord as
+// Hammerspoon sends it (Caps:review) (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck); --copy copies as Cmd + c does, into a clipboard of its
 // own, and prints what it took; --paste TEXT pastes TEXT as Cmd + v does,
@@ -44,11 +45,11 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
-import { NOTES_ID } from '../lib/editor.mjs';
+import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile } from '../lib/log.mjs';
@@ -529,6 +530,7 @@ async function poll() {
   const rung = desk.bellsRung(bellCounts, r.cards);
   bellCounts = rung.counts;
   if (rung.ids.length) onBells(rung.ids);
+  reviewing(r.cards);
   lastCards = r.cards;
   if (!watching) {
     watching = true;
@@ -596,6 +598,39 @@ function act(a, via) {
   if (a.type === 'close') closeFocused();
 }
 
+// The terminals with the notes review open in their editor, whose card
+// takes the column while shown (lib/desk.mjs, expanded), and the review
+// key's "nothing waiting", said over the editor's card. Counted as bells
+// are, so a word is said once, and not for one from before the window.
+let nothingCounts = null;
+function reviewing(cards) {
+  const ids = cards.filter((c) => c.review).map((c) => c.id);
+  if (JSON.stringify(ids) !== JSON.stringify(d.reviewing ?? [])) {
+    log('review', { open: ids });
+    update({ ...d, reviewing: ids });
+  }
+  const said = desk.bellsRung(nothingCounts, cards.map((c) => ({ id: c.id, bells: c.nothingWaiting })));
+  nothingCounts = said.counts;
+  if (said.ids.length) update({ ...d, pinNote: { id: said.ids[0], what: 'no-suggestions' } });
+}
+
+// Caps + p, from any app (hammerspoon/init.lua, DeskKeys.review): the
+// window comes forward, the typing goes to the notes' editor, and that
+// editor opens its review of staged suggestions, whose card then takes the
+// column. The editor says whether anything waits (lib/editor.mjs,
+// reviewVar): with nothing, the card says so and the notes stay open.
+function reviewKey() {
+  front('review');
+  const id = notesEditor(lastCards);
+  log('review-key', { to: id });
+  if (id == null) return say('no editor has the notes open');
+  if (id === d.stage) {
+    if (d.typing) update(desk.apply(d, { type: 'untype' }));
+  } else if (id !== d.typing) typeInto(desk.placeOfId(d, id));
+  if (id !== d.typing && id !== d.stage) return;
+  send(id, REVIEW_KEYS);
+}
+
 // Caps chords, from Hammerspoon's Caps layer (hammerspoon/init.lua,
 // DeskKeys). Caps is F18 held by Hammerspoon's event tap and never reaches
 // the page, so a chord with it comes as a request on window.sock in the
@@ -616,8 +651,10 @@ function act(a, via) {
 //                        and the cards a step west or east (lib/layout.mjs)
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
 //                        less or more height (lib/desk.mjs, height)
-//   { key: 'bell' }      Caps + m: the 🔔 on the terminal typed in put back,
+//   { key: 'bell' }      Caps + b: the 🔔 on the terminal typed in put back,
 //                        or taken off (lib/desk.mjs, toggleMark)
+//   { key: 'review' }    Caps + p, sent with the desk in front or not: the
+//                        notes' review in their card (reviewKey)
 //
 // A request naming another process (`pid`, the focused app's) is answered as
 // an edge, so a scratch desk focused while this one listens gets the window
@@ -650,6 +687,10 @@ async function listenKeys() {
 
 function capsKey(m) {
   if (m?.pid != null && m.pid !== process.pid) return { ok: true, edge: true, why: 'another window' };
+  if (m?.key === 'review') {
+    reviewKey();
+    return { ok: true, done: true };
+  }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
     const target = goTarget(d, m.dir, { column, skip: untypable(), level, last: lastTyped, shown: columnShown() });
     log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
@@ -1153,7 +1194,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
     shownLine = null;
     updateLine();
@@ -1196,6 +1237,9 @@ function checkPlaced() {
 // "Text:abc" types abc as characters.
 const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
 async function press(spec) {
+  // Caps:key, a Caps chord as Hammerspoon sends it on window.sock (capsKey):
+  // Caps:review, Caps:bell, Caps:open.
+  if (spec.startsWith('Caps:')) return void capsKey({ key: spec.slice(5) });
   // Drop:x:y:path|path, files dragged in from outside and dropped there,
   // through the DevTools protocol, which gives the page real files.
   if (spec.startsWith('Drop:')) {

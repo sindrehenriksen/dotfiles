@@ -104,6 +104,19 @@ local function live_session(bufnr)
 	end
 end
 
+-- The desk surface hears whether any review is open (desk.surface), once
+-- things settle: a review moving to the other file closes one and opens
+-- the next in a single step, which says nothing.
+local function tell_surface()
+	vim.schedule(function()
+		local open = false
+		for buf in pairs(sessions) do
+			open = open or live_session(buf) ~= nil
+		end
+		require("desk.surface").review(open)
+	end)
+end
+
 --- The open review of `notes_buf`, or nil: for tests and timing.
 function M.session_of(notes_buf)
 	return live_session(notes_buf)
@@ -997,6 +1010,7 @@ function M.open_review(notes_buf)
 		built_ours = ours,
 	}
 	sessions[notes_buf] = s
+	tell_surface()
 	travel.forward = true
 	M.recount_saved(s)
 	install_colours()
@@ -1027,6 +1041,7 @@ function M.open_review(notes_buf)
 			if sessions[notes_buf] == s then
 				sessions[notes_buf] = nil
 			end
+			tell_surface()
 			record_saved_takes(s)
 			inline.clear(notes_buf)
 			tidy_notes_windows(s)
@@ -2854,11 +2869,56 @@ end
 
 --- Attaches the review keymaps to `bufnr`. Safe to call more than once for
 --- the same buffer (idempotent).
+-- What the review key answers when nothing waits (M.open_review).
+local NOTHING = { ["no proposal yet"] = true, ["no suggestions to review"] = true }
+
+--- The desk surface's review key (Caps + p, desk-surface/README.md, Keys),
+--- which types `:DeskReview` here: opens the review on the notes from
+--- wherever this nvim is, or goes to the one open. With nothing waiting it
+--- shows the notes, says so, and tells the desk (desk.surface).
+function M.review_key()
+	local pick
+	for _, b in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(b) and vim.b[b].desk_attached then
+			local rank = live_session(b) and 1 or b == vim.api.nvim_get_current_buf() and 2 or vim.fn.bufwinid(b) ~= -1 and 3 or 4
+			if not pick or rank < pick.rank then
+				pick = { buf = b, rank = rank }
+			end
+		end
+	end
+	if not pick then
+		vim.notify("desk: no notes file open here", vim.log.levels.WARN)
+		return false
+	end
+	local ok, why = M.open_review(pick.buf)
+	if ok then
+		return true
+	end
+	if NOTHING[why] then
+		local win = vim.fn.bufwinid(pick.buf)
+		if win ~= -1 then
+			vim.api.nvim_set_current_win(win)
+		elseif vim.bo.buftype == "" then
+			vim.api.nvim_win_set_buf(0, pick.buf)
+		end
+		require("desk.surface").nothing()
+		vim.notify("desk: no suggestions waiting", vim.log.levels.INFO)
+		return false
+	end
+	report(false, why)
+	return false
+end
+
 function M.attach(bufnr)
 	if vim.b[bufnr].desk_attached then
 		return
 	end
 	vim.b[bufnr].desk_attached = true
+	if vim.fn.exists(":DeskReview") ~= 2 then
+		vim.api.nvim_create_user_command("DeskReview", function()
+			M.review_key()
+		end, { desc = "Desk: open the review of staged suggestions on the notes" })
+	end
 	install_qf_autocmd()
 	install_focus_autocmd()
 	install_leave_autocmd()

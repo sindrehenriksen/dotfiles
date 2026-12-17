@@ -71,7 +71,10 @@ A review covers one of the config's `files`, drawn over that file's own window: 
 | `<leader>gA`, `<leader>gD` | Take, or decline, just the suggestion on the cursor line. A decline is recorded as the review ends; `u` brings it back until you change your notes. |
 | `u` | Undo the latest decline, else your notes' own undo, which takes a take back. |
 | `n`/`N`, `]c`/`[c` | Next or previous suggestion, wrapping; `n`/`N` are the search's own while one is highlighted. |
+| `:DeskReview` | Open the review on the notes from wherever this nvim is, or go to the one open; with nothing waiting, show the notes and say so. The desk surface types it for Caps + p (`desk-surface/README.md`, Keys). |
 | `Q`, `<leader>gq`, `:q` | End the review: declines and takes recorded, the notes saved (`:q` leaves the takes for the next save), never over a change on disk, and one line saying what it recorded. Quitting nvim records them too. |
+
+Inside the desk surface, nvim tells the desk whether a review is open (`nvim/lua/desk/surface.lua`), and the notes' card takes the whole card column while one is.
 
 The review also ends on its own once nothing is left open in the file. With some still waiting in the other file, an open overview stays, listing those, and `<CR>` opens their review; with the overview closed, the line the review ends with says how many wait there. A take is recorded by id, so it stays taken whatever you do to the text after; deleting an edit's red lines by hand declines it, typing into them leaves it to the next staging. When the proposal changes under an open review, the next look or key works the drawing out over the new one, keeping the declines; a key that noticed does nothing that once.
 

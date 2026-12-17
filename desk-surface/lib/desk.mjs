@@ -37,7 +37,7 @@
 //     rung:  [id, ...]          terminals marked with 🔔: their terminal
 //                               rang the bell where the owner did not see
 //                               it, or the owner put the mark back (Caps +
-//                               m), until it is seen (unmark)
+//                               b), until it is seen (unmark)
 //     bellHand: { id: 'held' | 'set' }
 //                               the marks put back by hand: 'held' while
 //                               the owner is still in that terminal, 'set'
@@ -53,6 +53,9 @@
 //                               or less than its share (Caps + Shift + t/n);
 //                               saved, and dropped when it closes or its
 //                               terminal goes
+//     reviewing: [id, ...]      terminals whose editor has the notes review
+//                               open, as the server's cards say (expanded);
+//                               not saved
 //   }
 //
 // A card is open (its terminal's screen, in its place in the column) or
@@ -172,7 +175,7 @@ export function unmark(d, { focused = false } = {}) {
   return { ...d, rung, bellHand: hand, drops: Object.fromEntries(drops.map((id) => [id, d.drops[id]])) };
 }
 
-// Caps + m: the 🔔 on the terminal typed in (the card typed into, else the
+// Caps + b: the 🔔 on the terminal typed in (the card typed into, else the
 // staged one) put back, to come back to it later, or taken off.
 export function toggleMark(d) {
   const id = focusedId(d);
@@ -306,10 +309,27 @@ function untype(d) {
   return ok ? d : { ...d, typing: null };
 }
 
+// The card that takes the whole column: a terminal whose editor has the
+// notes review open, while its card is typed into, or pinned with no other
+// card typed into. Never the staged one, whose screen is the stage's. A
+// review needs the room (its suggestions drawn over the notes, the hint
+// line, the overview across the top), and the other cards show their heads
+// until it closes or the typing goes to one of them.
+export function expanded(d) {
+  for (const id of d.reviewing ?? []) {
+    if (id === d.stage || !d.slots.includes(id)) continue;
+    if (id === d.typing || (d.typing == null && d.open.includes(id))) return id;
+  }
+  return null;
+}
+
 // Whether the card of terminal `id` is open: typed into, or pinned open by
-// the owner. Whether its session runs has no say.
+// the owner, and no other card taking the column (expanded). Whether its
+// session runs has no say.
 export function isOpen(d, id) {
-  return id === d.typing || d.open.includes(id);
+  if (id !== d.typing && !d.open.includes(id)) return false;
+  const x = expanded(d);
+  return x == null || x === id;
 }
 
 // A card's chevron: the card at `place` opens, pinned, or closes, which
@@ -435,8 +455,6 @@ export function apply(d, a) {
         return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
       case 'height':
         return height(was, a.dir);
-      case 'retired':
-        return { ...was, said: `${a.was} is ${a.now} now` };
       case 'cancel':
         return cancel(was);
       case 'strip':

@@ -8,6 +8,9 @@ import * as editors from '../lib/editor.mjs';
 import { account, lostOf } from '../lib/restore.mjs';
 import { runningOn, processStart } from '../lib/claude.mjs';
 import { loginBase, relaunch, editorLaunch, isTerminal } from '../lib/launch.mjs';
+import { createRequire } from 'node:module';
+
+const { Terminal } = createRequire(import.meta.url)('@xterm/headless');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
 
@@ -137,4 +140,43 @@ test('a restore says where an editor came back, on place 0 too, and what it asks
   const recs = { notes: { id: 'notes', kind: 'editor', slot: 0, editing: { cmd: 'nvim', file: '/n/notes.md' } } };
   assert.equal(lostOf(recs.notes), null);
   assert.equal(account([{ id: 'notes', how: 'reopened notes.md', asks: 'found a swap file: R recovers it, E edits the file as it is' }], recs), 'back: notes.md in 0 (asks: found a swap file: R recovers it, E edits the file as it is)');
+});
+
+test('the notes review says whether it is open as an OSC 1337 user variable, and other variables are not its', () => {
+  const v = (value) => `SetUserVar=desk_review=${Buffer.from(value).toString('base64')}`;
+  assert.equal(editors.reviewVar(v('open')), 'open');
+  assert.equal(editors.reviewVar(v('')), 'closed');
+  assert.equal(editors.reviewVar(v('none')), 'none');
+  assert.equal(editors.reviewVar(v('anything else')), 'closed');
+  assert.equal(editors.reviewVar(`SetUserVar=other=${Buffer.from('open').toString('base64')}`), null);
+  assert.equal(editors.reviewVar('File=name=x:AAAA'), null);
+  // What nvim/lua/desk/surface.lua writes, less the OSC's frame.
+  assert.equal(editors.reviewVar('SetUserVar=desk_review=b3Blbg=='), 'open');
+});
+
+test('the review key types into the editor that has the notes: the one on the notes file, else the notes terminal while an editor runs there', () => {
+  const ed = (id, more = {}) => ({ id, kind: 'editor', state: 'editing', ...more });
+  assert.equal(editors.notesEditor([ed('s1'), ed('x', { notes: true }), ed('notes')]), 'x');
+  assert.equal(editors.notesEditor([ed('s1'), ed('notes')]), 'notes');
+  assert.equal(editors.notesEditor([{ id: 'notes', kind: 'shell', state: 'shell' }]), null);
+  assert.equal(editors.notesEditor([ed('x', { notes: true, state: 'exited' }), ed('notes', { state: 'gone' })]), null);
+  assert.equal(editors.notesEditor([]), null);
+  // To normal mode from any mode, then the notes nvim's own command.
+  assert.equal(editors.REVIEW_KEYS, '\x1c\x0e:DeskReview\r');
+});
+
+test("a terminal's parser hands the review's word to the server and draws nothing for it", async () => {
+  const t = new Terminal({ cols: 20, rows: 2, allowProposedApi: true });
+  const heard = [];
+  t.parser.registerOscHandler(1337, (data) => {
+    const v = editors.reviewVar(data);
+    if (v == null) return false;
+    heard.push(v);
+    return true;
+  });
+  // As nvim/lua/desk/surface.lua writes it: BEL-terminated, between text.
+  const say = (value) => `\x1b]1337;SetUserVar=desk_review=${Buffer.from(value).toString('base64')}\x07`;
+  await new Promise((r) => t.write(`ab${say('open')}cd${say('')}${say('none')}`, r));
+  assert.deepEqual(heard, ['open', 'closed', 'none']);
+  assert.equal(t.buffer.active.getLine(0).translateToString(true), 'abcd');
 });

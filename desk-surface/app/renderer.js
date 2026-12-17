@@ -561,7 +561,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, markKey, capsGo, capsSize }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -580,10 +580,11 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
     ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
     ...(markKey ? [`${esc(markKey)}: 🔔 on / off`] : []),
+    ...(reviewKey ? [`${esc(reviewKey)}: suggestions`] : []),
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
+  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...(reviewKey ? [6.8] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -813,11 +814,14 @@ function draftStart(text) {
 // the card typed into is pinned or unpinned, as Opt + N does there. Solid (▼) is pinned open,
 // hollow (▽) the card typed into while unpinned, open only while the
 // typing is in it. Shown while the pointer is over the card, and always on
-// a pinned card and the card typed into.
+// a pinned card and the card typed into. A pinned card shows its head alone
+// while the notes review takes the column (lib/desk.mjs, expanded), still
+// marked pinned.
 function foldMark(place, open, chosen, typing) {
   const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
-  const tipText = typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : open ? 'open: click to close' : 'closed: click to open';
-  const mark = typing && !chosen ? '▽' : open ? '▼' : '▶';
+  const folded = chosen && !open && !typing;
+  const tipText = typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while the notes review has the column: click to close' : open ? 'open: click to close' : 'closed: click to open';
+  const mark = typing && !chosen ? '▽' : open || chosen ? '▼' : '▶';
   return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
 }
 
@@ -829,14 +833,15 @@ function foldMark(place, open, chosen, typing) {
 // for a card rather than a screen. It sits over the card rather than in
 // it, so a closed card's head-sized box shows it whole, and takes no
 // pointer and never the focus.
-const PIN_WORDS = { pinned: 'Pinned: stays open', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed' };
+const PIN_WORDS = { pinned: 'Pinned: stays open', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
 const PIN_NOTE_MS = 2000;
 let pinShown = null;
 let pinTimer = null;
 function pinNote() {
   const el = $('pin-note');
   const n = d.pinNote;
-  const card = n && cardEls.get(n.id)?.el;
+  // The review key's word on a staged editor goes over the stage.
+  const card = n && (n.id === d.stage && n.what === 'no-suggestions' ? $('stage-wrap') : cardEls.get(n.id)?.el);
   const left = n ? d.pinNoteAt + PIN_NOTE_MS - Date.now() : 0;
   if (!card || !PIN_WORDS[n.what] || left <= 0) return void el.classList.remove('on');
   if (pinShown !== d.pinNoteAt) {
@@ -931,7 +936,7 @@ new ResizeObserver(fitCardHeads).observe($('places'));
 const folderMark = (c, drop) => (c.folder ? `<span class="folder" data-drop="${drop}">${esc(c.folder)}</span>` : '');
 
 // The 🔔 ahead of a terminal's name while it is marked: it rang where the
-// owner did not see it, or they put the mark back (Caps + m).
+// owner did not see it, or they put the mark back (Caps + b).
 const bellMark = (id) => (d.rung?.includes(id) ? '<span class="bell">🔔</span> ' : '');
 
 function draw() {
@@ -993,6 +998,7 @@ function draw() {
     const screen = open && c.state !== 'gone';
     const chosen = d.open.includes(id);
     cls.push(open ? 'open' : 'closed');
+    if (deskLib?.expanded(d) === id) cls.push('expanded');
     if (typing) cls.push('typing');
     if (typing && d.moving) cls.push('moving');
     // A "now" that changed is caught by the eye once, its two flashes

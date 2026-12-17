@@ -23,14 +23,6 @@
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
 //                            other key cancels and does what it always does
-//   Ctrl + Return,           taken and never typed (xterm.js sent both as
-//   Ctrl + Shift + Return    a plain Return, which sends a prompt): the
-//                            stage's head names the Caps chord that does
-//                            what each did. The Caps chords are
-//                            Hammerspoon's, sent to the window on its
-//                            socket (app/main.mjs, capsKey); Caps + Return
-//                            pins or unpins the card typed into (action
-//                            `pin`, lib/desk.mjs, keepOpen)
 //   Opt + place key          type into that place's terminal, as a click
 //                            on its card does (the staged one on the
 //                            stage); on the card typed into, pin or unpin
@@ -95,11 +87,11 @@ export const CLOSE_KEY = 'w';
 // stage's head.
 export const PIN_KEY = { label: 'Caps + Return' };
 export const STAGE_KEY = { label: 'Caps + Shift + Return' };
-// Caps + m: the 🔔 on the terminal typed in, put back or taken off.
-export const MARK_KEY = { label: 'Caps + m' };
-// What Ctrl + Return and Ctrl + Shift + Return did before, by the chord
-// that does it now.
-const RETIRED = { false: { was: 'Ctrl + Return', now: STAGE_KEY.label }, true: { was: 'Ctrl + Shift + Return', now: PIN_KEY.label } };
+// Caps + b: the 🔔 on the terminal typed in, put back or taken off.
+export const MARK_KEY = { label: 'Caps + b' };
+// Caps + p, from any app: the notes' review of staged suggestions, in the
+// notes' card (app/main.mjs, reviewKey).
+export const REVIEW_KEY = { label: 'Caps + p' };
 
 const BY_CODE = new Map(PLACES.map((s) => [s.code, s.place]));
 const MODIFIERS = new Set(['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'Fn']);
@@ -136,7 +128,6 @@ function bound(input, moving, armed) {
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
-  if (code === 'Enter' && ctrl && !opt) return { type: 'retired', ...RETIRED[shift] };
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;
   if (ctrl && !opt && !shift && code === STRIP_KEY.code) return { type: 'strip' };
   if (place == null || shift || (ctrl && opt)) return null;

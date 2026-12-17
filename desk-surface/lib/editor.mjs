@@ -75,3 +75,31 @@ export function asks(screen) {
   if (/E325: ATTENTION/.test(text) && /\(R\)ecover/.test(text)) return 'found a swap file: R recovers it, E edits the file as it is';
   return null;
 }
+
+// The notes review (nvim/lua/desk/surface.lua) says whether it is open as a
+// user variable, the way iTerm2 and WezTerm take one: OSC 1337 ;
+// SetUserVar=desk_review=<base64>, 'open' while a review is open, '' once
+// it ends, 'none' when the review key found nothing waiting. An escape
+// sequence, since it reaches the desk through the pty with no socket to
+// find, and a terminal outside the desk drops one it does not know.
+// `data` is what follows "1337;"; null for any other variable.
+export const REVIEW_VAR = 'desk_review';
+export function reviewVar(data) {
+  const m = /^SetUserVar=([^=]+)=(.*)$/s.exec(String(data));
+  if (!m || m[1] !== REVIEW_VAR) return null;
+  const v = Buffer.from(m[2], 'base64').toString('utf8');
+  return v === 'open' ? 'open' : v === 'none' ? 'none' : 'closed';
+}
+
+// The keys the review key types into the notes' editor: Ctrl-\ Ctrl-N to
+// normal mode from any mode, then the command the notes nvim defines
+// (nvim/lua/desk/review.lua, review_key).
+export const REVIEW_KEYS = '\x1c\x0e:DeskReview\r';
+
+// The terminal whose editor has the notes open, from the server's cards:
+// the one editing the notes file, else the notes' own terminal while an
+// editor runs in it; null when no editor has them.
+export function notesEditor(cards) {
+  const editors = cards.filter((c) => c.kind === 'editor' && c.state !== 'exited' && c.state !== 'gone');
+  return (editors.find((c) => c.notes) ?? editors.find((c) => c.id === NOTES_ID))?.id ?? null;
+}

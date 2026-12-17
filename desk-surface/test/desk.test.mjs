@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, keepOpen, sent, arrived, focusedId } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -242,6 +242,38 @@ test('Caps + Return pins the card typed into; on a pinned one it unpins, the typ
   assert.match(keepOpen(desk(['a'], 'a')).said, /neither/);
 });
 
+test('the notes review takes the column while its card is typed into, or pinned with no other card typed into', () => {
+  // n is the notes' editor with a review open; b and c are pinned too.
+  const d = { ...desk(['a', 'b', 'c', 'n'], 'a'), open: ['b', 'c'], reviewing: ['n'] };
+  const typedIn = { ...d, typing: 'n' };
+  assert.equal(expanded(typedIn), 'n');
+  assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(typedIn, id)), [true, false, false]);
+  // Pinned, with the typing on the stage: still the whole column.
+  const pinned = { ...d, open: ['b', 'n', 'c'] };
+  assert.equal(expanded(pinned), 'n');
+  assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(pinned, id)), [true, false, false]);
+  // The typing in another card gives the column back, n keeping its pin.
+  const elsewhere = { ...pinned, typing: 'b' };
+  assert.equal(expanded(elsewhere), null);
+  assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(elsewhere, id)), [true, true, true]);
+  // Closed, staged, or with the review ended: nothing changes.
+  assert.equal(expanded(d), null);
+  assert.deepEqual(['b', 'c'].map((id) => isOpen(d, id)), [true, true]);
+  assert.equal(expanded({ ...typedIn, stage: 'n', typing: null }), null);
+  assert.equal(expanded({ ...typedIn, reviewing: [] }), null);
+  assert.equal(expanded({ ...typedIn, reviewing: undefined }), null);
+  // A terminal with no place has no card to expand.
+  assert.equal(expanded({ ...d, open: ['x'], reviewing: ['x'] }), null);
+});
+
+test('a pinned card folded by the review is still pinned: the chevron closes it, and it opens again once the review ends', () => {
+  let d = { ...desk(['a', 'b', 'n'], 'a'), open: ['b'], typing: 'n', reviewing: ['n'] };
+  assert.equal(isOpen(d, 'b'), false);
+  assert.equal(isOpen({ ...d, reviewing: [] }, 'b'), true);
+  d = toggleOpen(d, 2);
+  assert.deepEqual([d.open, d.pinNote], [[], { id: 'b', what: 'closed' }]);
+});
+
 test('a message sent from a card opens it and keeps it open', () => {
   let d = { ...desk(['a', 'b'], 'a'), typing: 'b' };
   d = sent(d, 'b');
@@ -356,7 +388,7 @@ test('a mark goes once its card is seen: typed into, or open while the window is
   assert.deepEqual(rang(seenNow, ['b'], { focused: false }).rung, ['b']);
 });
 
-test('Caps + m puts the 🔔 back on the terminal typed in until the owner leaves it and comes back, or takes it off', () => {
+test('Caps + b puts the 🔔 back on the terminal typed in until the owner leaves it and comes back, or takes it off', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
   d = unmark(apply(d, { type: 'mark' }), { focused: true });
   assert.deepEqual([d.rung, d.bellHand], [['b'], { b: 'held' }]);
@@ -504,14 +536,6 @@ test('the stage key on the stage with nothing staged before, or that one closed,
   assert.match(swap(d).said, /nothing was on the stage before/);
   const gone = { ...place({ ...d, back: 'b' }, ['a']), back: 'b' };
   assert.equal(swap(gone).stage, 'a');
-});
-
-test('a retired key changes nothing and says which chord does it now', () => {
-  const d = { ...place(empty(), ['a', 'b']), typing: 'b' };
-  const next = apply(d, { type: 'retired', was: 'Ctrl + Return', now: 'Caps + Shift + Return' });
-  assert.equal(next.said, 'Ctrl + Return is Caps + Shift + Return now');
-  assert.equal(next.stage, 'a');
-  assert.equal(next.typing, 'b');
 });
 
 test('a move takes the card typed into, not the staged one, and the typing stays with it', () => {

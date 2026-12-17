@@ -295,6 +295,77 @@ do
 	fresh()
 end
 
+print("\n=== the desk surface hears whether a review is open, and the review key that nothing waits ===")
+do
+	local surface = require("desk.surface")
+	local said = {}
+	local function tick()
+		vim.wait(20, function()
+			return false
+		end)
+	end
+	local function value(seq)
+		local b64 = seq:match("^\027%]1337;SetUserVar=desk_review=(.*)\007$")
+		return b64 and vim.base64.decode(b64)
+	end
+	surface.reset()
+	surface.inside = function()
+		return true
+	end
+	surface.send = function(seq)
+		said[#said + 1] = value(seq) or ("unreadable " .. seq)
+	end
+
+	local r = new_repo(BASE)
+	build(r, "2026-10-01", { item("n1"), item("n2") })
+	local nb = open_notes(r)
+	review.attach(nb)
+	assert_true("open", review.open_review(nb))
+	tick()
+	assert_eq("opening a review says it is open", { "open" }, said)
+	assert_true("open again", review.open_review(nb))
+	tick()
+	assert_eq("going to the one open says nothing more", { "open" }, said)
+	assert_true("Q ends it", review.close_review(review.session_of(nb)))
+	tick()
+	assert_eq("ending it says none is", { "open", "" }, said)
+
+	said = {}
+	assert_eq("the command is defined for the desk to type", 2, vim.fn.exists(":DeskReview"))
+	vim.cmd("enew")
+	vim.cmd("DeskReview")
+	tick()
+	assert_eq("the review key opens it from another buffer", nb, vim.api.nvim_get_current_buf())
+	assert_true("...as a review", review.session_of(nb) ~= nil)
+	assert_eq("...and says so", { "open" }, said)
+	review.close_review(review.session_of(nb))
+	tick()
+
+	said = {}
+	local quiet = new_repo(BASE)
+	local qb = open_notes(quiet)
+	review.attach(qb)
+	vim.cmd("enew")
+	assert_eq("with nothing staged the review key opens nothing", false, review.review_key())
+	assert_eq("...shows the notes", qb, vim.api.nvim_get_current_buf())
+	assert_eq("...and tells the desk nothing waits", { "none" }, said)
+
+	said = {}
+	surface.reset()
+	surface.inside = function()
+		return false
+	end
+	nb = open_notes(r)
+	review.attach(nb)
+	build(r, "2026-10-02", { item("n3") })
+	assert_true("open outside the desk", review.open_review(nb))
+	tick()
+	assert_eq("outside the desk nothing is written", {}, said)
+	surface.inside = surface.default_inside
+	surface.send = surface.default_send
+	vim.cmd("silent! %bwipeout!")
+end
+
 print(string.format("\n=== summary: %d passed, %d failed ===", pass, fail))
 if fail > 0 then
 	os.exit(1)

@@ -1225,33 +1225,98 @@ shift_chord(kc.h)
 assert_eq("Caps + Shift + h in another app moves the window focus, as before", "West", focused_moves[1])
 assert_eq("...asking no desk", 0, #sockets)
 
--- Caps + m: the desk's 🔔 mark, and m as before anywhere else.
+-- Caps + b: the desk's 🔔 mark, and b anywhere else.
 reset()
 front = desk_app
 socket_files[DeskKeys.socket] = true
-chord(kc.m)
-assert_eq("Caps + m in the desk asks for the 🔔 mark", '{"key":"bell","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+chord(kc.b)
+assert_eq("Caps + b in the desk asks for the 🔔 mark", '{"key":"bell","pid":4242}\n', sockets[1] and sockets[1].sent[1])
 assert_eq("...typing nothing", 0, #typed)
 assert_eq("...and moving no window", 0, #focused_moves)
 
 reset()
 tap(F18, true)
-tap(kc.m, true)
+tap(kc.b, true)
 timers[1].fn()
-tap(kc.m, true)
-tap(kc.m, false)
+tap(kc.b, true)
+tap(kc.b, false)
 tap(F18, false)
-assert_eq("m held past the wait marks once; its repeats do nothing", 1, #sockets)
+assert_eq("b held past the wait marks once; its repeats do nothing", 1, #sockets)
+
+local launched = {}
+hs.application.launchOrFocus = function(name) launched[#launched + 1] = name end
 
 reset()
+launched = {}
 front = other_app
+tap(F18, true)
+tap(kc.b, true)
+tap(kc.b, false)
+timers[1].fn()
+tap(F18, false)
+assert_eq("Caps + b in another app asks no desk", 0, #sockets)
+assert_eq("...opens no app", 0, #launched)
+assert_eq("...and b reaches it", kc.b, typed[1] and typed[1].kc)
+
+reset()
+front = desk_app
 tap(F18, true)
 tap(kc.m, true)
 tap(kc.m, false)
 timers[1].fn()
 tap(F18, false)
-assert_eq("Caps + m in another app asks no desk", 0, #sockets)
-assert_eq("...and m still reaches it, as before", kc.m, typed[1] and typed[1].kc)
+assert_eq("Caps + m is no key of the layer, in the desk too: m reaches it", kc.m, typed[1] and typed[1].kc)
+assert_eq("...asking no desk", 0, #sockets)
+
+-- Caps + f: Finder.
+reset()
+launched = {}
+front = other_app
+chord(kc.f)
+assert_eq("Caps + f opens Finder", "Finder", launched[1])
+assert_eq("...typing nothing", 0, #typed)
+
+-- Caps + p: the desk's notes review, from any app; the window comes forward
+-- on its own, and with no window answering the launcher opens the desk.
+reset()
+launched = {}
+front = other_app
+socket_files[DeskKeys.socket] = true
+chord(kc.p)
+assert_eq("Caps + p in another app asks the desk for the review", '{"key":"review"}\n', sockets[1] and sockets[1].sent[1])
+sockets[1].reader('{"ok":true,"done":true}\n')
+assert_eq("...and a desk that took it needs no launcher", 0, #launched)
+assert_eq("...typing nothing", 0, #typed)
+
+reset()
+launched = {}
+front = desk_app
+chord(kc.p)
+assert_eq("Caps + p with the desk in front asks it the same", '{"key":"review"}\n', sockets[1] and sockets[1].sent[1])
+
+reset()
+launched = {}
+tap(F18, true)
+tap(kc.p, true)
+timers[1].fn()
+tap(kc.p, true)
+tap(kc.p, false)
+tap(F18, false)
+assert_eq("p held past the wait asks once; its repeats do nothing", 1, #sockets)
+
+reset()
+launched = {}
+front = other_app
+chord(kc.p)
+timers[#timers].fn()
+assert_eq("a desk that does not answer: the launcher opens it", "Desk Surface", launched[1])
+
+reset()
+launched = {}
+socket_files[DeskKeys.socket] = nil
+chord(kc.p)
+assert_eq("no desk listening: the launcher opens it, asking nothing", "Desk Surface", launched[1])
+assert_eq("...on no socket", 0, #sockets)
 
 print()
 print(string.format("=== summary: %d passed, %d failed ===", pass, fail))

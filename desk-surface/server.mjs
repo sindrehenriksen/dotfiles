@@ -196,6 +196,16 @@ function attachLocal(meta, ring) {
   term.onBell(() => {
     if (!s.replaying) s.bells++;
   });
+  // The notes review open in this terminal's editor, or the review key
+  // finding nothing waiting (lib/editor.mjs, reviewVar). A replayed ring
+  // gives the review's last word again, but no second "nothing waiting".
+  term.parser.registerOscHandler(1337, (data) => {
+    const v = editors.reviewVar(data);
+    if (v == null) return false;
+    s.review = v === 'open';
+    if (v === 'none' && !s.replaying) s.nothingWaiting = (s.nothingWaiting ?? 0) + 1;
+    return true;
+  });
   // The emulator answers terminal queries (cursor position, device
   // attributes, colours). Answers to queries replayed from the ring are
   // stale and would land in the prompt box as typed text, so they are
@@ -777,6 +787,9 @@ async function editorCard(s) {
     detail: [],
     since: s.meta.startedAt,
     staged: s.id === staged,
+    notes: !!file && !!notesFile && path.resolve(file) === notesFile,
+    review: !!s.review && !s.exited,
+    nothingWaiting: s.nothingWaiting ?? 0,
   };
 }
 
@@ -835,12 +848,15 @@ async function checkEditors() {
     const rec = records[s.id];
     const pid = editors.editorPid(s.meta.pid, table);
     if (pid && pid === s.editorPid) continue;
+    // Another editor than the one seen before has no review open yet, even
+    // when the one before ended without saying its review closed.
+    if (s.editorPid != null && pid !== s.editorPid) s.review = false;
     s.editorPid = pid;
     if (!pid) {
       // One the desk started is given the time its shell's profile takes.
       if (s.kind !== 'editor' || !s.terminal || (!s.editorSeen && Date.now() - s.meta.startedAt < 10000)) continue;
       s.editorSeen = false;
-      Object.assign(s, { kind: 'shell' });
+      Object.assign(s, { kind: 'shell', review: false });
       Object.assign(rec, { kind: 'shell', editing: null });
       log('editor-left', { id: s.id });
       changed = true;

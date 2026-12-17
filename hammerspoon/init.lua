@@ -1669,6 +1669,18 @@ function DeskKeys.press(key, dir)
   end)
 end
 
+-- Caps + p, from any app: the notes' review of staged suggestions in the
+-- desk (desk-surface/README.md, Keys). The window comes forward on its own
+-- and types into the notes' editor; with no window answering, the launcher
+-- opens the desk, without the review.
+DeskKeys.launcher = "Desk Surface"
+function DeskKeys.review()
+  if not hs.fs.attributes(DeskKeys.socket) then return hs.application.launchOrFocus(DeskKeys.launcher) end
+  DeskKeys.send({ key = "review" }, function(reply)
+    if not (reply and reply.done) then hs.application.launchOrFocus(DeskKeys.launcher) end
+  end)
+end
+
 -- Caps + h/t/n/s: the typing that way inside the desk, else (another app in
 -- front, the desk's edge, no answer) the window focus. With Shift, inside
 -- the desk: h/s move the line between its stage and its cards, t/n give
@@ -1695,20 +1707,22 @@ end
 --                          surface, its terminals first (DeskKeys above)
 --   Hold + Shift + h/t/n/s, in the desk surface only → its split and the
 --                          height of the card typed into
---   Hold + c/g/l/r/z/b/w → launch or focus an app
+--   Hold + c/g/l/r/z/f/w → launch or focus an app
+--   Hold + p             → the desk surface's notes review, from any app
+--                          (DeskKeys.review above)
 --   Hold + (Shift +) Return, in the desk surface only → its pin, its stage
---                          key (DeskKeys above); elsewhere Return as before
---   Hold + m, in the desk surface only → its 🔔 on the terminal typed in,
---                          on or off; elsewhere m as before
+--                          key (DeskKeys above); elsewhere Return
+--   Hold + b, in the desk surface only → its 🔔 on the terminal typed in,
+--                          on or off; elsewhere b
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
--- Every bound key is also a vim command, so caps→b is ambiguous: Escape then
--- back-a-word, or Caps+b for Finder. The two differ only in release order — a
+-- Every bound key is also a vim command, so caps→f is ambiguous: Escape then
+-- find-a-character, or Caps+f for Finder. The two differ only in release order — a
 -- chord lets the letter up first, a roll lets Caps up first — so the first
 -- bound key of a hold waits for whichever comes up first (or TAP_MS, if both
 -- are held). Once one has fired, the rest of that hold acts on press.
 -- During the tap-decision window non-bound keys are buffered and replayed
--- after the tap/hold decision, so fast rolls like caps→b correctly produce
--- Escape followed by b instead of dropping Escape.
+-- after the tap/hold decision, so fast rolls like caps→f correctly produce
+-- Escape followed by f instead of dropping Escape.
 --
 -- Troubleshooting: caps→Escape and the picker's bare keys both dead while
 -- Cmd+Opt+T still works means macOS Secure Input is on — it suppresses
@@ -1722,14 +1736,15 @@ end
 local TAP_MS = 150
 local f18_kc = hs.keycodes.map.f18
 
--- Dvorak top and bottom rows, so they stay clear of the h/t/n/s home row.
+-- Dvorak top and bottom rows, so they stay clear of the h/t/n/s home row,
+-- and f for Finder.
 local hold_apps = {
   c = "Google Chrome",
   g = "Ghostty",
   l = "Slack",
   r = "Notes",
   z = "Safari",
-  b = "Finder",
+  f = "Finder",
   w = "Claude",
 }
 
@@ -1740,12 +1755,15 @@ end
 for k, app in pairs(hold_apps) do
   hold_actions[hs.keycodes.map[k]] = function() hs.application.launchOrFocus(app) end
 end
+-- Caps + p: the desk's notes review, once per press however long it is held.
+local function desk_review() DeskKeys.review() end
+hold_actions[hs.keycodes.map["p"]] = desk_review
 
--- Return and m are the layer's only in the desk, so they are looked up as
+-- Return and b are the layer's only in the desk, so they are looked up as
 -- they are pressed: Caps + Return the pin, Caps + Shift + Return the stage
--- key, Caps + m the 🔔 mark. A held one repeats none of them.
+-- key, Caps + b the 🔔 mark. A held one repeats none of them.
 local return_kc = hs.keycodes.map["return"]
-local mark_kc = hs.keycodes.map["m"]
+local mark_kc = hs.keycodes.map["b"]
 local function has_shift(mods)
   for _, m in ipairs(mods or {}) do
     if m == "shift" then return true end
@@ -1872,7 +1890,7 @@ caps_tap = hs.eventtap.new({
 
     -- Already committed to hold, so no ambiguity left.
     if is_down and action then
-      if not ((action == desk_return or action == desk_mark) and acted_on[kc]) then action(flags_to_mods(e:getFlags())) end
+      if not ((action == desk_return or action == desk_mark or action == desk_review) and acted_on[kc]) then action(flags_to_mods(e:getFlags())) end
       acted_on[kc] = true
       return true
     end
