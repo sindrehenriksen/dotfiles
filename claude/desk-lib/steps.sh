@@ -491,9 +491,16 @@ desk_step_model_call() {
 	local call_cost call_end
 	call_cost="$(desk_extract_total_cost_usd "$out")"
 	[ -n "$call_cost" ] && printf '%s\n' "$call_cost" >> "$PASS_SCRATCH/.costs.log"
-	call_end="$(jq -r 'select(.type == "result") | "\(.subtype // "?"), \((.duration_ms // 0) / 1000 | floor)s"' "$out" 2> /dev/null | tail -n1)"
+	# An API error (a usage limit, say) arrives as subtype "success" with
+	# is_error true, so the subtype alone would log a failed call as a success.
+	call_end="$(jq -r 'select(.type == "result") | "\(if .is_error == true then "error" else (.subtype // "?") end), \((.duration_ms // 0) / 1000 | floor)s"' "$out" 2> /dev/null | tail -n1)"
 	printf '%s\n' "${call_end:-without a result}" > "$PASS_SCRATCH/${id}.call-end"
 	desk_log "$pass" "model call: $id ended ${call_end:-without a result}, ${call_cost:-?} of $max_budget_usd USD (timeout ${timeout}s)"
+	if [ "$rc" -ne 0 ] || [[ "$call_end" == error* ]]; then
+		# Only the result line's text, the API's message on a failed call: the
+		# stream holds tool results, and the scratch dir that has it is removed.
+		desk_log "$pass" "model call: $id failed (exit $rc): $(jq -r 'select(.type == "result") | .result // empty' "$out" 2> /dev/null | tail -n1 | cut -c1-300)"
+	fi
 	rm -rf "$call_scratch"
 
 	if [ "$rc" -eq 124 ]; then

@@ -70,6 +70,10 @@ case "${FAKE_CLAUDE_MODE:-ok}" in
 		echo '{"type":"result","subtype":"error"}'
 		exit 1
 		;;
+	limit)
+		echo '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your usage limit"}'
+		exit 1
+		;;
 	*)
 		echo '{"type":"result","subtype":"success"}'
 		exit 0
@@ -209,6 +213,20 @@ status_result="$(jq -r '.passes.testpass.result' "$DESK_STATUS_FILE")"
 failed_sources="$(jq -c '.passes.testpass.failed_sources' "$DESK_STATUS_FILE")"
 assert_eq "status shows the pass partial (not failed — a source failure alone never fails the pass)" "partial" "$status_result"
 assert_eq "the failed source is named in failed_sources" '["F-test"]' "$failed_sources"
+
+echo
+echo "=== a call that fails with an API error: logged as an error with the reason, not as a success ==="
+rm -rf "$STATE"
+repo="$(new_notes_repo "$ROOT/case2b")"
+cfg="$ROOT/case2b/config.json"
+write_fetch_config "$cfg" "$repo" 30
+export FAKE_CLAUDE_MODE=limit
+run_desk "$cfg" > "$ROOT/case2b.out" 2>&1
+unset FAKE_CLAUDE_MODE
+assert_true "the call is logged as ended error, not success" \
+	"$(grep -q 'ended error' "$ROOT/case2b.out" && ! grep -q 'ended success' "$ROOT/case2b.out" && echo true || echo false)"
+assert_true "the log carries the API's reason" \
+	"$(grep -q 'failed (exit 1): You have hit your usage limit' "$ROOT/case2b.out" && echo true || echo false)"
 
 echo
 echo "=== a rejected push: recorded, not retried, and doesn't crash the pass ==="
