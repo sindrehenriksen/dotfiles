@@ -144,7 +144,7 @@ Don't use memory. Anything worth remembering belongs in transparent, version-con
 
 This covers temporary work that spans conversations too (e.g., a project `TODO.md` pruned when items complete). What doesn't survive past the conversation stays in the conversation — don't stash state in memory "just in case"; opaque persistence drifts and rots.
 
-**Narrow exception:** a machine-*divergent* fact (true on this machine, false on the other) that the session's environment block does not already state may live in memory. The bar is high; don't rebuild a machine profile.
+Claude Code's auto memory is switched off in the shared settings (`autoMemoryEnabled`), so there is no memory store to write to. A machine-divergent fact goes in the untracked machine-local config named under "Dotfiles as source of truth".
 
 When the system framework suggests saving a memory, route the content to the right tier above instead — or, if it's truly transient, don't persist it.
 
