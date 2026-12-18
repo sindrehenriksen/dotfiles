@@ -216,7 +216,7 @@ assert_eq "warm-up and fetch" "11" "$(calls)"
 
 echo
 echo "=== a brief still waiting when a run by hand is done is retired, not sent the next day ==="
-touch -d "2026-10-19 16:00" "$runs/afternoon-2026-10-19/run.json"
+touch -t 202610191600 "$runs/afternoon-2026-10-19/run.json"
 mkdir -p "$runs/afternoon-byhand-2026-10-19"
 jq -n --arg end "$(iso_at 2026-10-19 20:00)" '{window_start: "x", window_end: $end, staged: []}' \
 	> "$runs/afternoon-byhand-2026-10-19/judgement.json"
