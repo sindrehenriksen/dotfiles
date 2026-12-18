@@ -67,6 +67,9 @@ for seat in ~/.claude-work ~/.claude-work-2 ~/.claude-work-3; do
         link ~/dotfiles/agents/skills/"$skill" "$seat"/skills/"$skill"
     done
 done
+# A seat's user-scope MCP servers live in its own .claude.json, so a new seat
+# gets the shared ones here.
+~/dotfiles/claude/register-mcp.sh
 
 # Desk, on both platforms. The schedulers, nvim and the tab helpers reach
 # these through PATH, never a repo-relative path. The tab helpers are linked
