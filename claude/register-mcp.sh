@@ -21,13 +21,15 @@ command -v jq > /dev/null 2>&1 || { echo "register-mcp: jq is not installed, ski
 # playwright expects (1255 for 0.0.86): bump both together, and install the
 # browser with the playwright the MCP ships:
 #   npx -y playwright@1.66.0-alpha-2026-11-18 install chromium
-if [ "$(uname)" != Darwin ]; then
-	echo "register-mcp: the Chrome for Testing path is macOS-only, skipped" >&2
-	exit 0
-fi
-playwright_args=(-y @playwright/mcp@0.0.86 --executable-path
-	"$HOME/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
-	--idle-timeout 600000)
+case "$(uname)" in
+	Darwin) chrome="$HOME/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" ;;
+	Linux) chrome="$HOME/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome" ;;
+	*)
+		echo "register-mcp: no Chrome for Testing path for $(uname), skipped" >&2
+		exit 0
+		;;
+esac
+playwright_args=(-y @playwright/mcp@0.0.86 --executable-path "$chrome" --idle-timeout 600000)
 
 dirs=("$@")
 if [ "${#dirs[@]}" -eq 0 ]; then
