@@ -50,6 +50,7 @@ desk_test_state_guard_snapshot "$GUARD_DIR" before
 # until it's named below, and the canary is never named at all) --
 
 BASH_SUITES=(
+	nvim/tests/desk-account-test.sh
 	nvim/tests/desk-brief-test.sh
 	nvim/tests/desk-close-test.sh
 	nvim/tests/desk-deny-hook-test.sh

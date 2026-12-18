@@ -63,6 +63,11 @@ if [ -z "$pass_config" ]; then
 	exit 2
 fi
 
+# Model calls run under the account the central session runs on now, not the
+# one the job was installed with (desk-lib/follow.sh). Before the login check
+# and the warm-up, so both start from it.
+desk_use_central_account "$pass" "$config"
+
 # The login check (desk-lib/login.sh) runs at the start of every pass once
 # the config has a `login_check`, so as often as the passes are scheduled;
 # it tells each dir at most once a day. A dry run, which sends nothing,

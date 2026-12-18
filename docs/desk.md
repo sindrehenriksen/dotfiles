@@ -92,7 +92,7 @@ The bar above the notes has the keys on the left and the status line on the righ
 | `passes` | required | Pass name → pass, below. |
 | `ticket_status_step_id`, `ticket_search_tool` | none | The fetch step that checks ticket status, and the tool whose results become the ticket cache. |
 | `push_enabled` | `false` | Push after committing. |
-| `central_session` | none | The central session's id, where briefs go. |
+| `central_session` | none | The central session's id, where briefs go, and whose account every pass's model calls run on (below). |
 | `close_after_working_days`, `keep_open`, `away_days` | `3`, `[]`, `5` | Offer sessions idle that many Mon–Fri days, never those named, and none on the first pass after that many days away. |
 | `calls_root` | the state directory | Where `runs/` and the calls' `scratch/` go. |
 | `caps.<name>` | none | `{act, worth_knowing, wildcard}`, the usual size `{{caps}}` names. |
@@ -110,6 +110,8 @@ The bar above the notes has the keys on the left and the status line on the righ
 | `close` | No call. Lists the sessions to offer as `close/<id>/` in the run directory (`session.json`, `transcript.txt`) and `close/candidates.json`. A failure flags the pass `partial`. |
 
 Any other kind stops the pass.
+
+**Which account the calls run on.** At the start of every pass, `desk-run` points `CLAUDE_CONFIG_DIR` at the config dir of the account the `central_session` is running on at that moment, as the session reader reports it (`desk_use_central_account` in `claude/desk-lib/follow.sh`), so a session moved to another account takes the scheduled passes' usage with it and the installed job's own `CLAUDE_CONFIG_DIR` is only the fallback. When there is no `central_session`, it is not running or the reader names no existing dir for it, the installed value stands and the log says so (`account: …`). The login check's default dir and every model call follow from it; the `warm_up.config_dirs` list does not: each listed seat is still warmed as listed, so one that is not the central session's account gets its window started without the pass using it.
 
 **Every call names its model** (`model` on a fetch step, on `jira`, `slack`, `send` and `brief.send` in the follow pass, `warm_up.model`); a call whose config names none runs on `sonnet`, set in `model-call.sh`, never on the account's default model.
 

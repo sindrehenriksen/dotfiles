@@ -184,6 +184,32 @@ desk_follow_seat() {
 	printf '%s' "${dir%/}"
 }
 
+# desk_use_central_account <pass> <config json>: points CLAUDE_CONFIG_DIR at
+# the config dir of the account the config's `central_session` is running
+# on now, so a pass's model calls draw on the same account's usage as the
+# session the user is working in, however the job was installed. The dir
+# is the reader's (the same one the brief's send runs under). With no
+# central_session, the session not running or no dir the reader names, it
+# changes nothing and logs that the configured or installed value stands.
+desk_use_central_account() {
+	local pass="$1" config="$2" central hit dir current
+	central="$(jq -r '.central_session // empty' <<< "$config" 2> /dev/null)"
+	[ -n "$central" ] || return 0
+	current="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+	current="${current%/}"
+	hit="$(_desk_follow_reader resolve "$central" 2> /dev/null)" || hit=""
+	dir="$(jq -r 'select(.live == true) | .config_dir // empty' <<< "$hit" 2> /dev/null)"
+	dir="${dir%/}"
+	if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+		desk_log "$pass" "account: the central session is not running, or its config dir is unknown — model calls stay on $current"
+		return 0
+	fi
+	if [ "$dir" != "$current" ]; then
+		desk_log "$pass" "account: the central session runs on $dir — model calls use it instead of $current"
+	fi
+	export CLAUDE_CONFIG_DIR="$dir"
+}
+
 # desk_follow_intro_text <entry json>: what a session is told when it is
 # made a followed session: the tickets, and to load the desk-follow skill,
 # including what its "Before compacting" section has a handoff carry. The
