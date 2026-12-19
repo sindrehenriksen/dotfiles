@@ -217,6 +217,12 @@ suggestion) can be turned back on later from one place, usually
 Settings. An Undo toast catches a mis-tap, not a change of mind weeks
 later.
 
+## A pick that can be empty is undone where it was made
+
+If nothing picked is allowed, tapping the picked item again unpicks
+it and restores what was there before. If a pick is required, a
+second tap does nothing.
+
 ## Time follows the user
 
 "Now" and "today" follow the device's time zone, never a zone pinned
