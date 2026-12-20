@@ -130,6 +130,10 @@ the owner adds:
   was done, and what is still open or waiting on them.
 - The owner is asked to check something by hand only when no check an
   agent can run covers it, and the ask says what that is.
+- A picture for the owner is checked by the agent that made it or the
+  critic, not opened in the main thread: the Claude app shows what the
+  lead reads, so opening a picture and then sending it shows the owner
+  each one twice.
 - Report this conversation's scope only. Another session's branches,
   worktrees and uncommitted work are theirs; the owner has other work
   running and does not need it narrated. Mention it solely where it
