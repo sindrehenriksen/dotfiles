@@ -3,12 +3,16 @@
 # seat it is on is out of usage, say) and carries on with it there: one
 # command for the whole move.
 #
-# Usage: move-session-seat.sh [--end] [--desk <desk id>] [--new <id>] <session id|name> <seat>
+# Usage: move-session-seat.sh [--end] [--desk <desk id>] [--new <id>] [--prompt <text>] <session id|name> <seat>
 #   <seat> is 1 (~/.claude-work) or n (~/.claude-work-<n>).
 #   --end   ends the session first when it is live, idle and hosted by the
 #           desk surface; without it a live session is refused.
 #   --desk  the desk terminal to resume it in, for a session already ended
 #           there by hand.
+#   --prompt  typed into the session as its next message once the move is
+#           finished and it sits idle at an empty prompt in the desk, so a
+#           session that moved itself carries on without the user. Say in
+#           the text that the move typed it.
 #   --new   the new id a move resumed by hand already gave it (one made
 #           before this script finished moves, its transcript copied and
 #           the original left as <id>.jsonl.moved-to-<seat>): skips to
@@ -41,7 +45,11 @@
 #     reader, once.
 #  3. The resume: typed into its desk terminal's shell, once that shell is
 #     back at its prompt (`cd <cwd> && CLAUDE_CONFIG_DIR=<seat> claude
-#     --resume <id>`, as the desk's own restart types). A session outside
+#     --resume <id>`, as the desk's own restart types). <cwd> is the
+#     directory of the project its transcript is filed under, not where
+#     its shell has since wandered: Claude Code files the resumed session
+#     under the directory it starts in, and loads that directory's
+#     instructions and permission rules. A session outside
 #     the desk gets the command printed, and the move is finished by running
 #     this again after resuming it (exit 4 until then).
 #  4. Which session came up: a new transcript on the target seat, made since
@@ -123,11 +131,12 @@ die() {
 }
 say() { printf '%s\n' "$1"; }
 
-end="" desk="" adopt=""
+end="" desk="" adopt="" prompt=""
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--end) end=1; shift ;;
 		--new) [ $# -ge 2 ] || die "--new needs a session id" 2; adopt="$2"; shift 2 ;;
+		--prompt) [ $# -ge 2 ] || die "--prompt needs a text" 2; prompt="$2"; shift 2 ;;
 		--desk) [ $# -ge 2 ] || die "--desk needs a desk id" 2; desk="$2"; shift 2 ;;
 		--*) die "unknown option $1" 2 ;;
 		*) break ;;
@@ -190,7 +199,7 @@ if [ "$(field "$id" '.live')" = true ]; then
 			mkdir -p "$(dirname "$log")" || die "could not create $(dirname "$log")"
 			detach=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127')
 			[ -z "${MOVE_SESSION_DETACH:-}" ] || read -r -a detach <<< "$MOVE_SESSION_DETACH"
-			(env -u CLAUDE_CODE_SESSION_ID MOVE_SESSION_SELF=1 "${detach[@]}" "$HERE/move-session-seat.sh" --end "$id" "$seat" \
+			(env -u CLAUDE_CODE_SESSION_ID MOVE_SESSION_SELF=1 "${detach[@]}" "$HERE/move-session-seat.sh" --end ${prompt:+--prompt "$prompt"} "$id" "$seat" \
 				< /dev/null > "$log" 2>&1 &)
 			say "this is the session running the command: the move runs detached once this turn has ended and the session is idle at an empty prompt (it waits up to ${SELF_WAIT}s); log: $log"
 			exit 0
@@ -241,6 +250,14 @@ for d in "$HOME/.claude-work" "$HOME"/.claude-work-[0-9]*; do
 	done
 done
 [ -n "$src" ] || die "no transcript for that session on any work seat"
+# The directory its project is filed under, when its shell is elsewhere.
+slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+proj="$(basename "$(dirname "$src")")"
+if [ "$(slug "$cwd")" != "$proj" ]; then
+	while IFS= read -r c; do
+		[ "$(slug "$c")" = "$proj" ] && [ -d "$c" ] && { cwd="$c"; break; }
+	done < <(jq -R -r 'fromjson? | .cwd? // empty' "$src" 2> /dev/null | awk '!seen[$0]++')
+fi
 from="${src%/projects/*}"
 history="$target/projects/$(basename "$(dirname "$src")")/$id.jsonl"
 if [ "$from" = "$target" ]; then
@@ -376,9 +393,32 @@ if [ -z "$fork" ] && ! on_target_live "$id"; then
 	fi
 fi
 
+# --prompt: typed once the session sits idle at an empty prompt in the desk.
+type_prompt() { # session id
+	[ -n "$prompt" ] || return 0
+	local sid=$1 pdesk
+	if [[ "$prompt" =~ [[:cntrl:]] ]] || ! desk_surface_running "$sid"; then
+		say "the prompt was not typed (the desk does not host it, or it holds a control character)"
+		return 0
+	fi
+	pdesk="$desk_surface_id"
+	at_prompt() {
+		desk_surface screen --id "$pdesk" < /dev/null 2> /dev/null | tail -n 1 \
+			| jq -e '.state == "idle" and .box.empty == true' > /dev/null 2>&1
+	}
+	until_s=$((SECONDS + WAIT))
+	until at_prompt || [ "$SECONDS" -ge "$until_s" ]; do sleep "$POLL"; done
+	if at_prompt && desk_surface keys --id "$pdesk" --data "$(jq -cn --arg s "$prompt"$'\r' '$s')" < /dev/null > /dev/null 2>&1; then
+		say "typed the prompt"
+	else
+		say "the prompt was not typed (not idle at an empty prompt within ${WAIT}s)"
+	fi
+}
+
 if [ -z "$fork" ]; then
 	session_aliases_update 'del(.pending[$id])' --arg id "$id" > /dev/null 2>&1
 	say "resumed as itself on $(seat_label "$target"): nothing else to carry over"
+	type_prompt "$id"
 	exit 0
 fi
 new="$(basename "$fork" .jsonl)"
@@ -421,3 +461,4 @@ session_aliases_update '.aliases[$o] = {id: $n, kind: "moved", seat: $seat, tran
 	--arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
 	|| die "could not record the alias $id -> $new in $SESSION_ALIASES_FILE"
 say "alias: $id -> $new (session-status.sh resolve $id gives the new one)"
+type_prompt "$new"
