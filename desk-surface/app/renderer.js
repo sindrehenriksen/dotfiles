@@ -865,9 +865,53 @@ function holdCards() {
     if (!t.fresh) continue;
     const wait = (!cardFits.has(id) || holding(id)) && Date.now() - t.placedAt < WAIT_MS;
     t.el.classList.toggle('hold', wait);
-    if (!wait) t.fresh = false;
-    else setTimeout(holdCards, 60);
+    if (wait) setTimeout(holdCards, 60);
+    else {
+      t.fresh = false;
+      // Drawn anew once shown, as the stage's is (show): what it wrote
+      // while hidden or moving is on its rows.
+      t.term.refresh(0, t.term.rows - 1);
+      setTimeout(() => checkCard(id), BLANK_CHECK_MS);
+    }
   }
+}
+
+// A card's screen drawn blank once it has settled is noted (card-blank in
+// events.log) with what tells the causes apart: the page's own buffer
+// blank (its terminal lost the program's output, or sits at another size
+// than its pty), or text in the buffer that its rows do not show (the
+// renderer paused, or the terminal laid out outside its card).
+const BLANK_CHECK_MS = 1500;
+function checkCard(id) {
+  const t = terms.get(id);
+  if (!t || !t.el.classList.contains('carded') || t.el.classList.contains('hold')) return;
+  const b = t.term.buffer.active;
+  let text = 0;
+  for (let y = 0; y < t.term.rows; y++) if (b.getLine(b.viewportY + y)?.translateToString(true).trim()) text++;
+  const rowEls = [...(t.el.querySelector('.xterm-rows')?.children ?? [])];
+  const drawn = rowEls.filter((r) => r.textContent.trim()).length;
+  const box = t.el.getBoundingClientRect();
+  const view = t.el.parentElement.getBoundingClientRect();
+  const shown = Math.max(0, Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top));
+  if (text && drawn && shown) return;
+  const rs = t.term._core?._renderService;
+  window.desk.note('card-blank', {
+    id,
+    size: `${t.term.cols}x${t.term.rows}`,
+    want: sizes[id] ? `${sizes[id].cols}x${sizes[id].rows}` : null,
+    buffer: b.type,
+    baseY: b.baseY,
+    viewportY: b.viewportY,
+    cursorY: b.cursorY,
+    text,
+    drawn,
+    rowEls: rowEls.length,
+    paused: rs?._isPaused,
+    sync: t.term.modes.synchronizedOutputMode,
+    termH: Math.round(box.height),
+    viewH: Math.round(view.height),
+    shown: Math.round(shown),
+  });
 }
 
 // The columns and rows each open card's terminal fits, at the terminal's

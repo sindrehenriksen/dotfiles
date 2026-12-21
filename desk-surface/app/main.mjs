@@ -52,7 +52,7 @@ import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
-import { logger, logFile } from '../lib/log.mjs';
+import { logger, logFile, pageNote } from '../lib/log.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
@@ -1109,13 +1109,9 @@ ipcMain.on('drop', (_e, m) => {
   if (target === 'card') update(desk.dropped(d, where, { files, text: !files }));
 });
 
-// What the page notes for the log: a scroll gesture's numbers, and nothing
-// it was not asked for.
-const NOTE_FIELDS = { wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'on', 'cell', 'dpr'] };
 ipcMain.on('note', (_e, { event, fields }) => {
-  const keys = NOTE_FIELDS[event];
-  if (!keys || !fields) return;
-  log(event, Object.fromEntries(keys.filter((k) => typeof fields[k] === 'number' || ((k === 'as' || k === 'on') && typeof fields[k] === 'string')).map((k) => [k, fields[k]])));
+  const kept = pageNote(event, fields);
+  if (kept) log(event, kept);
 });
 
 // The stage's look, read from the Ghostty config each time the page loads

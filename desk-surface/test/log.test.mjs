@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { logger, tail, format } from '../lib/log.mjs';
+import { logger, tail, format, pageNote } from '../lib/log.mjs';
 import { stable, nodeBinary, login } from '../lib/node.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
@@ -43,4 +43,12 @@ test('node is named by its upgrade-proof link, and asked of the login shell unde
   // The shell's PATH comes back with it, for the tools the server runs.
   assert.equal(nodeBinary({ proc: electron, ask: () => ({ node: '/z/node', path: '/opt/bin:/usr/bin' }) }), '/z/node');
   assert.equal(login.path, '/opt/bin:/usr/bin');
+});
+
+test('a page note keeps the fields asked for, and never a screen\'s text', () => {
+  const blank = { id: 'cmx1', size: '136x13', want: '136x13', buffer: 'alternate', text: 0, drawn: 0, paused: true, row: 'secret text on screen', viewportY: 3 };
+  assert.deepEqual(pageNote('card-blank', blank), { id: 'cmx1', size: '136x13', want: '136x13', buffer: 'alternate', viewportY: 3, text: 0, drawn: 0, paused: true });
+  assert.deepEqual(pageNote('card-blank', { id: 'a line of text with spaces', text: 2 }), { text: 2 });
+  assert.deepEqual(pageNote('wheel', { as: 'reports', rows: 4, id: 'x' }), { rows: 4, as: 'reports' });
+  assert.equal(pageNote('screen', { text: 'x' }), null);
 });
