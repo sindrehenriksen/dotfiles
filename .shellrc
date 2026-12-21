@@ -290,6 +290,57 @@ claude-work-2()   { __claude-run work ~/.claude-work-2 "$@"; }
 claude-work-3()   { __claude-run work ~/.claude-work-3 "$@"; }
 
 
+#### Desk surface
+# Only in the desk surface's terminals (desk-surface/README.md), which set
+# $DESK_SURFACE_ID for each terminal's shell; a Ghostty tab gets none of it.
+if [ -n "${DESK_SURFACE_ID:-}" ]; then
+    # nvim, started again in this shell when the desk restarts it for a
+    # changed config (nvim/lua/desk/surface.lua): it leaves its file and
+    # view for this shell, and quits; this starts it with the same
+    # arguments and hands it the view. __DESK_EDITOR_SHELL tells nvim which
+    # shell will, and nvim takes both out of its environment.
+    nvim() {
+        local rc view
+        __DESK_EDITOR_SHELL=$$ command nvim "$@"
+        rc=$?
+        while view=$(__desk-editor-restart-view); do
+            __DESK_EDITOR_SHELL=$$ __DESK_EDITOR_VIEW=$view command nvim "$@"
+            rc=$?
+        done
+        return $rc
+    }
+    # Prints, and removes, the view nvim left for this shell as it quit for
+    # a restart; fails when there is none. The file is `<dir>/<this shell's
+    # pid>`, holding nvim's pid and the view; one whose nvim still runs is
+    # left, and one older than a minute is stale (the restart is at once).
+    __desk-editor-restart-view() {
+        local f=${DESK_EDITOR_RESTART_DIR:-${XDG_RUNTIME_DIR:-/tmp}/desk-editor-restart}/$$ pid view fresh
+        [ -f "$f" ] && [ -O "$f" ] || return 1
+        { IFS= read -r pid; IFS= read -r view; } < "$f"
+        kill -0 "$pid" 2> /dev/null && return 1
+        fresh=$(find "$f" -mmin -1 2> /dev/null)
+        rm -f "$f"
+        [ -n "$view" ] && [ -n "$fresh" ] || return 1
+        printf '%s\n' "$view"
+    }
+    # When this shell read its files, said at each prompt as a user
+    # variable (OSC 1337 SetUserVar=desk_shell=<base64 epoch seconds>), so
+    # the desk can mark a shell whose files changed since (lib/configs.mjs).
+    # At each prompt, so after a nested shell ends the one left says its own.
+    case $- in
+        *i*)
+            __desk_shell_said=$(printf '\033]1337;SetUserVar=desk_shell=%s\007' "$(date +%s | tr -d '\n' | base64)")
+            __desk-shell-say() { printf '%s' "$__desk_shell_said"; }
+            if [ -n "${ZSH_VERSION:-}" ]; then
+                precmd_functions+=(__desk-shell-say)
+            else
+                PROMPT_COMMAND="__desk-shell-say${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+            fi
+            ;;
+    esac
+fi
+
+
 #### Desk instance switcher
 # Which desk instance (docs/desk.md) the shell and a Claude session use
 # follows the account, as the config dirs above do. DESK_PERSONAL_CONFIG and

@@ -111,6 +111,7 @@ BASH_SUITES=(
 	tests/shellrc-claude-trust-test.sh
 	tests/shellrc-claude-resume-name-test.sh
 	tests/shellrc-claude-desk-surface-test.sh
+	tests/shellrc-desk-editor-restart-test.sh
 )
 
 LUA_SUITES=(
