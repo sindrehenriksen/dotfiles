@@ -227,7 +227,11 @@ second tap does nothing.
 
 "Now" and "today" follow the device's time zone, never a zone pinned
 in the code, which is wrong for anyone who lives or travels elsewhere.
-Times are written in the device's 12- or 24-hour clock.
+Times are written in the device's 12- or 24-hour clock where the app
+can read it, as a native app can. A web app can't read iOS's switch, so
+it writes the clock its language uses, or one the user picks in the
+app, rather than a guess that disagrees with the native time fields
+beside it.
 
 ## Support the surfaces you can actually test
 
