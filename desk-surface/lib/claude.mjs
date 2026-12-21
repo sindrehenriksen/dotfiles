@@ -426,9 +426,14 @@ export function sessionIdOf(args) {
   return null;
 }
 
+// A resume leaves out the -n/--name the session was opened with: the
+// `claude` shell function passes the name its transcript holds now
+// (claude/claude-resume-name), so one /rename has changed since comes back
+// as it is, here and on Remote Control.
 export function resumeArgs(args, hasTranscript) {
   const id = sessionIdOf(args);
-  const rest = args.filter((a, i) => !['--session-id', '--resume'].includes(a) && !['--session-id', '--resume'].includes(args[i - 1]));
+  const valued = ['--session-id', '--resume', ...(hasTranscript ? ['-n', '--name'] : [])];
+  const rest = args.filter((a, i) => !valued.includes(a) && !valued.includes(args[i - 1]) && !(hasTranscript && a.startsWith('--name=')));
   return [...rest, hasTranscript ? '--resume' : '--session-id', id];
 }
 

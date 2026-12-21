@@ -60,9 +60,14 @@ test('the session id is read from --session-id or --resume', () => {
 
 test('resume args swap --session-id for --resume when there is a transcript, and keep the rest', () => {
   const args = ['--settings', 'f.json', '--session-id', 'abc', '-n', 'name'];
-  assert.deepEqual(resumeArgs(args, true), ['--settings', 'f.json', '-n', 'name', '--resume', 'abc']);
   assert.deepEqual(resumeArgs(args, false), ['--settings', 'f.json', '-n', 'name', '--session-id', 'abc']);
   assert.deepEqual(resumeArgs(['--resume', 'abc'], true), ['--resume', 'abc']);
+});
+
+test('a resume leaves the name it was opened with to the shell function, which reads the current one', () => {
+  assert.deepEqual(resumeArgs(['--settings', 'f.json', '--session-id', 'abc', '-n', 'name'], true), ['--settings', 'f.json', '--resume', 'abc']);
+  assert.deepEqual(resumeArgs(['--name', 'name', '--model', 'opus', '--resume', 'abc'], true), ['--model', 'opus', '--resume', 'abc']);
+  assert.deepEqual(resumeArgs(['--name=name', '--resume', 'abc'], true), ['--resume', 'abc']);
 });
 
 test('the transcript sits under the seat, named by the directory and the session id', () => {

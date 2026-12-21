@@ -37,7 +37,7 @@ test('a first prompt starts the session but is not kept, so a restore does not s
   const l = launch.claudeLaunch({ id: 's1', seat: '/seat', cwd: '/w', shell: '/bin/zsh', sessionId: 'u1', name: 'n', prompt: 'look at this' });
   assert.deepEqual(launch.claudeArgsOf(l.args), ['-n', 'n', '--session-id', 'u1', 'look at this']);
   assert.deepEqual(launch.claudeArgsOf(l.kept), ['-n', 'n', '--session-id', 'u1']);
-  assert.deepEqual(launch.claudeArgsOf(launch.relaunch({ kind: 'claude', file: l.file, args: l.kept }, true).args), ['-n', 'n', '--resume', 'u1']);
+  assert.deepEqual(launch.claudeArgsOf(launch.relaunch({ kind: 'claude', file: l.file, args: l.kept }, true).args), ['--resume', 'u1']);
 });
 
 test('once claude ends, the slot is a fresh interactive login shell, without claude\'s seat', () => {
