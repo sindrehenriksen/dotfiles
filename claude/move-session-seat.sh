@@ -46,9 +46,16 @@
 #     this again after resuming it (exit 4 until then).
 #  4. Which session came up: a new transcript on the target seat, made since
 #     the move, whose records are `forkedFrom` the old id; or the old id
-#     itself live there. If Claude Code asks which account continues it,
-#     the terminal waits for that answer (Continue); this says so and waits
-#     up to $MOVE_SESSION_WAIT_SECS (default 120).
+#     itself live there, idle at its prompt. Claude Code first asks which
+#     account continues it ("This session belongs to another organization":
+#     Exit, Change login, Copy to <account> and continue, Continue and don't
+#     ask again; in a short terminal only the first two show), and then to
+#     confirm the copy (Continue, Go Back). In the desk this answers both:
+#     it steps to "Copy to ... and continue" and to "Continue", reading the
+#     screen before each key, since running the move is the user's word for
+#     the copy. The session is live under its old id while the dialog
+#     shows, so that alone is not taken for a resume. It waits up to
+#     $MOVE_SESSION_WAIT_SECS (default 120).
 #  5. For a new id: the old name (a user-set one) is given back by typing
 #     `/rename <name>` once the session is idle at an empty prompt in the
 #     desk, else the command to type is printed; everything keyed by session
@@ -57,6 +64,13 @@
 #     messages and deliveries. The desk's own records follow the session by
 #     its hooks. Then the alias old id -> new id is recorded, which
 #     session-status.sh resolve, desk-follow and desk-queue follow.
+#
+# Run with --end from inside the session it moves, it starts itself again
+# detached (a session of its own, output in
+# ~/.local/state/claude/move-session-seat-<id>.log) and returns at once:
+# the detached run waits up to $MOVE_SESSION_SELF_WAIT_SECS (default 300)
+# for the turn to end and the session to sit idle at an empty prompt, then
+# moves it as above.
 #
 # Refused: an id that is not a session's, a live session without --end (or
 # one --end cannot end), a session the reader reports twice, a transcript
@@ -70,7 +84,9 @@
 # $RESTART_SESSION_PS, $CLAUDE_SESSION_ALIASES, $DESK_STATE_DIR,
 # $DESK_LOCK_ROOT, $DESK_FOLLOW_FILE, $DESK_FOLLOW_STATE_FILE,
 # $DESK_QUEUE_DIR, $MOVE_SESSION_WAIT_SECS, $MOVE_SESSION_GRACE_SECS
-# (default 10), $MOVE_SESSION_POLL_SECS (default 1).
+# (default 10), $MOVE_SESSION_POLL_SECS (default 1),
+# $MOVE_SESSION_SELF_WAIT_SECS, $MOVE_SESSION_DETACH (the command that
+# detaches the run, default a perl setsid).
 set -u
 
 script_dir() {
@@ -98,6 +114,7 @@ READER="${DESK_READER:-session-status.sh}"
 WAIT="${MOVE_SESSION_WAIT_SECS:-120}"
 GRACE="${MOVE_SESSION_GRACE_SECS:-10}"
 POLL="${MOVE_SESSION_POLL_SECS:-1}"
+SELF_WAIT="${MOVE_SESSION_SELF_WAIT_SECS:-300}"
 UUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 
 die() {
@@ -168,7 +185,16 @@ if [ "$(field "$id" '.live')" = true ]; then
 	else
 		[ -n "$end" ] || die "the session is live; pass --end to end it here while idle (in the desk), or /exit it first"
 		[ "$(field "$id" '.duplicate_pids')" != true ] || die "more than one process holds this session"
-		[ "${CLAUDE_CODE_SESSION_ID:-}" != "$id" ] || die "this is the session running the command"
+		if [ "${CLAUDE_CODE_SESSION_ID:-}" = "$id" ]; then
+			log="${XDG_STATE_HOME:-$HOME/.local/state}/claude/move-session-seat-$id.log"
+			mkdir -p "$(dirname "$log")" || die "could not create $(dirname "$log")"
+			detach=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127')
+			[ -z "${MOVE_SESSION_DETACH:-}" ] || read -r -a detach <<< "$MOVE_SESSION_DETACH"
+			(env -u CLAUDE_CODE_SESSION_ID MOVE_SESSION_SELF=1 "${detach[@]}" "$HERE/move-session-seat.sh" --end "$id" "$seat" \
+				< /dev/null > "$log" 2>&1 &)
+			say "this is the session running the command: the move runs detached once this turn has ended and the session is idle at an empty prompt (it waits up to ${SELF_WAIT}s); log: $log"
+			exit 0
+		fi
 		pid="$(field "$id" '.pid')"
 		[[ "$pid" =~ ^[0-9]+$ ]] || die "the reader gives no pid"
 		comm="$(ps -o comm= -p "$pid" 2> /dev/null)"
@@ -183,6 +209,14 @@ if [ "$(field "$id" '.live')" = true ]; then
 			desk_surface screen --id "$desk" < /dev/null 2> /dev/null | tail -n 1 \
 				| jq -e '.state == "idle" and .box.empty == true' > /dev/null 2>&1
 		}
+		if [ -n "${MOVE_SESSION_SELF:-}" ]; then
+			self_idle() {
+				restartable_procs && restartable_idle "$pid" "$pidfile" "$(dirname "$transcript")/$id/subagents" \
+					&& restartable_schedules "$pidfile" "$transcript" && box_empty
+			}
+			until_s=$((SECONDS + SELF_WAIT))
+			until self_idle || [ "$SECONDS" -ge "$until_s" ]; do sleep 2; done
+		fi
 		restartable_procs || die "could not list processes"
 		restartable_idle "$pid" "$pidfile" "$(dirname "$transcript")/$id/subagents" || die "$restartable_why"
 		restartable_schedules "$pidfile" "$transcript" || die "$restartable_why"
@@ -299,16 +333,40 @@ if [ -z "$fork" ] && ! on_target_live "$id"; then
 	keys " cd $(restartable_shq "$cwd") && CLAUDE_CONFIG_DIR=$(restartable_shq "$target") claude --resume $id"$'\r' \
 		|| die "could not type the resume into desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
 	say "resuming it in desk terminal $desk"
-	told=""
+		# Claude Code's two dialogs on a session another account or
+	# organization started, answered a key at a time from what the screen
+	# shows: down to "Copy to ... and continue", then up to "Continue".
+	told="" steps=0 scr=""
+	answer_dialog() {
+		local sel want key
+		sel="$(grep -F '❯' <<< "$scr" | tail -n 1)"
+		if grep -q 'Copy this session to' <<< "$scr"; then
+			want='❯ Continue *$' key=$'\033[A'
+		else
+			want='❯ Copy to .* and continue' key=$'\033[B'
+		fi
+		if grep -Eq "$want" <<< "$sel"; then key=$'\r'; fi
+		keys "$key"
+	}
 	until_s=$((SECONDS + WAIT))
 	while [ "$SECONDS" -lt "$until_s" ]; do
 		fork="$(find_fork "$id" "$moved_at")"
 		[ -z "$fork" ] || break
-		refresh
-		! on_target_live "$id" || break
-		if [ -z "$told" ] && desk_surface screen --id "$desk" < /dev/null 2> /dev/null | grep -Eq 'Continue this session as|Change login'; then
-			say "Claude Code asks which account continues it: choose Continue in desk terminal $desk; waiting"
-			told=1
+		scr="$(desk_surface screen --id "$desk" < /dev/null 2> /dev/null)"
+		if grep -Eq 'This session belongs to another|Copy this session to|Continue this session as' <<< "$scr"; then
+			if [ -z "$told" ]; then
+				say "Claude Code asks which account continues it: choosing \"Copy to ... and continue\" in desk terminal $desk"
+				told=1
+			fi
+			steps=$((steps + 1))
+			if [ "$steps" -le 12 ]; then
+				answer_dialog
+			elif [ "$steps" -eq 13 ]; then
+				say "could not find that choice: choose it in desk terminal $desk; waiting"
+			fi
+		elif tail -n 1 <<< "$scr" | jq -e '.state == "idle"' > /dev/null 2>&1; then
+			refresh
+			! on_target_live "$id" || break
 		fi
 		sleep "$POLL"
 	done
