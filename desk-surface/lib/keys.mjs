@@ -87,7 +87,7 @@ export const CLOSE_KEY = 'w';
 // stage's head.
 export const PIN_KEY = { label: 'Caps + Return' };
 export const STAGE_KEY = { label: 'Caps + Shift + Return' };
-// Caps + b: the 🔔 on the terminal typed in, put back or taken off.
+// Caps + b: the 🔔 on the terminal typed in, put on by hand or taken off.
 export const MARK_KEY = { label: 'Caps + b' };
 // Caps + p, from any app: the notes' review of staged suggestions, in the
 // notes' card (app/main.mjs, reviewKey).

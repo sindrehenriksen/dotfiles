@@ -942,6 +942,9 @@ const justLeft = (id) => Date.now() - (leftAt.get(id) ?? 0) < LEFT_MS;
 function deliver(id, data) {
   if (typed?.id === id) (typed.keys++, (typed.chars += data.length));
   send(id, data);
+  // A line sent there (Return, not a paste that holds one) takes off a
+  // 🔔 put on by hand (lib/desk.mjs, submitted).
+  if (d.bellHand?.[id] && data.includes('\r') && !data.startsWith('\x1b[200~')) update(desk.submitted(d, id));
   // A message sent from a card at rest opens it, and it stays open.
   const c = lastCards.find((x) => x.id === id);
   if (id === d.typing && data === '\r' && c?.kind === 'claude' && c.state === 'idle' && !d.open.includes(id)) {

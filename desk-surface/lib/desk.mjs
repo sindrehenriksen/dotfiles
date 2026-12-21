@@ -36,12 +36,11 @@
 //                               said over that card for a moment
 //     rung:  [id, ...]          terminals marked with 🔔: their terminal
 //                               rang the bell where the owner did not see
-//                               it, or the owner put the mark back (Caps +
-//                               b), until it is seen (unmark)
-//     bellHand: { id: 'held' | 'set' }
-//                               the marks put back by hand: 'held' while
-//                               the owner is still in that terminal, 'set'
-//                               once they have left it; saved
+//                               it, until it is seen (unmark), or the
+//                               owner put the mark on by hand (Caps + b)
+//     bellHand: { id: true }    the marks put on by hand, which stay until
+//                               taken off or a line is sent there
+//                               (submitted); saved
 //     drops: { id: { files, texts } }
 //                               what was dropped into a card's terminal
 //                               while it was not typed into, said on its
@@ -154,20 +153,14 @@ export function rang(d, ids, { focused = false } = {}) {
 }
 
 // A bell's mark lasts until its terminal is seen (on the stage, typed into,
-// or open while the window is focused) or leaves its place. One put back by
-// hand (toggleMark) is for coming back to: it lasts until the owner has
-// left that terminal and then comes back to it, staged or typed into, so
-// an open card the eye passes over keeps it. A drop's mark lasts until its
-// card is typed into or staged.
+// or open while the window is focused) or leaves its place. One put on by
+// hand (toggleMark) is for coming back to: seeing, staging or typing into
+// its terminal leaves it, and only Caps + b again or a line sent there
+// (submitted) takes it off. A drop's mark lasts until its card is typed
+// into or staged.
 export function unmark(d, { focused = false } = {}) {
   const hand = { ...(d.bellHand ?? {}) };
-  const here = focusedId(d);
-  const rung = (d.rung ?? []).filter((id) => {
-    if (!d.slots.includes(id)) return false;
-    if (!hand[id]) return !seen(d, id, focused);
-    if (id !== here) return (hand[id] = 'set');
-    return hand[id] === 'held';
-  });
+  const rung = (d.rung ?? []).filter((id) => d.slots.includes(id) && (hand[id] || !seen(d, id, focused)));
   for (const id of Object.keys(hand)) if (!rung.includes(id)) delete hand[id];
   const drops = Object.keys(d.drops ?? {}).filter((id) => id !== d.stage && id !== d.typing && d.slots.includes(id));
   const same = rung.length === (d.rung ?? []).length && drops.length === Object.keys(d.drops ?? {}).length && JSON.stringify(hand) === JSON.stringify(d.bellHand ?? {});
@@ -176,7 +169,7 @@ export function unmark(d, { focused = false } = {}) {
 }
 
 // Caps + b: the 🔔 on the terminal typed in (the card typed into, else the
-// staged one) put back, to come back to it later, or taken off.
+// staged one) put on by hand, to come back to it later, or taken off.
 export function toggleMark(d) {
   const id = focusedId(d);
   if (id == null) return d;
@@ -184,7 +177,15 @@ export function toggleMark(d) {
   const hand = { ...(d.bellHand ?? {}) };
   delete hand[id];
   if ((d.rung ?? []).includes(id)) return { ...d, rung: d.rung.filter((x) => x !== id), bellHand: hand, said: `🔔 taken off place ${place}` };
-  return { ...d, rung: [...(d.rung ?? []), id], bellHand: { ...hand, [id]: 'held' }, said: `🔔 on place ${place} until you come back to it` };
+  return { ...d, rung: [...(d.rung ?? []), id], bellHand: { ...hand, [id]: true }, said: `🔔 on place ${place} until you take it off or send something there` };
+}
+
+// A line sent into terminal `id` (Return typed into it): its hand-put 🔔
+// has done its job and goes.
+export function submitted(d, id) {
+  if (!d.bellHand?.[id]) return d;
+  const { [id]: _, ...hand } = d.bellHand;
+  return { ...d, rung: (d.rung ?? []).filter((x) => x !== id), bellHand: hand };
 }
 
 // Something dropped into the terminal `id` while neither staged nor typed

@@ -940,7 +940,7 @@ const seatMark = (c, drop) => (c.seat ? `<span class="folder seat" data-drop="${
 const warmFor = (c) => (c.kind === 'claude' && c.heat === 'warm' && c.warmUntil ? ` · warm until ${hhmm(c.warmUntil)}` : '');
 
 // The 🔔 ahead of a terminal's name while it is marked: it rang where the
-// owner did not see it, or they put the mark back (Caps + b).
+// owner did not see it, or they put it on by hand (Caps + b).
 const bellMark = (id) => (d.rung?.includes(id) ? '<span class="bell">🔔</span> ' : '');
 
 function draw() {

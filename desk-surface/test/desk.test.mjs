@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId } from '../lib/desk.mjs';
+import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -388,32 +388,40 @@ test('a mark goes once its card is seen: typed into, or open while the window is
   assert.deepEqual(rang(seenNow, ['b'], { focused: false }).rung, ['b']);
 });
 
-test('Caps + b puts the 🔔 back on the terminal typed in until the owner leaves it and comes back, or takes it off', () => {
+test('Caps + b puts the 🔔 on the terminal typed in until taken off or a line is sent there; seeing it never takes it off', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
   d = unmark(apply(d, { type: 'mark' }), { focused: true });
-  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: 'held' }]);
+  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: true }]);
   assert.match(d.said, /place 2/);
   // Still in it: the mark stays, though the card is open and seen.
   d = unmark(apply(d, { type: 'strip' }), { focused: true });
   assert.deepEqual(d.rung, ['b']);
-  // Left for another card, then for the stage: it stays, even pinned open in view.
+  // Left for another card, the stage, staged, and typed into again: it stays.
   d = unmark({ ...apply(d, { type: 'type', place: 3 }), open: ['b'] }, { focused: true });
-  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: 'set' }]);
   d = unmark(apply(d, { type: 'untype' }), { focused: true });
-  assert.deepEqual(d.rung, ['b']);
-  // Switched back to: it goes.
+  d = unmark(focus(d, 2), { focused: true });
+  d = unmark(focus(d, 1), { focused: true });
   d = unmark(apply(d, { type: 'type', place: 2 }), { focused: true });
+  assert.deepEqual([d.rung, d.bellHand], [['b'], { b: true }]);
+  // A line sent into another terminal leaves it; one sent into its own takes it off.
+  assert.equal(submitted(d, 'c'), d);
+  d = unmark(submitted(d, 'b'), { focused: true });
   assert.deepEqual([d.rung, d.bellHand], [[], {}]);
   // Pressed again while marked: taken off.
   d = apply(d, { type: 'mark' });
   assert.deepEqual(apply(d, { type: 'mark' }).rung, []);
-  // On the stage it marks the staged terminal, which keeps it until the owner leaves the stage and comes back.
+  // A bell the terminal rang still goes once seen, and a line sent takes off no mark it did not put.
+  let r = rang(desk(['a', 'b'], 'a'), ['b']);
+  assert.equal(submitted(r, 'b'), r);
+  r = unmark(apply(r, { type: 'type', place: 2 }), { focused: true });
+  assert.deepEqual(r.rung, []);
+  // On the stage it marks the staged terminal, kept through leaving and coming back.
   let s = unmark(apply(desk(['a', 'b'], 'a'), { type: 'mark' }), { focused: true });
-  assert.deepEqual(s.rung, ['a']);
   s = unmark(apply(s, { type: 'type', place: 2 }), { focused: true });
-  assert.deepEqual(s.rung, ['a']);
   s = unmark(apply(s, { type: 'untype' }), { focused: true });
-  assert.deepEqual(s.rung, []);
+  assert.deepEqual(s.rung, ['a']);
+  // A desk saved before keeps its hand-put marks.
+  assert.deepEqual(unmark({ ...desk(['a', 'b'], 'a'), rung: ['a'], bellHand: { a: 'set' } }, { focused: true }).rung, ['a']);
 });
 
 test('a session is staged by id only when it holds a place', () => {
