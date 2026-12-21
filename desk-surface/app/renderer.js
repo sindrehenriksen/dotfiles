@@ -100,6 +100,8 @@ window.desk.on('look', (l) => {
   for (const { term } of terms.values()) Object.assign(term.options, termOptions());
   measure();
   measureCardsSoon();
+  // Times drawn before the clock was known.
+  draw();
 });
 
 function termFor(id) {
@@ -782,7 +784,8 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 }
 
-const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// In the device's 12- or 24-hour clock, as the main process reads it (lib/clock.mjs).
+const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: look?.hourCycle });
 const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
 
 // What was dropped into a card's session while it was not typed into: said

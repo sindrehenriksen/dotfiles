@@ -35,7 +35,7 @@
 // (clipboardCheck); --copy copies as Cmd + c does, into a clipboard of its
 // own, and prints what it took; --paste TEXT pastes TEXT as Cmd + v does,
 // from a clipboard of its own.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -53,6 +53,7 @@ import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS } from '../lib/restart.mjs';
 import { logger, logFile, pageNote } from '../lib/log.mjs';
+import { hourCycle } from '../lib/clock.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
@@ -1114,8 +1115,22 @@ ipcMain.on('note', (_e, { event, fields }) => {
   if (kept) log(event, kept);
 });
 
+// The Mac's 12- or 24-hour clock (lib/clock.mjs), which every time the
+// window shows follows.
+function deviceClock() {
+  const pref = (k) => {
+    try {
+      return systemPreferences.getUserDefault(k, 'boolean') === true;
+    } catch {
+      return false;
+    }
+  };
+  return hourCycle({ force24: pref('AppleICUForce24HourTime'), force12: pref('AppleICUForce12HourTime'), language: app.getPreferredSystemLanguages()[0], region: app.getLocaleCountryCode() });
+}
+
 // The stage's look, read from the Ghostty config each time the page loads
-// (lib/ghostty.mjs), with where it came from in the log.
+// (lib/ghostty.mjs), with where it came from in the log, and the device's
+// clock beside it.
 function sendLook() {
   let r;
   try {
@@ -1124,10 +1139,11 @@ function sendLook() {
     logError('look-failed', e);
     r = { look: ghostty.look({}), files: [], missing: [], theme: null, themeFile: null };
   }
-  log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect, bell: r.look.bell });
+  const clock = deviceClock();
+  log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect, bell: r.look.bell, clock });
   bell = r.look.bell;
   marks();
-  toPage('look', r.look);
+  toPage('look', { ...r.look, hourCycle: clock });
 }
 
 // Copy-on-select, when the Ghostty config asks for it: the page sends the
