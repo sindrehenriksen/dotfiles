@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# The name a resume should pass Claude Code as --name, so that the session
+# shows under its own name on Remote Control too. The remote title is the
+# name given at start (`--name`) before anything else; a session resumed
+# without one is registered under a title Claude Code picks, which after a
+# cross-organization resume (move-session-seat.sh) is "Chat on <host>" or
+# one derived from a message, whatever /rename says locally.
+#
+# Usage: claude-resume-name <config dir> <claude args...>
+#   Prints the session's name and exits 0 when the args resume a session by
+#   its id (-r/--resume <uuid>) and its transcript under <config dir> has a
+#   custom title (the name /rename, --name or a desk launch gave it, the
+#   name session-status.sh reports as the user's). Exits 1, printing
+#   nothing, when the args already name it (-n/--name, --remote-control
+#   <name>), are non-interactive (-p/--print), resume by name or through
+#   the picker, or the session has no such title.
+#
+# Called by the `claude` shell function (.shellrc, __claude-run) on every
+# launch that resumes, so it stays cheap: one glob and one scan of the
+# transcript for its custom-title records.
+set -u
+
+UUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+
+[ $# -ge 1 ] || exit 2
+dir=${1%/}
+shift
+
+id=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--) break ;;
+		-n | --name | --name=* | --remote-control=* | -p | --print) exit 1 ;;
+		--remote-control)
+			[ $# -ge 2 ] && [[ "$2" != -* ]] && exit 1 ;;
+		-r | --resume)
+			[ $# -ge 2 ] && [[ "$2" =~ $UUID_RE ]] && { id=$2; shift; } ;;
+		--resume=*)
+			[[ "${1#--resume=}" =~ $UUID_RE ]] && id=${1#--resume=} ;;
+	esac
+	shift
+done
+[ -n "$id" ] || exit 1
+
+shopt -s nullglob
+transcript=""
+for f in "$dir"/projects/*/"$id".jsonl; do transcript=$f; done
+[ -n "$transcript" ] || exit 1
+
+# rg, where there is one: macOS's grep (and its `tail -c`) take ten times as
+# long on a transcript of hundreds of megabytes.
+if command -v rg > /dev/null 2>&1; then
+	line=$(rg -N --no-config -F '"type":"custom-title"' "$transcript" 2> /dev/null | tail -n 1)
+else
+	line=$(grep -F '"type":"custom-title"' "$transcript" 2> /dev/null | tail -n 1)
+fi
+[ -n "$line" ] || exit 1
+name=$(jq -r '.customTitle // empty' <<< "$line" 2> /dev/null)
+[ -n "$name" ] && [[ "$name" != *[[:cntrl:]]* ]] || exit 1
+printf '%s\n' "$name"

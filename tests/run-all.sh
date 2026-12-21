@@ -109,6 +109,7 @@ BASH_SUITES=(
 	tests/shellrc-desk-switch-test.sh
 	tests/shellrc-claude-restart-test.sh
 	tests/shellrc-claude-trust-test.sh
+	tests/shellrc-claude-resume-name-test.sh
 	tests/shellrc-claude-desk-surface-test.sh
 )
 

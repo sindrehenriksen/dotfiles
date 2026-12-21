@@ -176,6 +176,20 @@ fi
 # so `claude` inside a Claude session fails to find it.
 __claude-run() {
     local account=$1 dir=$2; shift 2
+    # A resume by id passes the session's name as --name, which is what
+    # Remote Control titles it by (claude/claude-resume-name). Ahead of
+    # --settings, which a restart expects to find first.
+    local rn_arg rn_name
+    for rn_arg in "$@"; do
+        case "$rn_arg" in
+            -r | --resume | --resume=*)
+                if command -v claude-resume-name > /dev/null 2>&1 \
+                    && rn_name=$(claude-resume-name "$dir" "$@"); then
+                    set -- --name "$rn_name" "$@"
+                fi
+                break ;;
+        esac
+    done
     local extra=$CLAUDE_PERSONAL_SETTINGS
     [ "$account" = work ] && extra=$CLAUDE_WORK_SETTINGS
     [ -n "$extra" ] && set -- --settings "$extra" "$@"
