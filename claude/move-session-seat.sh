@@ -45,7 +45,11 @@
 #     reader, once.
 #  3. The resume: typed into its desk terminal's shell, once that shell is
 #     back at its prompt (`cd <cwd> && CLAUDE_CONFIG_DIR=<seat> claude
-#     --resume <id>`, as the desk's own restart types). <cwd> is the
+#     --name <name> --resume <id>`, as the desk's own restart types). The
+#     name (a user-set one) is what Remote Control titles the session by:
+#     without it a new id is registered there as "Chat on <host>" or under
+#     a title taken from a message, and a /rename made before Remote
+#     Control connects does not change that. <cwd> is the
 #     directory of the project its transcript is filed under, not where
 #     its shell has since wandered: Claude Code files the resumed session
 #     under the directory it starts in, and loads that directory's
@@ -64,10 +68,11 @@
 #     the copy. The session is live under its old id while the dialog
 #     shows, so that alone is not taken for a resume. It waits up to
 #     $MOVE_SESSION_WAIT_SECS (default 120).
-#  5. For a new id: the old name (a user-set one) is given back by typing
-#     `/rename <name>` once the session is idle at an empty prompt in the
-#     desk, else the command to type is printed; everything keyed by session
-#     id moves to the new id: the follow list and the follow pass's state
+#  5. For a new id: when the reader does not show the old name on it, the
+#     name is given back by typing `/rename <name>` once the session is idle
+#     at an empty prompt in the desk, else the command to type is printed;
+#     everything keyed by session id moves to the new id: the follow list
+#     and the follow pass's state
 #     (under the follow pass's lock), and the session queue's waiting
 #     messages and deliveries. The desk's own records follow the session by
 #     its hooks. Then the alias old id -> new id is recorded, which
@@ -157,8 +162,14 @@ seat_label() { # config dir -> w1, w2, ...
 }
 target="$(seat_dir "$seat")"
 [ -d "$target" ] || die "$target does not exist (run install_symlinks.sh and log in there first)"
+# The session's name as --name on the resume, which is what Remote Control
+# titles the session by: a cross-organization copy is otherwise registered
+# under a title Claude Code picks, whatever /rename says locally.
+name_flag() {
+	[ -n "${name:-}" ] && [[ "$name" != *[[:cntrl:]]* ]] && printf ' --name %s' "$(restartable_shq "$name")"
+}
 resume_cmd() { # cwd id
-	printf 'cd %q && claude-work%s --resume %s' "${1:-<its directory>}" "$([ "$seat" = 1 ] || printf -- '-%s' "$seat")" "$2"
+	printf 'cd %q && claude-work%s%s --resume %s' "${1:-<its directory>}" "$([ "$seat" = 1 ] || printf -- '-%s' "$seat")" "$(name_flag)" "$2"
 }
 
 all=""
@@ -347,7 +358,7 @@ if [ -z "$fork" ] && ! on_target_live "$id"; then
 	keys() { desk_surface keys --id "$desk" --data "$(jq -cn --arg s "$1" '$s')" < /dev/null > /dev/null 2>&1; }
 	keys $'\003' || die "could not type into desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
 	sleep 0.3
-	keys " cd $(restartable_shq "$cwd") && CLAUDE_CONFIG_DIR=$(restartable_shq "$target") claude --resume $id"$'\r' \
+	keys " cd $(restartable_shq "$cwd") && CLAUDE_CONFIG_DIR=$(restartable_shq "$target") claude$(name_flag) --resume $id"$'\r' \
 		|| die "could not type the resume into desk terminal $desk; resume: $(resume_cmd "$cwd" "$id")"
 	say "resuming it in desk terminal $desk"
 		# Claude Code's two dialogs on a session another account or

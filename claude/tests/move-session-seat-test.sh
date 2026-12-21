@@ -98,10 +98,10 @@ out=$("$MOVE" $ID 2 2>&1); assert_eq "a stopped one moves, and waits for its res
 [ -f "$S2/projects/-p/$ID.jsonl" ] && [ -f "$S2/projects/-p/$ID/subagents/a.jsonl" ] && [ -f "$S2/file-history/$ID/f" ]
 assert_eq "transcript, its directory and file history are on seat 2" 0 $?
 [ ! -e "$S1/projects/-p/$ID.jsonl" ] && [ ! -e "$S1/projects/-p/$ID" ]; assert_eq "nothing of it is left on seat 1" 0 $?
-assert_has "it prints the resume command" "cd /tmp/x && claude-work-2 --resume $ID" "$out"
+assert_has "it prints the resume command, with the name Remote Control shows" "cd /tmp/x && claude-work-2 --name 'alpha' --resume $ID" "$out"
 assert_eq "the move is pending" "$S2" "$(jq -r --arg id $ID '.pending[$id].seat' "$CLAUDE_SESSION_ALIASES")"
 out=$("$MOVE" $ID 2 2>&1); assert_eq "run again before the resume: still waiting" 4 $?
-assert_has "...printing the resume again" "claude-work-2 --resume $ID" "$out"
+assert_has "...printing the resume again" "claude-work-2 --name 'alpha' --resume $ID" "$out"
 
 # Claude Code's copy, as a resume by hand on seat 2 leaves it.
 sleep 1
@@ -171,7 +171,7 @@ assert_eq "--end moves an idle desk session end to end" 0 $rc
 sleep 0.3
 ! kill -0 "$standin" 2> /dev/null; assert_eq "its process was ended" 0 $?
 typed="$(cat "$TMP/typed")"
-assert_has "the resume was typed into its desk terminal" " cd '/tmp/y' && CLAUDE_CONFIG_DIR='$S2' claude --resume $ID2" "$typed"
+assert_has "the resume was typed into its desk terminal, with its name" " cd '/tmp/y' && CLAUDE_CONFIG_DIR='$S2' claude --name 'beta' --resume $ID2" "$typed"
 assert_has "the name was given back with /rename" "/rename beta" "$typed"
 assert_has "...and the reader shows it" "named it beta" "$out"
 assert_eq "the alias names the new id" "$NEW2" "$(jq -r --arg id $ID2 '.aliases[$id].id' "$CLAUDE_SESSION_ALIASES")"
