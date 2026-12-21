@@ -652,6 +652,13 @@ function withFolder(c) {
   return { ...c, folder: shortFolder(dir, { home: process.env.HOME, top: tops.get(dir) }) };
 }
 
+// The seat a session runs on, as the seats' line names it (w1, w2, p;
+// lib/tiles.mjs, seatName). Shells and editors have none.
+function withSeat(c) {
+  const seat = c.kind === 'claude' ? records[c.id]?.seat : null;
+  return seat ? { ...c, seat: tiles.seatName(path.basename(seat)) } : c;
+}
+
 // The directory a terminal's shell is in now, else the one last recorded.
 async function whereIs(id) {
   const s = sessions.get(id);
@@ -1722,7 +1729,7 @@ async function handle(sock, msg) {
         if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
         const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         return reply({
-          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)].map(withFolder),
+          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)].map(withFolder).map(withSeat),
           gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
           account,
           asks,

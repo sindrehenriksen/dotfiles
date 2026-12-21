@@ -799,7 +799,7 @@ function heatMark(c, words = false) {
   const say = c.heat === 'running' ? (c.heatWhy ? `running: ${c.heatWhy}` : 'running') : c.heat === 'warm' ? `warm${until ? ` until ${until}` : ''}` : 'cold';
   const title = c.heat === 'running' ? (c.heatWhyLong ?? say) : c.heat === 'warm' ? `warm: its prompt cache lasts until ${until}` : until ? `cold: its prompt cache ran out at ${until}` : 'cold: no model call to tell its cache by';
   const dot = `<span class="heat ${c.heat}" data-tip="${esc(title)}"></span>`;
-  return words ? `${dot}<span class="dim heat-say" data-drop="3">${esc(say)}</span>` : dot;
+  return words ? `${dot}<span class="dim heat-say" data-drop="4">${esc(say)}</span>` : dot;
 }
 
 // A draft's start, for its card's line: its first line with text, marked
@@ -913,9 +913,9 @@ function staleShort(reason) {
 
 // The stage's head is one line, and so is a card's. Where one has no room,
 // its parts go whole, the least needed first (data-drop: on the stage what a
-// restart would bring, the folder, the warmth in words, the state; on a
-// card the folder), never cut mid-word; the place, the name and what is
-// being done stay.
+// restart would bring, the folder, the seat, the warmth in words, the state;
+// on a card the folder, then the seat), never cut mid-word; the place, the
+// name and what is being done stay.
 function fit(el) {
   const parts = [...el.querySelectorAll('[data-drop]')].sort((a, b) => a.dataset.drop - b.dataset.drop);
   for (const p of parts) p.hidden = false;
@@ -932,8 +932,12 @@ const fitCardHeads = () => {
 };
 new ResizeObserver(fitHead).observe($('stage-head'));
 new ResizeObserver(fitCardHeads).observe($('places'));
-// A terminal's folder in short (lib/folder.mjs), dim beside its name.
+// A terminal's folder in short (lib/folder.mjs), dim beside its name, and
+// a session's seat (w1, w2) after it.
 const folderMark = (c, drop) => (c.folder ? `<span class="folder" data-drop="${drop}">${esc(c.folder)}</span>` : '');
+const seatMark = (c, drop) => (c.seat ? `<span class="folder seat" data-drop="${drop}" data-tip="${esc(`on seat ${c.seat}`)}">${esc(c.seat)}</span>` : '');
+// How long a warm session stays warm, in its card's state.
+const warmFor = (c) => (c.kind === 'claude' && c.heat === 'warm' && c.warmUntil ? ` · warm until ${hhmm(c.warmUntil)}` : '');
 
 // The 🔔 ahead of a terminal's name while it is marked: it rang where the
 // owner did not see it, or they put the mark back (Caps + b).
@@ -951,7 +955,7 @@ function draw() {
         ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
         : null;
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}<span data-drop="4">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
@@ -1026,7 +1030,7 @@ function draw() {
       const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${fold}</div>`;
       return item(`${head}${asks}${droppedNote(id)}${failed}`, screen);
     }
-    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}</span>${fold}</div>`;
+    const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${seatMark(c, 2)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}${esc(warmFor(c))}</span>${fold}</div>`;
     // One line at most, its whole text in a tip on hover. A screen says
     // what its last message was and what it does now.
     const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
