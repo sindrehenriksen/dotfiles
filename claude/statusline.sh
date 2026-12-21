@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Claude Code status line. Reads JSON on stdin and prints a single line:
-#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|left>:<rem%>[ [!]<m>:<rem%>[·<age>] | fs:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
+#   [<vim>] [[q:<queued> ][w<seat>] | ]t:<tokens> (<ctx%>) | [login <left>] [!mem:<rss>] [!]<5h|left>:<rem%> [!]<w|reset>:<rem%>[ [!]<m>:<rem%>[·<age>] | fs:<share%>] | <model>[ th:<state>] | <dir>[ <branch>][ #<pr>]
 # q:<queued> is how many messages wait in this session's queue, when any do.
 # login <left> counts down the last seven days of this config dir's claude.ai login,
 # which ends on a fixed date (login-expiry.sh): days, then hours on the last day, red
@@ -19,13 +19,13 @@
 # a cache and shown only once one exists for the current window (the last seven days
 # when no reset time is sent). It is a share of use, not what is left, and understates
 # the tier's draw on the limits. No figure when w: is not known.
-# The 5h: and w: labels are the time left to their reset when Claude Code sends it: 3h (or
-# 40m under an hour) and 5d (or 7h under a day); without a reset time they stay 5h and w.
-# The week's time left, like its elapsed share, is counted in the seat's basis from
-# usage-pace.sh: working hours on a work seat (a day being 8h of 09-17, so at most 5d),
-# calendar time on any other, unless configured. Both are marked, as !3h: and !5d:, when
-# the window is ahead of pace by the rule in the same file (more than 10% more used than
-# its elapsed share).
+# The 5h: label is the time left to its reset when Claude Code sends it, 3h (or 40m under
+# an hour); the w: label is when the week resets, local weekday and hour (Tue10h, from
+# usage-pace.sh). Without a reset time they stay 5h and w. The week's elapsed share is
+# counted in the seat's basis from usage-pace.sh: working hours on a work seat, calendar
+# time on any other, unless configured. Both are marked, as !3h: and !Tue10h:, when the
+# window is ahead of pace by the rule in the same file (more than 10% more used than its
+# elapsed share).
 # On a work seat, w1 or w2 leads the line after q:; fs: then counts that seat's transcripts only.
 # Segments are omitted when their source fields are absent.
 
@@ -295,8 +295,7 @@ if [ -n "$week_used" ] && [ -n "$week_reset" ]; then
     week_basis=$(usage_week_basis "$week_seat")
     # shellcheck disable=SC2086 # the basis is words by design
     IFS='|' read -r week_mark week_left <<<"$(window_pace "$week_used" "$week_reset" 604800 $week_basis)"
-    # shellcheck disable=SC2086
-    [ -n "$week_left" ] && week_label=$(usage_left_label "$week_reset" "$now" $week_basis)
+    [ -n "$week_left" ] && week_label=$(usage_reset_label "$week_reset" "$now")
     [ -n "$week_label" ] || week_label="w"
 fi
 

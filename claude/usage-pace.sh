@@ -16,8 +16,10 @@
 # with days as digits, 0 for Sunday, and whole hours from 0 to 24. A malformed
 # line is skipped. The five-hour window is always calendar time.
 #
-# The week's time left, the label both show, is counted in the same basis
-# (usage_left_label): on a work seat a day is 8 working hours, so 5d at most.
+# The week's label, the one both show, is when it resets, as the local weekday
+# and hour (usage_reset_label): Tue10h. A reset is a moment, the same in every
+# basis, and a day and an hour say when the seat is back where a count of days
+# left, in working days or calendar ones, had to be worked out.
 
 # A window is ahead of pace when more than this percent of its elapsed share is
 # used: 110 is 10% ahead.
@@ -100,39 +102,20 @@ usage_elapsed_percent() {
 	' 2>/dev/null
 }
 
-# usage_left_seconds <reset epoch> <now epoch> <basis...>: the time from now to
-# the reset counted in the basis, in whole seconds: working seconds on an hours
-# basis, plain seconds on calendar. Nothing once the reset has passed.
-usage_left_seconds() {
+# usage_reset_label <reset epoch> <now epoch>: the reset as the week's label,
+# the local weekday and the hour on the 24-hour clock, the hour as two digits
+# and followed by h so the ":<left>%" after it never reads as minutes:
+# Tue10h, Thu02h. A week's reset is under seven days away, so the weekday
+# alone says which day. Nothing once the reset has passed.
+usage_reset_label() {
 	local reset=$1 now=$2
-	shift 2
 	case $reset in '' | *[!0-9]*) return ;; esac
 	case $now in '' | *[!0-9]*) return ;; esac
 	[ "$reset" -gt "$now" ] || return
-	if [ "$1" = hours ]; then
-		jq -n --argjson reset "$reset" --argjson now "$now" --arg basis "$*" "$_USAGE_JQ_DEFS"'
-			worked_in($now; $reset; $basis | split(" ")) | floor
-		' 2>/dev/null
-	else
-		echo $((reset - now))
-	fi
-}
-
-# usage_left_label <reset epoch> <now epoch> <basis...>: that time as the week's
-# label: whole days (a day being the basis's hours, 8h for 09-17), hours under a
-# day, minutes under an hour. Nothing once the reset has passed.
-usage_left_label() {
-	local left day=86400
-	left=$(usage_left_seconds "$@") || return
-	[ -n "$left" ] || return
-	[ "$3" = hours ] && day=$((($6 - $5) * 3600))
-	if [ "$left" -ge "$day" ]; then
-		echo "$((left / day))d"
-	elif [ "$left" -ge 3600 ]; then
-		echo "$((left / 3600))h"
-	else
-		echo "$((left / 60))m"
-	fi
+	jq -rn --argjson reset "$reset" '
+		$reset | localtime
+		| "\(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][.[6]])\(.[3] | if . < 10 then "0\(.)" else tostring end)h"
+	' 2>/dev/null
 }
 
 # usage_ahead <used percent> <elapsed percent>: true when the window is ahead of

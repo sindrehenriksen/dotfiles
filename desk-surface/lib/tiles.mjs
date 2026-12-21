@@ -127,20 +127,27 @@ export function ago(ms) {
   return m >= 1440 ? `${Math.floor(m / 1440)} d` : m >= 60 ? `${Math.floor(m / 60)} h` : `${m} min`;
 }
 
-// Time left as the statusline says it: minutes under an hour, hours under a
-// day (only when `days`), whole days past it.
-export function left(sec, days = false) {
-  if (days && sec >= 86400) return `${Math.floor(sec / 86400)}d`;
+// The five-hour window's time left as the statusline says it: minutes under
+// an hour, hours past it.
+export function left(sec) {
   return sec >= 3600 ? `${Math.floor(sec / 3600)}h` : `${Math.floor(sec / 60)}m`;
 }
 
-// The bash the server runs once per read for every window's pace mark and
-// each week's time left, both from claude/usage-pace.sh in the seat's basis:
-// `bash -c PACE_SCRIPT pace <usage-pace.sh> [<seat> <used> <reset> <length>
-// <now>]…`. A line per window: the mark (1 or 0), and for a week (length
-// 604800) its label after a space.
+// When a week resets, as the statusline says it (claude/usage-pace.sh,
+// usage_reset_label): the local weekday and the hour, Tue10h.
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export function resetLabel(sec) {
+  const d = new Date(sec * 1000);
+  return `${DAYS[d.getDay()]}${String(d.getHours()).padStart(2, '0')}h`;
+}
+
+// The bash the server runs once per read for every window's pace mark, in
+// the seat's basis, and each week's reset label, both from
+// claude/usage-pace.sh: `bash -c PACE_SCRIPT pace <usage-pace.sh> [<seat>
+// <used> <reset> <length> <now>]…`. A line per window: the mark (1 or 0),
+// and for a week (length 604800) its label after a space.
 export const PACE_SCRIPT =
-  '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar l=; [ "$4" = 604800 ] && b=$(usage_week_basis "$1") && l=$(usage_left_label "$3" "$5" $b); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then m=1; else m=0; fi; echo "$m $l"; shift 5; done';
+  '. "$1"; shift; while [ $# -gt 0 ]; do b=calendar l=; [ "$4" = 604800 ] && b=$(usage_week_basis "$1") && l=$(usage_reset_label "$3" "$5"); e=$(usage_elapsed_percent "$3" "$4" "$5" $b); if [ -n "$e" ] && usage_ahead "$2" "$e"; then m=1; else m=0; fi; echo "$m $l"; shift 5; done';
 
 // One seat's file (usage-<seat>.json) as windows to show: the five-hour and
 // the week, each { used, resetsAt }, left out once its reset has passed.

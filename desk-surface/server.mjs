@@ -1176,20 +1176,22 @@ async function readSeats(now = Date.now()) {
   let marks = [];
   if (fs.existsSync(paceScript)) {
     try {
-      marks = (await promisify(execFile)('/bin/bash', ['-c', tiles.PACE_SCRIPT, 'pace', paceScript, ...args], { timeout: 5000 })).stdout.trim().split('\n');
+      marks = (await promisify(execFile)('/bin/bash', ['-c', tiles.PACE_SCRIPT, 'pace', paceScript, ...args], { timeout: 15000 })).stdout.trim().split('\n');
     } catch (e) {
-      log('seats-pace-failed', { error: e.message });
+      // Its message is the command and its stderr, which a timeout leaves
+      // empty: the code and signal tell the two apart.
+      log('seats-pace-failed', { code: e.code ?? null, signal: e.signal ?? null, stderr: String(e.stderr ?? '').slice(0, 400), windows: args.length / 5 });
     }
   }
   let i = 0;
   const nowS = now / 1000;
   return seats.map((x) => {
-    // Without the shell's label (the script failed), the week falls back to
-    // calendar time left.
-    const part = (k, days) => {
+    // The week is labelled by when it resets, the five hours by the time
+    // left; without the shell's label (the script failed) the page's own.
+    const part = (k, week) => {
       if (!x[k]) return null;
       const [mark, label] = (marks[i++] ?? '').split(' ');
-      return `${mark === '1' ? '!' : ''}${(days && label) || tiles.left(x[k].resetsAt - nowS, days)}:${100 - x[k].used}%`;
+      return `${mark === '1' ? '!' : ''}${week ? label || tiles.resetLabel(x[k].resetsAt) : tiles.left(x[k].resetsAt - nowS)}:${100 - x[k].used}%`;
     };
     const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';
     // In the order the marks were asked for.
