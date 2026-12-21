@@ -100,7 +100,7 @@ test('an editor comes back on its file, the editor it ran, in a fresh shell that
   assert.deepEqual(relaunch(rec), { file: '/bin/zsh', args: ['-l', '-i', '-c', `'nvim' "$@"; exec '/bin/zsh' -l -i`, 'editor', '/w/plans/it\'s.md'] });
 });
 
-test('the editor in a terminal is vim or nvim run by its shell, never one another program started', () => {
+test('the editor in a terminal is vim or nvim run by its shell, or a shell under it, never one another program started', () => {
   const table = [
     { pid: 10, ppid: 1, comm: '/bin/zsh' },
     { pid: 11, ppid: 10, comm: '/opt/homebrew/bin/nvim' },
@@ -111,12 +111,25 @@ test('the editor in a terminal is vim or nvim run by its shell, never one anothe
     { pid: 30, ppid: 1, comm: 'nvim' },
     { pid: 40, ppid: 1, comm: '/bin/zsh' },
     { pid: 41, ppid: 40, comm: 'claude' },
+    { pid: 42, ppid: 41, comm: '/bin/zsh' },
+    { pid: 43, ppid: 42, comm: 'nvim' },
+    // Shells started in the terminal's shell, as `zsh` typed at its prompt.
+    { pid: 50, ppid: 1, comm: '-zsh' },
+    { pid: 51, ppid: 50, comm: '-zsh' },
+    { pid: 52, ppid: 51, comm: 'zsh' },
+    { pid: 53, ppid: 52, comm: '/opt/homebrew/bin/nvim' },
+    { pid: 60, ppid: 1, comm: '-zsh' },
+    { pid: 61, ppid: 60, comm: 'bash' },
+    { pid: 62, ppid: 61, comm: 'git' },
+    { pid: 63, ppid: 62, comm: 'vim' },
   ];
   assert.equal(editors.editorPid(10, table), 11);
   assert.equal(editors.editorPid(20, table), null);
   // A notes pty from before ran the editor itself.
   assert.equal(editors.editorPid(30, table), 30);
   assert.equal(editors.editorPid(40, table), null);
+  assert.equal(editors.editorPid(50, table), 53);
+  assert.equal(editors.editorPid(60, table), null);
 });
 
 test('the file an editor\'s command line opens: options and their values skipped, against its directory', () => {

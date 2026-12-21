@@ -27,16 +27,34 @@ export function notesFile(dir, env = process.env) {
 }
 
 const EDITOR = /(^|\/)(n?vim|vi)$/;
+// A shell, as ps names it: a path, or a login shell's leading dash.
+const SHELL = /(^|\/)-?(zsh|bash|sh|fish|dash|ksh|tcsh|csh)$/;
 
 // The editor a terminal runs: the pty's own process (a notes pty started
-// before the notes were a terminal) or a direct child of its shell, as
-// `nvim notes.md` typed at the prompt is. One started by another program
-// (git for a commit message, Claude Code's external editor) is that
-// program's, and a restore must not open it again. `table` is
+// before the notes were a terminal), or one run by its shell, as `nvim
+// notes.md` typed at the prompt is, also from a shell started in that
+// shell (`zsh`, `exec zsh -l`, a subshell), however deep, nearest first.
+// One started by another program (git for a commit message, Claude Code's
+// external editor) is that program's, and a restore must not open it
+// again: the walk goes down through shells only. `table` is
 // lib/claude.mjs's processTable.
 export function editorPid(rootPid, table) {
-  const hit = table.find((p) => p.pid === rootPid && EDITOR.test(p.comm)) ?? table.find((p) => p.ppid === rootPid && EDITOR.test(p.comm));
-  return hit?.pid ?? null;
+  const root = table.find((p) => p.pid === rootPid);
+  if (root && EDITOR.test(root.comm)) return root.pid;
+  const kids = new Map();
+  for (const p of table) (kids.get(p.ppid) ?? kids.set(p.ppid, []).get(p.ppid)).push(p);
+  const queue = [rootPid];
+  const seen = new Set();
+  while (queue.length) {
+    const pid = queue.shift();
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    const under = kids.get(pid) ?? [];
+    const hit = under.find((p) => EDITOR.test(p.comm));
+    if (hit) return hit.pid;
+    queue.push(...under.filter((p) => SHELL.test(p.comm)).map((p) => p.pid));
+  }
+  return null;
 }
 
 // Options that take the next word as their value (`nvim -u vimrc notes.md`).
