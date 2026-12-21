@@ -651,7 +651,7 @@ function reviewKey() {
 //                        and the cards a step west or east (lib/layout.mjs)
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
 //                        less or more height (lib/desk.mjs, height)
-//   { key: 'bell' }      Caps + b: the 🔔 on the terminal typed in put back,
+//   { key: 'bell' }      Caps + b: the 🔔 on the terminal typed in put on by hand,
 //                        or taken off (lib/desk.mjs, toggleMark)
 //   { key: 'review' }    Caps + p, sent with the desk in front or not: the
 //                        notes' review in their card (reviewKey)
