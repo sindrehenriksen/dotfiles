@@ -110,7 +110,10 @@ restartable_subagents() {
 	shift
 	now=$(date +%s)
 	bound=$((now - 7200))
-	started=$(($(jq -r '.startedAt // 0' "$pidfile" 2> /dev/null) / 1000))
+	# A pidfile that is gone (its claude ended since it was looked up) gives
+	# jq nothing to read: count from 0, as one without a start time does.
+	started="$(jq -r '.startedAt // 0' "$pidfile" 2> /dev/null)"
+	started=$((${started:-0} / 1000))
 	for dir in "$@"; do
 		[ -d "$dir" ] || continue
 		while IFS=$'\t' read -r kind f; do

@@ -117,6 +117,24 @@ test('heat.sh reads the clock from the last main-thread call, as the follow pass
   }
 });
 
+// A claude that ended after the server looked it up has no pidfile; that
+// session, and every other one in the same run, is still read.
+test('heat.sh reads every session when one has no pidfile', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heat-'));
+  try {
+    const t = path.join(tmp, 'projects', 'p', 'sessionfake.jsonl');
+    fs.mkdirSync(path.join(tmp, 'projects', 'p', 'sessionfake', 'subagents'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'sessions'));
+    fs.writeFileSync(t, JSON.stringify({ type: 'assistant', timestamp: '2026-12-15T11:00:00.000Z', message: { model: 'm', usage: { cache_creation: { ephemeral_1h_input_tokens: 10 } } } }) + '\n');
+    const out = execFileSync('/bin/bash', [path.join(here, '..', 'lib', 'heat.sh'), path.join(here, '..', '..', 'claude', 'desk-lib'), 'gonepid', tmp, '999999', t, 'other', tmp, '-', t], { encoding: 'utf8' });
+    const got = parseHeat(out);
+    assert.deepEqual(got.get('gonepid'), { kind: null, why: null, at: Date.UTC(2026, 11, 15, 11) / 1000, ttl: 3600 });
+    assert.equal(got.get('other')?.at, Date.UTC(2026, 11, 15, 11) / 1000);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('a session not read yet keeps its group, and takes one at once when first read', () => {
   let shown = settle(null, [card('a', null), card('b', 'warm')], NOW);
   assert.equal(shown.a, undefined);
