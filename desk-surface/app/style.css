@@ -26,12 +26,23 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 #places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
 
-/* Cmd + F's bar, over the stage's top right. */
-#find { position: fixed; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 420px; padding: 5px 8px; background: var(--card); border: 1px solid var(--typing); border-radius: 6px; box-shadow: 0 4px 14px #0008; font-size: 12px; }
-#find[hidden] { display: none; }
-#find-q { width: 220px; padding: 2px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--font); outline: none; }
-#find-n { color: var(--dim); white-space: nowrap; }
-#find-line { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px var(--font); color: var(--fg); }
+/* Cmd + F's bar, over the top right of the terminal it searches. */
+#find { position: fixed; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--card); border: 1px solid var(--typing); border-radius: 6px; box-shadow: 0 4px 14px #0008; font-size: 12px; }
+#find[hidden], #all[hidden] { display: none; }
+#find-q, #all-q { width: 220px; padding: 2px 6px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; font: 12px var(--font); outline: none; }
+#find-n, #all-n { color: var(--dim); white-space: nowrap; }
+/* Cmd + Shift + s's box, across the window's top: the matches in every
+   terminal, grouped by terminal. */
+#all { position: fixed; z-index: 6; top: 48px; left: 50%; transform: translateX(-50%); width: min(900px, calc(100vw - 40px)); max-height: 70vh; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--typing); border-radius: 8px; box-shadow: 0 8px 28px #000a; font-size: 12px; }
+#all .all-top { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+#all-q { flex: 1; width: auto; font-size: 13px; padding: 4px 8px; }
+#all-list { overflow-y: auto; padding: 4px 0 6px; }
+#all-list .ag { display: flex; align-items: baseline; gap: 7px; padding: 8px 10px 3px; white-space: nowrap; }
+#all-list .ag .dim { margin-left: auto; }
+#all-list .ar { padding: 2px 10px 2px 34px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 12px var(--font); color: var(--dim); cursor: pointer; }
+#all-list .ar mark { background: #5a4a1f; color: var(--fg); border-radius: 2px; }
+#all-list .ar.on { background: #2f353d; color: var(--fg); }
+#all-list .ar.on mark { background: #e0b050; color: #000; }
 
 /* The tile area: the dashboard's tiles side by side, the seats' line under. */
 #tiles { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }

@@ -135,6 +135,7 @@ function termFor(id) {
     // What a program writes after a resize is its redraw at the new size;
     // the frame after it is the one to show.
     if (settling.has(id)) requestAnimationFrame(() => settled(id));
+    if (finding?.id === id) refreshFind();
   });
   // Copy-on-select, as Ghostty's copy-on-select says.
   // Not a find's match, which is selected to be shown.
@@ -386,30 +387,41 @@ function placeTerms() {
   focusTyping();
 }
 
-const focusTyping = () => (finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+const focusTyping = () => (everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
 
-// Cmd + F: find in the terminal typed into, the staged one or a card's.
-// Enter finds the next match up the screen and the scrollback, Shift +
-// Enter the one before; Esc closes and the typing goes back. A card's
-// terminal is not seen, so the bar shows the match's line. A program on the
-// alternate screen (Claude Code, an editor) has no scrollback there: only
-// its screen is searched.
+// Cmd + F: find in the terminal typed into, the staged one or a card's,
+// the bar over the top right of that terminal. Enter finds the next match,
+// Shift + Enter the one before; Esc closes and the typing goes back. A
+// program on the alternate screen (Claude Code, an editor) has no
+// scrollback there: only its screen is searched.
 let finding = null;
 const MATCH = { matchBackground: '#5a4a1f', matchOverviewRuler: '#e0b050', activeMatchBackground: '#e0b050', activeMatchColorOverviewRuler: '#e0b050' };
-function openFind() {
-  const id = d.typing ?? d.stage;
-  if (!terms.get(id)?.search) return;
+// `at`: a match chosen in the search across terminals (below), { q, nth }.
+function openFind(id = d.typing ?? d.stage, at = null) {
+  const t = terms.get(id);
+  if (!t?.search) return;
+  if (everywhere) closeAll(false);
   if (finding && finding.id !== id) closeFind(false);
-  finding = { id };
-  const box = $('stage-wrap').getBoundingClientRect();
-  $('find').style.right = `${window.innerWidth - box.right + 12}px`;
-  $('find').style.top = `${box.top + 34}px`;
+  finding = { id, timer: null };
   $('find').hidden = false;
+  placeFind();
+  if (at) $('find-q').value = at.q;
   $('find-q').select();
   $('find-q').focus();
-  if ($('find-q').value) find(1, true);
+  if (at) findAt(t, at);
+  else if ($('find-q').value) find(1, true);
   else found(null);
 }
+// Over the top right of the terminal it searches: the stage's, or the
+// screen in its card.
+function placeFind() {
+  if (!finding) return;
+  const view = finding.id !== onStage ? cardEls.get(finding.id)?.view : null;
+  const box = (view ?? $('stage')).getBoundingClientRect();
+  $('find').style.right = `${Math.max(0, window.innerWidth - box.right) + 8}px`;
+  $('find').style.top = `${box.top + 6}px`;
+}
+addEventListener('resize', placeFind);
 function find(dir, incremental = false) {
   const t = terms.get(finding?.id);
   if (!t) return;
@@ -421,16 +433,55 @@ function find(dir, incremental = false) {
   }
   const opts = { decorations: MATCH, incremental };
   const hit = dir > 0 ? t.search.findNext(q, opts) : t.search.findPrevious(q, opts);
-  const at = hit && finding.id !== d.stage ? t.term.getSelectionPosition() : null;
-  $('find-line').textContent = at ? (t.term.buffer.active.getLine(at.start.y)?.translateToString(true).trim() ?? '') : '';
-  $('find-line').hidden = !at;
   if (!hit) found({ resultIndex: -1, resultCount: 0 });
+}
+// The `nth` match of `q` in the terminal, as the search across terminals
+// counted them, found again in its buffer as it is now (taking the card's
+// width can have rewrapped it), scrolled to and shown as the find's match.
+function findAt(t, { q, nth }) {
+  const hits = searchLib ? searchLib.matches(searchLib.logicalLines(rowsOf(t.term)), q) : [];
+  t.search.clearDecorations();
+  t.term.clearSelection();
+  const hit = hits[Math.min(nth, hits.length - 1)];
+  if (!hit) return find(1);
+  // From the start of its row: the addon finds the first match at or after
+  // the selection, then on along the row.
+  const rowOf = (h) => h.row + Math.floor(h.at / t.term.cols);
+  const row = rowOf(hit);
+  const before = hits.slice(0, Math.min(nth, hits.length - 1)).filter((h) => rowOf(h) === row).length;
+  t.term.select(0, row, 1);
+  for (let i = 0; i <= before; i++) t.search.findNext(q, { decorations: MATCH });
+}
+// A program that redraws its screen (Claude Code scrolling its own view, its
+// spinner while it works) moves the text under the matches drawn, which
+// stay on their cells: on the alternate screen they are found again on the
+// next frame after a write, one search of the screen per frame at most. In
+// a scrollback the matches move with their lines, and are found again at
+// most every FIND_AGAIN_MS for the new ones. Either way the match shown is
+// kept where it still is. The addon's own refresh waits for the writes to
+// stop, which a working session never does.
+const FIND_AGAIN_MS = 250;
+function refreshFind() {
+  if (!finding || finding.timer) return;
+  const f = finding;
+  const again = () => {
+    f.timer = null;
+    const t = terms.get(f.id);
+    const q = $('find-q').value;
+    if (finding !== f || !t || !q) return;
+    t.search.clearDecorations();
+    t.search.findNext(q, { decorations: MATCH }, { noScroll: true });
+  };
+  const alt = terms.get(f.id)?.term.buffer.active.type === 'alternate';
+  f.timer = alt ? { frame: requestAnimationFrame(again) } : { wait: setTimeout(again, FIND_AGAIN_MS) };
 }
 function found(r) {
   $('find-n').textContent = !r ? '' : !r.resultCount ? 'no match' : r.resultIndex < 0 ? `${r.resultCount}+ matches` : `${r.resultIndex + 1} of ${r.resultCount}`;
 }
 function closeFind(refocus = true) {
   const t = terms.get(finding?.id);
+  cancelAnimationFrame(finding?.timer?.frame);
+  clearTimeout(finding?.timer?.wait);
   finding = null;
   $('find').hidden = true;
   if (t) {
@@ -439,14 +490,134 @@ function closeFind(refocus = true) {
   }
   if (refocus) focusTyping();
 }
+
+// Cmd + Shift + s: one box that searches every terminal's buffer as the
+// page holds it (a shell's scrollback, the screen of a program on the
+// alternate screen, as Cmd + F does), the matches grouped by terminal in
+// place order. Choosing one types into that terminal, as a click on its
+// card does, and opens Cmd + F there on that match, scrolled to it.
+let everywhere = null;
+let searchLib = null;
+import('../lib/search.mjs')
+  .then((m) => (searchLib = m))
+  .catch((e) => ($('status').textContent = `search: ${e.message}`));
+const ALL_PER_TERMINAL = 40;
+const ALL_MAX = 300;
+function rowsOf(term) {
+  const buf = term.buffer.active;
+  const rows = [];
+  for (let y = 0; y < buf.length; y++) {
+    const line = buf.getLine(y);
+    rows.push({ text: line?.translateToString(true) ?? '', wrapped: !!line?.isWrapped });
+  }
+  return rows;
+}
+function openAll() {
+  if (!searchLib) return;
+  if (finding) closeFind(false);
+  everywhere = { results: [], at: 0, timer: null };
+  $('all').hidden = false;
+  $('all-q').select();
+  $('all-q').focus();
+  searchAll();
+}
+function closeAll(refocus = true) {
+  clearTimeout(everywhere?.timer);
+  everywhere = null;
+  $('all').hidden = true;
+  if (refocus) focusTyping();
+}
+function searchAll() {
+  if (!everywhere) return;
+  const q = $('all-q').value;
+  const results = [];
+  const groups = [];
+  if (q) {
+    for (const [i, id] of d.slots.entries()) {
+      const t = id != null ? terms.get(id) : null;
+      if (!t || results.length >= ALL_MAX) continue;
+      const hits = searchLib.matches(searchLib.logicalLines(rowsOf(t.term)), q, Math.min(ALL_PER_TERMINAL, ALL_MAX - results.length));
+      if (!hits.length) continue;
+      groups.push({ id, place: placeAt(i), from: results.length, n: hits.length });
+      hits.forEach((h, nth) => results.push({ id, nth, ...h }));
+    }
+  }
+  everywhere.results = results;
+  everywhere.at = 0;
+  const c = (id) => cards.get(id) ?? { id };
+  $('all-n').textContent = !q ? 'every terminal' : !results.length ? 'no match' : `${results.length}${results.length >= ALL_MAX ? '+' : ''} in ${groups.length} terminal${groups.length > 1 ? 's' : ''}`;
+  $('all-list').innerHTML = groups
+    .map((g) => {
+      const head = `<div class="ag"><span class="sl">${g.place}</span><b>${esc(c(g.id).name || g.id)}</b>${folderMark(c(g.id), 0)}<span class="dim">${g.n >= ALL_PER_TERMINAL ? `first ${g.n}` : g.n}</span></div>`;
+      const rows = results.slice(g.from, g.from + g.n).map((r, k) => {
+        const sn = searchLib.snippet(r.text, r.at, q.length);
+        return `<div class="ar" data-i="${g.from + k}">${esc(sn.before)}<mark>${esc(sn.hit)}</mark>${esc(sn.after)}</div>`;
+      });
+      return head + rows.join('');
+    })
+    .join('');
+  markAll();
+}
+function markAll() {
+  for (const el of $('all-list').querySelectorAll('.ar')) el.classList.toggle('on', Number(el.dataset.i) === everywhere?.at);
+  $('all-list').querySelector('.ar.on')?.scrollIntoView({ block: 'nearest' });
+}
+// Types into the chosen match's terminal, as a click on its card does (on
+// the stage when it is the staged one); its find opens once the typing is
+// there (pendingFind, the desk's next word).
+let pendingFind = null;
+function chooseAll(i) {
+  const r = everywhere?.results[i];
+  if (!r) return;
+  const q = $('all-q').value;
+  closeAll(false);
+  pendingFind = { id: r.id, q, nth: r.nth, until: Date.now() + 3000 };
+  if (r.id === d.stage && d.typing) window.desk.click(null, 'untype');
+  else if (r.id !== d.stage && r.id !== d.typing) window.desk.click(placeAt(d.slots.indexOf(r.id)), 'type');
+  openPending();
+}
+// Once the typing is in its terminal and that terminal has drawn at the
+// size it is shown at.
+function openPending() {
+  const p = pendingFind;
+  if (!p) return;
+  if (Date.now() > p.until) return void (pendingFind = null);
+  if ((d.typing ?? d.stage) !== p.id || settling.has(p.id) || terms.get(p.id)?.el.classList.contains('hold')) return void setTimeout(openPending, 50);
+  pendingFind = null;
+  requestAnimationFrame(() => openFind(p.id, { q: p.q, nth: p.nth }));
+}
+$('all-q').addEventListener('input', () => {
+  if (!everywhere) return;
+  clearTimeout(everywhere.timer);
+  everywhere.timer = setTimeout(searchAll, 80);
+});
+$('all-q').addEventListener('keydown', (e) => {
+  if (!everywhere) return;
+  const n = everywhere.results.length;
+  if (e.key === 'Escape') closeAll();
+  else if (e.key === 'Enter') chooseAll(everywhere.at);
+  else if (e.key === 'ArrowDown' && n) (everywhere.at = (everywhere.at + 1) % n), markAll();
+  else if (e.key === 'ArrowUp' && n) (everywhere.at = (everywhere.at - 1 + n) % n), markAll();
+  else return;
+  e.preventDefault();
+});
+$('all-list').addEventListener('mousedown', (e) => e.preventDefault());
+$('all-list').addEventListener('click', (e) => {
+  const row = e.target.closest('.ar');
+  if (row) chooseAll(Number(row.dataset.i));
+});
+
 // Taken before the terminal's own key handling, in the capture phase.
 document.addEventListener(
   'keydown',
   (e) => {
-    if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+    if (!e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (!e.shiftKey && k === 'f') openFind();
+    else if (e.shiftKey && k === 's') openAll();
+    else return;
     e.preventDefault();
     e.stopPropagation();
-    openFind();
   },
   true,
 );
@@ -502,6 +673,7 @@ window.desk.on('desk', (next) => {
   if (split) layout();
   if (moved) show();
   draw();
+  if (moved) openPending();
 });
 
 window.desk.on('cards', (list) => {
@@ -1044,6 +1216,7 @@ function draw() {
     placeTerms();
     measureCards();
     fitCardHeads();
+    placeFind();
   }
   pinNote();
 }

@@ -1242,7 +1242,7 @@ function checkPlaced() {
 // "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
 // the US layout names it, from which Chromium derives the physical code.
 // "Text:abc" types abc as characters.
-const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';' };
+const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
 async function press(spec) {
   // Caps:key, a Caps chord as Hammerspoon sends it on window.sock (capsKey):
   // Caps:review, Caps:bell, Caps:open.
