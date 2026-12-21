@@ -32,6 +32,7 @@ import { claimStart } from './lib/client.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
 import * as editors from './lib/editor.mjs';
+import * as configs from './lib/configs.mjs';
 import { placeAt } from './lib/desk.mjs';
 import * as tiles from './lib/tiles.mjs';
 import * as heats from './lib/heat.mjs';
@@ -199,7 +200,20 @@ function attachLocal(meta, ring) {
   // The notes review open in this terminal's editor, or the review key
   // finding nothing waiting (lib/editor.mjs, reviewVar). A replayed ring
   // gives the review's last word again, but no second "nothing waiting".
+  // What nvim says of itself, and when the shell at the prompt read its
+  // files, for a restart of the editor and the shell's mark once their
+  // config changes (lib/configs.mjs); the last word again after a replay.
   term.parser.registerOscHandler(1337, (data) => {
+    const u = editors.userVar(data);
+    if (u?.name === editors.EDITOR_VAR) {
+      const st = editors.editorState(u.value);
+      if (st) s.editorSaid = st.gone ? null : st;
+      return true;
+    }
+    if (u?.name === configs.SHELL_VAR) {
+      s.shellLoaded = configs.shellLoaded(u.value) ?? s.shellLoaded;
+      return true;
+    }
     const v = editors.reviewVar(data);
     if (v == null) return false;
     s.review = v === 'open';
@@ -684,6 +698,7 @@ async function shellCard(s) {
     since: s.meta.startedAt,
     staged: s.id === staged,
     restartFailed: restarts.noteShown(rec?.restartFailed),
+    configChanged: s.configChanged ? { files: s.configChanged.files } : null,
   };
 }
 
@@ -779,10 +794,15 @@ async function checkHeat(now = Date.now()) {
 }
 
 // An editor on a file: its name, and the question it stops at after a
-// crash; the window shows the lines around its cursor.
+// crash; the window shows the lines around its cursor. Whether its config
+// changed since it started (`configChanged`, with what a restart waits
+// for), and a restart it had on its own, said until it is typed into or
+// for an hour (restarts.noteShown), as a session's until its next turn.
 async function editorCard(s) {
   const asks = editors.asks(await readScreen(s));
-  const file = records[s.id]?.editing?.file ?? null;
+  const rec = records[s.id];
+  const file = rec?.editing?.file ?? null;
+  if (rec?.autoRestart && (s.typedAt ?? 0) > rec.autoRestart.at) rec.autoRestart = null;
   return {
     ...sessionInfo(s),
     kind: 'editor',
@@ -797,6 +817,9 @@ async function editorCard(s) {
     notes: !!file && !!notesFile && path.resolve(file) === notesFile,
     review: !!s.review && !s.exited,
     nothingWaiting: s.nothingWaiting ?? 0,
+    configChanged: s.configChanged ? { files: s.configChanged.files, waits: s.configWaits ?? null } : null,
+    restarted: restarts.noteShown(rec?.autoRestart),
+    restartFailed: restarts.noteShown(rec?.restartFailed),
   };
 }
 
@@ -1105,7 +1128,8 @@ function adoptSession(rec, sid) {
 }
 
 // <state dir>/settings.json: { autoRestart (default true),
-// autoRestartIdleMinutes (60), staleCheckSeconds (60), autoUpdate (true),
+// autoRestartIdleMinutes (60), editorRestartQuietMinutes (5),
+// staleCheckSeconds (60), autoUpdate (true),
 // autoUpdateQuietMinutes (5), dashboardSource (a file, relative to the
 // state dir or absolute, or an http(s) URL; none by default),
 // dashboardEverySeconds (60), alerts (the alerts tile from Slack, read
@@ -1119,6 +1143,7 @@ function settings() {
   return {
     autoRestart: s.autoRestart !== false,
     idleMs: (s.autoRestartIdleMinutes ?? 60) * 60000,
+    editorQuietMs: (s.editorRestartQuietMinutes ?? 5) * 60000,
     staleMs: (s.staleCheckSeconds ?? 60) * 1000,
     autoUpdate: s.autoUpdate !== false,
     quietMs: (s.autoUpdateQuietMinutes ?? 5) * 60000,
@@ -1473,6 +1498,148 @@ async function autoRestart() {
   }
 }
 
+// Each editor's and shell's config against when its program read it
+// (lib/configs.mjs): an editor's under the directory its nvim names, a
+// shell's files from start-state.sh's list. `configChanged` is { files,
+// at } while something has changed, at the newest change's time. A
+// directory is walked once a pass.
+const shellFileList = configs.shellFiles(process.env.HOME);
+function checkConfigs() {
+  const walked = new Map();
+  let shellTimes = null;
+  for (const s of sessions.values()) {
+    let changed = null;
+    if (s.exited) changed = null;
+    else if (s.kind === 'editor' && s.editorSaid?.config && s.editorSaid.loaded) {
+      const d = s.editorSaid.config;
+      if (!walked.has(d)) walked.set(d, configs.configFiles(d));
+      changed = configs.changedSince(walked.get(d), s.editorSaid.loaded);
+    } else if (s.kind === 'shell' && s.shellLoaded) {
+      shellTimes ??= configs.fileTimes(shellFileList);
+      changed = configs.changedSince(shellTimes, s.shellLoaded, { grain: 1000 });
+      if (changed) changed.files = changed.files.map((f) => configs.tilde(f));
+    }
+    const was = s.configChanged ? `${s.kind}:${s.configChanged.files.join('\n')}` : null;
+    if ((changed ? `${s.kind}:${changed.files.join('\n')}` : null) !== was) log('config-changed', { id: s.id, kind: s.kind, files: changed?.files ?? [] });
+    s.configChanged = changed;
+  }
+}
+
+// Why an editor must not be restarted now, or null (lib/editor.mjs,
+// restartBlock and lineage). An automatic restart also waits for the
+// editor to be left alone; one asked for by key or command does not.
+async function editorBlock(s, { auto }) {
+  const why = editors.restartBlock({
+    st: s.editorSaid,
+    review: s.review,
+    asks: editors.asks(await readScreen(s)),
+    target: auto && (typing ?? staged) === s.id,
+    focused: windowUp() && !!lastWindow?.focused,
+    typedAt: auto ? s.typedAt : 0,
+    now: Date.now(),
+    quietMs: auto ? settings().editorQuietMs : 0,
+  });
+  return why ?? editors.lineage(s.editorSaid, s.meta.pid, claude.processTable());
+}
+
+// Restarts an editor in place, onto its changed config: nvim, sent
+// SIGUSR1, looks once more, leaves its file and view for the shell that
+// started it and quits, and that shell's `nvim` function starts it again
+// with the same arguments, on the same file and view
+// (nvim/lua/desk/surface.lua, .shellrc). Refused while a restart would
+// lose anything (editorBlock, then nvim's own last look). From the last
+// look until it is back nothing typed reaches the terminal, and how much
+// was dropped is logged. One restart at a time, a session's included.
+const EDITOR_LIMITS = { answerMs: 5000, backMs: 20000 };
+async function restartEditor(s, { auto = null } = {}) {
+  const t = Date.now();
+  const rec = records[s.id];
+  const out = (r) => {
+    log('restart', { id: s.id, kind: 'editor', auto: auto ?? undefined, ms: Date.now() - t, ...r });
+    if (rec && r.outcome === 'failed') rec.restartFailed = { at: Date.now(), why: r.why, auto: !!auto };
+    else if (rec && r.outcome === 'restarted') rec.restartFailed = null;
+    if (rec && r.outcome !== 'refused') saveRecords();
+    return r;
+  };
+  if (s.kind !== 'editor' || !rec) return out({ outcome: 'refused', why: 'not an editor' });
+  if (s.exited) return out({ outcome: 'refused', why: 'not running' });
+  if (restarting.size) return out({ outcome: 'refused', why: 'another restart is under way' });
+  restarting.add(s.id);
+  try {
+    const why = await editorBlock(s, { auto: !!auto });
+    if (why) return out({ outcome: 'refused', why });
+    // Set in the same tick as the last look, so no keystroke falls between.
+    s.hold = { since: Date.now(), keys: 0, chars: 0 };
+    const old = s.editorSaid;
+    const ui = editors.editorPid(s.meta.pid, claude.processTable());
+    try {
+      process.kill(old.pid, 'SIGUSR1');
+    } catch (e) {
+      return out({ outcome: 'failed', why: `could not signal nvim (pid ${old.pid}): ${e.message}` });
+    }
+    // nvim answers by quitting, or by saying why not.
+    for (let i = 0; i < EDITOR_LIMITS.answerMs / 100 && alive(ui); i++) {
+      await sleep(100);
+      const said = s.editorSaid;
+      if (said?.pid === old.pid && said.refused && said.refused.at !== old.refused?.at) return out({ outcome: 'refused', why: `${said.refused.why} (its own last look)` });
+    }
+    if (alive(ui)) return out({ outcome: 'failed', why: `nvim (pid ${old.pid}) neither quit nor said why within ${EDITOR_LIMITS.answerMs / 1000} s` });
+    // Back once a new nvim under the same shell has said it read its config.
+    for (let i = 0; i < EDITOR_LIMITS.backMs / 100; i++) {
+      await sleep(100);
+      const said = s.editorSaid;
+      if (said && said.pid !== old.pid && said.loaded > old.loaded) {
+        if (auto) rec.autoRestart = { at: Date.now(), reason: auto };
+        s.configChanged = null;
+        return out({ outcome: 'restarted', upMs: Date.now() - t });
+      }
+      if (s.exited) return out({ outcome: 'failed', why: 'its terminal ended' });
+    }
+    return out({ outcome: 'failed', why: `nvim quit, and its shell started none again within ${EDITOR_LIMITS.backMs / 1000} s` });
+  } finally {
+    if (s.hold) {
+      if (s.hold.keys) log('restart-typing-dropped', { id: s.id, keys: s.hold.keys, chars: s.hold.chars, ms: Date.now() - s.hold.since });
+      s.hold = null;
+    }
+    restarting.delete(s.id);
+  }
+}
+
+// Restarts, on its own, an editor whose config changed, once the change
+// has held a minute (a pull or a save still landing is left to land) and
+// the editor has been left alone: editorBlock with the quiet time,
+// editorRestartQuietMinutes, and nvim's own look. What waits is kept on
+// the editor (`configWaits`) for its card. One that failed waits for the
+// config to change again; one refused at the last look, for the quiet
+// time.
+const CONFIG_SETTLE_MS = 60000;
+async function autoRestartEditor() {
+  const set = settings();
+  const now = Date.now();
+  for (const s of sessions.values()) {
+    const rec = records[s.id];
+    if (s.kind !== 'editor' || s.exited || !rec || !s.configChanged) {
+      s.configWaits = null;
+      continue;
+    }
+    const failedFor = rec.editorRestartFor === s.configChanged.at;
+    s.configWaits = !set.autoRestart
+      ? 'automatic restarts are off'
+      : failedFor
+        ? 'a restart for this change failed'
+        : now - s.configChanged.at < CONFIG_SETTLE_MS
+          ? 'the change is under a minute old'
+          : await editorBlock(s, { auto: true });
+    if (s.configWaits || restarting.size) continue;
+    if (s.editorTriedAt && now - s.editorTriedAt < set.editorQuietMs) continue;
+    s.editorTriedAt = now;
+    const { files } = s.configChanged;
+    const r = await restartEditor(s, { auto: `config: ${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ''} changed since it started` });
+    if (r.outcome === 'failed') rec.editorRestartFor = s.configChanged.at;
+    return;
+  }
+}
+
 // New desk code in the checkout this server runs from, applied on its own
 // when nobody is using the desk (lib/update.mjs, auto): `cli.mjs update
 // --auto`, detached, which restarts this server and reloads the window's
@@ -1680,6 +1847,7 @@ async function handle(sock, msg) {
       }
       case 'restart': {
         const s = get(resolveId(msg));
+        if (s.kind === 'editor') return reply({ result: await restartEditor(s) });
         return reply({ result: await restartSession(s, { force: !!msg.force }) });
       }
       case 'spawn': {
@@ -1873,7 +2041,8 @@ if (firstStart) await openNotes().catch((e) => log('notes-error', { error: e.mes
 setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);
 setInterval(() => checkReady().catch((e) => logError('ready-error', e)), 250);
 setInterval(() => !exiting && checkHeat().catch((e) => logError('heat-error', e)), 3000);
-// The restart hint and the automatic restart: one pass at a time.
+// The restart hint and the automatic restart, a session's and an
+// editor's, and each shell's and editor's config: one pass at a time.
 let staleRunning = false;
 setInterval(async () => {
   if (staleRunning || exiting) return;
@@ -1881,6 +2050,8 @@ setInterval(async () => {
   try {
     await checkStale();
     await autoRestart();
+    checkConfigs();
+    await autoRestartEditor();
   } catch (e) {
     logError('stale-error', e);
   } finally {

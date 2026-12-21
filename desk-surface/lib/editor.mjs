@@ -94,19 +94,76 @@ export function asks(screen) {
   return null;
 }
 
-// The notes review (nvim/lua/desk/surface.lua) says whether it is open as a
-// user variable, the way iTerm2 and WezTerm take one: OSC 1337 ;
-// SetUserVar=desk_review=<base64>, 'open' while a review is open, '' once
-// it ends, 'none' when the review key found nothing waiting. An escape
+// A user variable a program in the terminal sets, the way iTerm2 and
+// WezTerm take one: OSC 1337 ; SetUserVar=<name>=<base64>. An escape
 // sequence, since it reaches the desk through the pty with no socket to
-// find, and a terminal outside the desk drops one it does not know.
-// `data` is what follows "1337;"; null for any other variable.
+// find, and a terminal outside the desk drops one it does not know. `data`
+// is what follows "1337;"; { name, value } decoded, or null for anything
+// else.
+export function userVar(data) {
+  const m = /^SetUserVar=([^=]+)=(.*)$/s.exec(String(data));
+  return m ? { name: m[1], value: Buffer.from(m[2], 'base64').toString('utf8') } : null;
+}
+
+// The notes review (nvim/lua/desk/surface.lua) says whether it is open:
+// 'open' while a review is open, '' once it ends, 'none' when the review
+// key found nothing waiting.
 export const REVIEW_VAR = 'desk_review';
 export function reviewVar(data) {
-  const m = /^SetUserVar=([^=]+)=(.*)$/s.exec(String(data));
-  if (!m || m[1] !== REVIEW_VAR) return null;
-  const v = Buffer.from(m[2], 'base64').toString('utf8');
-  return v === 'open' ? 'open' : v === 'none' ? 'none' : 'closed';
+  const u = userVar(data);
+  if (!u || u.name !== REVIEW_VAR) return null;
+  return u.value === 'open' ? 'open' : u.value === 'none' ? 'none' : 'closed';
+}
+
+// What nvim says of itself (nvim/lua/desk/surface.lua, desk_editor), when it
+// changes: { pid, shell, loaded, config, block, refused }, its pid (the
+// server's, which takes SIGUSR1), the shell whose `nvim` function starts it
+// again after a restart, when it read its config (ms) and where that is,
+// what stops a restart now, and the last restart it refused. '' as it
+// quits, which is { gone: true }.
+export const EDITOR_VAR = 'desk_editor';
+export function editorState(value) {
+  if (value === '') return { gone: true };
+  try {
+    const v = JSON.parse(value);
+    return v && Number.isInteger(v.pid) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+// Why the desk must not restart this editor now, or null. `st` is what it
+// last said; `review` and `asks` what the desk read of it (the review's
+// variable, the swap-file question on its screen); `target` whether the
+// window's typing goes to it, `focused` whether that window is in front and
+// `typedAt` when it was last typed into. Nothing that holds state the
+// restart would not bring back: nvim's own block covers its buffers, mode
+// and windows.
+export function restartBlock({ st, review = false, asks = null, target = false, focused = false, typedAt = 0, now, quietMs }) {
+  if (!st || st.gone) return 'its nvim says nothing of itself (started before its config could)';
+  if (!st.shell) return "not started through the shell's nvim function: quit it and start it again in its terminal";
+  if (st.block) return st.block;
+  if (review) return 'a review is open';
+  if (asks) return 'it asks about a swap file';
+  if (target && focused) return 'it is being typed into';
+  if (now - (typedAt ?? 0) < quietMs) return `typed into within ${Math.round(quietMs / 60000)} min`;
+  return null;
+}
+
+// Whether the nvim that said `st` is the editor under the terminal's shell
+// (`rootPid`), started by the shell that will start it again: null when it
+// is, else why not. Its pid is the server's, whose parent is the editor
+// process the desk finds (nvim's own UI), or that process itself.
+export function lineage(st, rootPid, table) {
+  const ui = editorPid(rootPid, table);
+  if (!ui) return 'no editor runs under its shell';
+  // Only an nvim takes the signal: anything in the terminal can write the
+  // variable, and a pid it names is trusted no further than this.
+  const server = table.find((p) => p.pid === st.pid);
+  if (!server || !/(^|\/)nvim$/.test(server.comm)) return `its nvim (pid ${st.pid}) is gone`;
+  if (server.pid !== ui && server.ppid !== ui) return `pid ${st.pid} is not the editor under its shell`;
+  if (table.find((p) => p.pid === ui)?.ppid !== st.shell) return `its editor is not a child of the shell that would start it again (pid ${st.shell})`;
+  return null;
 }
 
 // The keys the review key types into the notes' editor: Ctrl-\ Ctrl-N to

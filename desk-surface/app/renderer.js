@@ -1127,7 +1127,26 @@ function staleShort(reason) {
   const v = /^version: \S+ running, (\S+) installed$/.exec(first);
   if (v) return `for ${v[1]}`;
   const kind = first.split(':')[0];
-  return kind === 'account' ? 'for another account' : kind === 'shell' ? 'for a changed shell' : `for ${kind}`;
+  return kind === 'account' ? 'for another account' : kind === 'shell' ? 'for a changed shell' : kind === 'config' ? 'for a changed config' : `for ${kind}`;
+}
+
+// A shell's or an editor's config changed since it started (lib/configs.mjs):
+// what changed, and what takes it in, for the tip on its mark. An editor
+// restarts on its own once left alone, and says what it waits for.
+function configTip(c) {
+  const files = c.configChanged.files;
+  const what = `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} changed since it started.`;
+  if (c.kind !== 'editor') return `${what} A new terminal, or exec $SHELL -l in this one, takes it in.`;
+  const waits = c.configChanged.waits;
+  return `${what} It restarts on its own, on the same file and view, once left alone${waits ? `; waiting: ${waits}` : ''}. Cmd + r, r restarts it now.`;
+}
+
+// In a shell's or an editor's head, dim, the first part to go: its config
+// changed, or an editor restarted for that, the why in the tip.
+function configMark(c) {
+  if (c.restarted) return `<span class="folder" data-drop="0" data-tip="${esc(c.restarted.reason)}">restarted ${esc(hhmm(c.restarted.at))}</span>`;
+  if (!c.configChanged) return '';
+  return `<span class="folder" data-drop="0" data-tip="${esc(configTip(c))}">config changed</span>`;
 }
 
 // The stage's head is one line, and so is a card's. Where one has no room,
@@ -1172,7 +1191,9 @@ function draw() {
       ? [`restarted ${staleShort(staged.restarted.reason)} at ${hhmm(staged.restarted.at)}`, staged.restarted.reason]
       : staged?.stale
         ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
-        : null;
+        : staged?.configChanged
+          ? ['config changed', configTip(staged)]
+          : null;
   const head = staged
     ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
@@ -1246,7 +1267,7 @@ function draw() {
     const fold = foldMark(place, open, chosen, typing);
     if (c.kind === 'shell' || c.kind === 'editor') {
       const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
-      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${fold}</div>`;
+      const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${configMark(c)}${fold}</div>`;
       return item(`${head}${asks}${droppedNote(id)}${failed}`, screen);
     }
     const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${seatMark(c, 2)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}${esc(warmFor(c))}</span>${fold}</div>`;

@@ -788,7 +788,8 @@ async function armed(what) {
   }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
-    if (!c || c.kind !== 'claude') return hold('only a Claude Code session restarts');
+    if (!c || (c.kind !== 'claude' && c.kind !== 'editor')) return hold('only a Claude Code session or an editor restarts');
+    if (c.kind === 'editor') return hold(c.configChanged ? `why: ${c.configChanged.files.join(', ')} changed since it started` : 'its config is unchanged; it would restart anyway');
     return hold(c.stale ? `why: ${c.stale.join('; ')}` : 'nothing stale; it would restart anyway');
   }
   if (what === 'holder') {
