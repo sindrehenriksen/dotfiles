@@ -1161,6 +1161,10 @@ function createWindow() {
     show: false,
     backgroundColor: '#15181d',
     title: 'Desk',
+    // The click that brings the window forward from another app also does
+    // what it does in the window (types into the card or the stage clicked),
+    // rather than only bringing it forward, which macOS does by default.
+    acceptFirstMouse: true,
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
       contextIsolation: true,
