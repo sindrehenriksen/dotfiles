@@ -107,9 +107,10 @@ test('the update line names each part and what taking it in costs; the holder ne
   assert.doesNotMatch(holder.line, /u, u applies/);
   assert.match(holderCost({ sessions: 5, busy: 2 }), /every session \(5\) restarts through restore, 2 busy now: history and drafts kept, a turn in progress or a pending prompt lost/);
   const cc = notice(none, { outdated: 3, installed: '2.1.330' });
-  assert.match(cc.line, /Claude Code 2\.1\.330: 3 sessions out of date, each restarts on its own when idle/);
+  assert.match(cc.line, /Claude Code 2\.1\.330: 3 sessions out of date, restart on their own when idle/);
+  assert.match(notice(none, { outdated: 1, installed: '2.1.352' }).line, /Claude Code 2\.1\.352: 1 session out of date, restarts on its own when idle/);
   assert.equal(cc.apply, false);
-  assert.match(notice(none, { outdated: 1, autoRestart: false }).line, /Cmd \+ r, r/);
+  assert.match(notice(none, { outdated: 1, autoRestart: false }).line, /restart it with Cmd \+ r, r/);
 });
 
 test('this checkout installed with npm ci counts as current', { skip: !fs.existsSync(path.join(ROOT, 'node_modules', '.package-lock.json')) }, () => {

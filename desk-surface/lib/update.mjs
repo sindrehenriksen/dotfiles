@@ -234,8 +234,10 @@ export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u
   const parts = [...applies];
   if (holder) parts.push(`holder: every session restarts, losing a turn in progress or a pending prompt (${s.busy ? `${s.busy} busy now` : 'none busy now'})`);
   if (s.outdated) {
-    const n = `${s.outdated} session${s.outdated > 1 ? 's' : ''}`;
-    parts.push(`Claude Code${s.installed ? ` ${s.installed}` : ''}: ${n} out of date, ${s.autoRestart === false ? `restart each with ${keys.restart}` : `each restarts on its own when idle`}`);
+    const many = s.outdated > 1;
+    const n = `${s.outdated} session${many ? 's' : ''}`;
+    const how = s.autoRestart === false ? `restart ${many ? 'them' : 'it'} with ${keys.restart}` : many ? 'restart on their own when idle' : 'restarts on its own when idle';
+    parts.push(`Claude Code${s.installed ? ` ${s.installed}` : ''}: ${n} out of date, ${how}`);
   }
   if (!parts.length) return null;
   // Said only when the automatic apply would take all of it (auto, below).
