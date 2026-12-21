@@ -5,6 +5,10 @@
 local M = {}
 
 function M.setup()
+	-- In every buffer, not only the notes: what the desk surface hosting
+	-- this nvim needs to restart it once its config changes.
+	require("desk.surface").setup()
+
 	local review = require("desk.review")
 	local annotate = require("desk.annotate")
 	local hotkey = require("desk.hotkey")
