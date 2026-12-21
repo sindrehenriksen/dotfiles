@@ -408,7 +408,10 @@ type_prompt() { # session id
 	}
 	until_s=$((SECONDS + WAIT))
 	until at_prompt || [ "$SECONDS" -ge "$until_s" ]; do sleep "$POLL"; done
-	if at_prompt && desk_surface keys --id "$pdesk" --data "$(jq -cn --arg s "$prompt"$'\r' '$s')" < /dev/null > /dev/null 2>&1; then
+	# Text and Enter go as two writes: in one, a long text arrives as a paste
+	# and the Enter becomes a line break in the box.
+	if at_prompt && desk_surface keys --id "$pdesk" --data "$(jq -cn --arg s "$prompt" '$s')" < /dev/null > /dev/null 2>&1 \
+		&& sleep 1 && desk_surface keys --id "$pdesk" --data '"\r"' < /dev/null > /dev/null 2>&1; then
 		say "typed the prompt"
 	else
 		say "the prompt was not typed (not idle at an empty prompt within ${WAIT}s)"
