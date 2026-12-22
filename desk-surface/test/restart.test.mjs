@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker, noteShown, NOTE_MS } from '../lib/restart.mjs';
+import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker, noteShown, NOTE_MS, losses, keysOf, unseen, parseLosses, queuedMessages, armText } from '../lib/restart.mjs';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-')));
 const HOUR = 3600000;
@@ -25,9 +25,8 @@ test('an automatic restart takes a session idle for the idle time, off the stage
   assert.equal(autoBlock({ ...s, cardState: 'working' }, rec, opts), 'not idle (working)');
   assert.equal(autoBlock({ ...s, typedAt: now - 60000 }, rec, opts), 'used within the idle time');
   assert.equal(autoBlock(s, { unsentAt: now - 60000 }, opts), 'used within the idle time');
-  // However long it has sat there: the restart puts back letters only.
-  for (const unsent of ['see [Image #70] here', 'see [Image\n#70]', '[Pasted text #33 +3 lines]']) assert.equal(autoBlock(s, { ...rec, unsent }, opts), 'an image or a long paste is unsent');
-  assert.equal(autoBlock(s, { ...rec, unsent: 'the image is fine' }, opts), null);
+  // However long it has sat there.
+  assert.equal(autoBlock(s, rec, { ...opts, lost: ['[Pasted text #33 +3 lines]'] }), 'unsent and would not come back: [Pasted text #33 +3 lines]');
 });
 
 test('the last look before the signal: picked up after the pass chose it, it is left alone', () => {
@@ -51,6 +50,56 @@ test('a graceful exit waits out the longest restart', () => {
 test('the resume runs in its directory, on its seat, with the flags it carries', () => {
   assert.equal(resumeCommand({ cwd: "/w/it's", seat: '/h/.claude-work', flags: "--model 'haiku'", sessionId: 'u1' }), `cd '/w/it'\\''s' && CLAUDE_CONFIG_DIR='/h/.claude-work' claude --model 'haiku' --resume 'u1'`);
   assert.equal(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1' }), `cd '/w' && CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
+  // One that never sent a message has nothing to resume.
+  assert.match(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', hasTranscript: false }), / claude --session-id 'u1'$/);
+});
+
+const said = parseLosses(['version: 1 running, 2 installed', 'loses: agents\tagent-a agent-b\t2 subagents active, last write 4s ago (one; two)', 'loses: shell\t42\ta shell command it runs (pid 42)', 'loses: status\tbusy\t', ''].join('\n'));
+
+test('what a restart would lose is named, all of it', () => {
+  assert.deepEqual(said.reasons, ['version: 1 running, 2 installed']);
+  const all = losses({ state: 'permission', tool: 'Bash', queued: 2, lost: ['[Pasted text #1 +4 lines]'], said: said.said });
+  assert.deepEqual(all.map((l) => l.text), ['the turn in progress, at a permission prompt for Bash', '2 queued messages', '2 subagents active, last write 4s ago (one; two)', 'a shell command it runs (pid 42)', '[Pasted text #1 +4 lines] in its draft']);
+  assert.deepEqual(losses({ state: 'idle' }), []);
+  assert.deepEqual(losses({ state: 'choice' }).map((l) => l.text), ['the question it asks']);
+  assert.match(losses({ state: 'other', cut: true })[0].text, /too tall/);
+  assert.match(losses({ state: 'other', reason: 'dialog not recognised' })[0].text, /dialog not recognised/);
+  // The spinner of a session whose turn is over and whose subagent is not.
+  assert.deepEqual(losses({ state: 'waiting', said: said.said }).map((l) => l.text), said.said.filter((x) => x.text).map((x) => x.text));
+  assert.deepEqual(losses({ state: 'waiting' }), losses({ state: 'working' }));
+  // A status nothing else explains is not passed over.
+  assert.match(losses({ state: 'idle', said: [{ kind: 'status', which: 'busy', text: '' }] })[0].text, /busy/);
+});
+
+test('a second press restarts over what the first named, and nothing else', () => {
+  const turn = losses({ state: 'working' });
+  assert.deepEqual(unseen(turn, []), turn);
+  assert.deepEqual(unseen(turn, keysOf(turn)), []);
+  assert.deepEqual(unseen(losses({ state: 'idle' }), keysOf(turn)), []);
+  // The turn stops at a prompt, starts another agent, or gets a message.
+  for (const now of [{ state: 'permission' }, { state: 'choice' }, { state: 'working', queued: 1 }, { state: 'working', said: said.said }]) assert.equal(unseen(losses(now), keysOf(turn)).length, 1, JSON.stringify(now));
+  // Its next shell command is the same turn's; one with no turn on is new.
+  const shell = [{ kind: 'shell', which: '7', text: 'x' }];
+  assert.deepEqual(unseen(losses({ state: 'working', said: shell }), keysOf(turn)), []);
+  assert.equal(unseen(losses({ state: 'idle', said: shell }), keysOf(turn)).length, 1);
+});
+
+test('the first press words the key and the losses first', () => {
+  const all = losses({ state: 'working' });
+  assert.equal(armText({ name: 'notes', reasons: said.reasons }), 'Restart notes? r restarts, its draft kept · Esc cancels · version: 1 running, 2 installed');
+  assert.equal(armText({ name: 'notes', losses: all }), 'Restart notes? r restarts anyway, losing the turn in progress · Esc cancels · nothing in it is stale');
+  assert.match(armText({ name: 'notes', losses: all, fresh: all }), /^Not restarted: notes would now lose the turn in progress · r restarts anyway · Esc cancels$/);
+  const more = losses({ state: 'working', queued: 1 });
+  assert.match(armText({ name: 'notes', losses: more, fresh: unseen(more, keysOf(all)) }), /would now lose 1 queued message · r restarts anyway, losing the turn in progress too · Esc/);
+  assert.equal(armText({ name: 'notes', refused: 'why' }), 'Not restarting notes: why · r checks again · Esc cancels');
+});
+
+test('messages queued behind a turn are counted from the transcript, this process\'s only', () => {
+  const op = (operation, content, t = 20) => JSON.stringify({ type: 'queue-operation', operation, content, timestamp: new Date(t).toISOString() });
+  const text = ['cut"queue-operation"', op('enqueue', 'old', 5), op('enqueue', 'a'), op('enqueue', 'b'), op('enqueue', '<task-notification>x'), op('remove', 'b')];
+  assert.equal(queuedMessages(text.join('\n'), 10), 1);
+  assert.equal(queuedMessages([...text, op('dequeue')].join('\n'), 10), 0);
+  assert.equal(queuedMessages([...text, op('popAll')].join('\n'), 10), 0);
 });
 
 test('the marker is private, and never written into a directory others can enter', () => {

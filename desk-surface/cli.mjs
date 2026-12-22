@@ -45,8 +45,11 @@
 //   cli.mjs restart --dir D (--id X | --session SID) [--force]
 //                                               end its claude, which the terminal's
 //                                               shell resumes in place, unsent
-//                                               text put back; --force over
-//                                               subagents still running
+//                                               text put back; refused, saying
+//                                               why, while it would lose a turn, a
+//                                               question, running subagents or
+//                                               part of its draft: --force
+//                                               restarts over those
 //   cli.mjs where  --dir D --session SID        whether the desk hosts that
 //                                               Claude Code session: prints
 //                                               `<desk id>\t<running|stopped>`,

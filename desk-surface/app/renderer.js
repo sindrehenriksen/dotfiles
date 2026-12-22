@@ -801,18 +801,14 @@ function droppedNote(id) {
 // the stage's head, which keeps its height, so nothing moves.
 let saidTimer = null;
 function moveLine() {
-  // A move and a restart act on the terminal typed in (lib/desk.mjs, focusedId).
+  // A move acts on the terminal typed in (lib/desk.mjs, focusedId).
   const focused = d.typing ?? d.stage;
   if (d.moving) {
     const c = cards.get(focused);
     return `<span class="say asking">Move <b>${esc(c?.name || focused)}</b> to: press a place's number · Esc cancels</span>`;
   }
-  if (d.armed === 'restart') {
-    const c = cards.get(focused);
-    return `<span class="say asking">Restart <b>${esc(c?.name || focused)}</b> (${esc(d.armedText || '')}): r restarts, text kept · Esc cancels</span>`;
-  }
-  // The main process words an update and the holder's confirmation whole.
-  if (d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
+  // The main process words these whole.
+  if (d.armed === 'restart' || d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
   if (left <= 0) return '';
   clearTimeout(saidTimer);
@@ -1164,7 +1160,17 @@ function fit(el) {
   }
   el.classList.remove('fitting');
 }
-const fitHead = () => fit($('stage-head'));
+// What an armed key asks is never cut either: too long for the head, it
+// hangs under it, over the stage's first rows, on as many lines as it needs.
+function fitHead() {
+  const el = $('stage-head');
+  const asking = el.querySelector('.say.asking');
+  asking?.classList.remove('under');
+  fit(el);
+  if (!asking || asking.scrollWidth <= asking.clientWidth) return;
+  asking.classList.add('under');
+  fit(el);
+}
 const fitCardHeads = () => {
   for (const h of $('places').querySelectorAll('.card .h')) fit(h);
 };

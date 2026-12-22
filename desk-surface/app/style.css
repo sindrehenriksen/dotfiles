@@ -158,6 +158,8 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 #stage-head { white-space: nowrap; }
 #stage-head .say { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-size: 12px; }
 #stage-head .say.asking { color: var(--ask); font-weight: 500; }
+#stage-head { position: relative; }
+#stage-head .say.asking.under { position: absolute; z-index: 5; top: 100%; right: -1px; max-width: 100%; margin: 0; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--ask); border-radius: 0 0 6px 6px; background: var(--card); white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
 /* While its parts are fitted (app/renderer.js, fitHead), what is being
    done takes its whole width, so what does not fit shows as overflow. */
 #stage-head.fitting .say, .h.fitting > * { flex-shrink: 0; }

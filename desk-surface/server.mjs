@@ -39,6 +39,7 @@ import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
 import * as restarts from './lib/restart.mjs';
+import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
@@ -139,6 +140,10 @@ let staged = null;
 // there, as on the stage.
 let typing = null;
 const records = restore.load(dir);
+// Copies of the images in a draft on its way back (keepImages).
+const draftsDir = path.join(dir, 'drafts');
+// Copies no record waits on, left by a server that died before it could.
+for (const id of fs.existsSync(draftsDir) ? fs.readdirSync(draftsDir) : []) if (!records[id]?.kept) drafts.drop(path.join(draftsDir, id));
 const saveRecords = () => restore.save(dir, records);
 const notesFile = editors.notesFile(dir);
 const hooksDir = path.join(dir, 'hooks');
@@ -386,7 +391,11 @@ async function recipe(s, kind, params) {
   for (const step of plan.steps) {
     if (step.expect) {
       screen = await settle(s, step.quietMs ?? 250, 3000, sentAt);
-      const check = step.expect(claude.classify(screen), screen);
+      let check = step.expect(claude.classify(screen), screen);
+      for (const end = Date.now() + (step.withinMs ?? 0); check !== true && Date.now() < end; ) {
+        screen = await settle(s, step.quietMs ?? 250, 1000);
+        check = step.expect(claude.classify(screen), screen);
+      }
       if (check !== true) {
         return { ok: false, refused: true, step: step.name, reason: check, before, at: screen, steps };
       }
@@ -511,6 +520,7 @@ function claudeArrived(s, rec, seen) {
   // A restore resumes it in a fresh shell in its terminal, with launch.json's
   // arguments, as `open` would.
   const args = launches.viaShell(rec.file, [...launches.config(dir).args, '--resume', seen.sid]).args;
+  dropImages(rec);
   Object.assign(rec, { kind: 'claude', editing: null, sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
   Object.assign(s, { kind: 'claude', editorPid: null, claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
   log('claude-arrived', { id: s.id, sessionId: seen.sid });
@@ -524,6 +534,7 @@ function claudeLeft(s) {
   log('claude-left', { id: s.id, sessionId: rec?.sessionId ?? null });
   Object.assign(s, { kind: 'shell', hook: null, screenState: null, cardState: null, stale: null, claudePid: null, claudeSeen: false, goneSince: null, endedAt: null, lastCache: null, hookOff: 0 });
   fs.writeFileSync(path.join(hooksDir, `${s.id}.ndjson`), '', { mode: 0o600 });
+  if (rec) dropImages(rec);
   if (rec) Object.assign(rec, { kind: 'shell', sessionId: null, seat: null, transcript: null, args: ['-l', '-i'], shell: null, restartDir: null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null });
   saveRecords();
 }
@@ -1044,22 +1055,44 @@ async function restoreOne(rec) {
     return { ...out, how: `reopened ${path.basename(rec.editing.file)}`, asks, upMs: Date.now() - t0 };
   }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
+  // Before the new process starts, which may write over them.
+  const images = rec.unsent ? keepImages(rec, text) : (rec.kept ?? {});
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
   const launch = { id: rec.id, kind: 'claude', ...launches.relaunch(rec, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
   startedRecord(rec.id, launch, meta);
   log('restore-spawn', { id: rec.id, how: out.how });
-  return { ...out, ...(await backToBox(sessions.get(rec.id), text, 60000, t0)) };
+  return { ...out, ...(await backToBox(sessions.get(rec.id), text, images, 60000, t0)) };
 }
 
+// The images a draft holds (lib/draft.mjs), copied while Claude Code's own
+// files are the ones it shows: { N: file }, kept on the record until the
+// draft is back in its box, a new session takes the terminal or it closes.
+function keepImages(rec, text) {
+  if (!text) return {};
+  const images = drafts.keep(drafts.find(text, drafts.imageDir(rec)), path.join(draftsDir, rec.id));
+  rec.kept = Object.keys(images).length ? images : null;
+  return images;
+}
+function dropImages(rec) {
+  if (!rec.kept) return;
+  drafts.drop(path.join(draftsDir, rec.id));
+  rec.kept = null;
+}
+// What of a session's saved draft a restart could not bring back now.
+const draftLost = (rec) => (rec.unsent ? drafts.lost(rec.unsent, drafts.find(rec.unsent, drafts.imageDir(rec))) : []);
+
 // A session just started or resumed: waits for its prompt box, then puts
-// `text` back. Text that does not make it back is kept apart from what the
+// the draft `text` back with its `images`, what cannot come back marked in
+// its place. A draft that does not make it back is kept apart from what the
 // box holds now, which the saver keeps current, and shown on the card.
-// Returns { restored, reason, upMs, textMs } (restored null when there was
-// none), timed from `t0`.
-async function backToBox(s, text, waitMs, t0 = Date.now()) {
+// Returns { restored, reason, lost, upMs, textMs } (restored null when there
+// was none), timed from `t0`.
+async function backToBox(s, text, images, waitMs, t0 = Date.now()) {
   const keep = (ok, reason) => {
-    records[s.id].unrestored = ok ? null : text;
+    const rec = records[s.id];
+    rec.unrestored = ok ? null : text;
+    if (ok) dropImages(rec);
     saveRecords();
     if (!ok) log('restore-text-kept', { id: s.id, reason });
   };
@@ -1075,9 +1108,10 @@ async function backToBox(s, text, waitMs, t0 = Date.now()) {
       return { reason, upMs };
     }
     if (!text) return { restored: null, upMs };
-    const r = await runRecipe(s, 'restore', { text });
+    const r = await runRecipe(s, 'restore', { text: drafts.marked(text, images), images });
     keep(r.ok, r.reason);
-    return { restored: r.ok, ...(r.ok ? {} : { reason: r.reason }), upMs, textMs: Date.now() - t0 };
+    const lost = drafts.lost(text, images);
+    return { restored: r.ok, ...(r.ok ? (lost.length ? { lost } : {}) : { reason: r.reason }), upMs, textMs: Date.now() - t0 };
   } finally {
     s.restoring = false;
   }
@@ -1321,8 +1355,8 @@ function staleRun(rec, args) {
     });
   });
 }
-async function stale(rec, sid, { check = false, known = '' } = {}) {
-  const r = await staleRun(rec, [...(check ? ['--check'] : []), sid, ...(known ? [known] : [])]);
+async function stale(rec, sid, known = '') {
+  const r = await staleRun(rec, [sid, ...(known ? [known] : [])]);
   return { code: r.code, reasons: r.out.split('\n').filter(Boolean), why: r.why };
 }
 
@@ -1336,7 +1370,7 @@ async function checkStale() {
     if (s.kind !== 'claude' || s.exited || !rec?.seat || s.cardState !== 'idle') continue;
     if (s.staleAt && Date.now() - s.staleAt < every) continue;
     s.staleAt = Date.now();
-    const r = await stale(rec, rec.sessionId, { known: s.stale?.all.join('\n') });
+    const r = await stale(rec, rec.sessionId, s.stale?.all.join('\n'));
     if ([0, 3, 4, 5].includes(r.code)) {
       if (r.reasons.join('\n') !== (s.stale?.all ?? []).join('\n')) log('stale', { id: s.id, reasons: r.reasons });
       s.stale = { reasons: restarts.deskReasons(r.reasons), all: r.reasons, code: r.code };
@@ -1344,20 +1378,84 @@ async function checkStale() {
   }
 }
 
-// Restarts one Claude Code session in place: refused unless it is idle at
-// its prompt and session-stale.sh's checks pass (nothing running in it, no
-// subagents unless forced, nothing scheduled in the process, flags a resume
-// can carry); then its box text is saved and its claude process gets
-// SIGTERM, as restart-session.sh sends. In a terminal only claude
-// ends: the shell that started it through the `claude` function resumes it
-// there, from a marker left for it (lib/restart.mjs), and keeps its jobs,
-// variables and history. A terminal whose pty is claude itself (one started
-// before terminals stayed, a measurement's) ends with it and is
-// started again (restoreOne). Either way the text is put back. From the
-// last look until the session is back nothing typed reaches the terminal, and
-// how much was dropped is logged. One at a time.
+// What a session is doing and what its box holds, for a restart: the
+// screen's reading where it says more than the hooks' idle, but for a
+// spinner after the turn's end was reported, which waits for background
+// work (`waiting`). A draft no box
+// shows (a dialog is up, or it is too tall) is the one last read.
+async function look(s, rec) {
+  // A turn's output never goes quiet, so it is read as it stands, and again
+  // where that caught it half drawn.
+  let c;
+  for (let i = 0; i < 4; i++) {
+    c = claude.classify(await settle(s, 250, 500));
+    if (c.state !== 'other' || c.cut) break;
+  }
+  const { state } = track(s, c);
+  const waiting = c.state === 'working' && s.hook?.state === 'idle';
+  return { state: waiting ? 'waiting' : state === 'idle' || state === 'exited' ? c.state : state, tool: s.hook?.tool ?? null, reason: c.reason ?? null, cut: !!c.cut, text: c.box ? c.box.text : (rec.unsent ?? '') };
+}
+
+// The messages queued behind a turn (restarts.queuedMessages), with this
+// claude process.
+function queuedIn(rec, pid) {
+  try {
+    const since = JSON.parse(fs.readFileSync(path.join(rec.seat, 'sessions', `${pid}.json`), 'utf8')).startedAt;
+    const size = fs.statSync(rec.transcript).size;
+    const buf = Buffer.alloc(Math.min(size, 1024 * 1024));
+    const fd = fs.openSync(rec.transcript, 'r');
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    fs.closeSync(fd);
+    return restarts.queuedMessages(buf.toString('utf8'), since);
+  } catch {
+    return 0;
+  }
+}
+
+// Whether a session can be restarted, and all a restart would lose now:
+// { refused } when nothing could resume it, else { losses, reasons, said,
+// pid, command }, the losses from the screen, the hooks, the transcript and
+// session-stale.sh (restarts.losses). Changes nothing.
+async function examine(s) {
+  const rec = records[s.id];
+  if (s.kind !== 'claude' || !rec) return { refused: 'not a Claude Code session' };
+  if (s.exited) return { refused: 'not running' };
+  followSessionIds();
+  const pid = s.claudePid;
+  if (!pid) return { refused: 'no claude process under its pty' };
+  const [r, f, now] = await Promise.all([staleRun(rec, ['--losses', rec.sessionId]), s.terminal ? staleRun(rec, ['--flags', String(pid), rec.cwd]) : null, look(s, rec)]);
+  if (r.code !== 0) return { refused: r.code === 1 ? r.why : `session-stale.sh: ${r.why || `exit ${r.code}`}` };
+  let command = null;
+  if (s.terminal) {
+    const by = `/exit it and type \`claude --resume ${rec.sessionId}\` once, and restarts work from then on`;
+    if (!rec.shell || !rec.restartDir) return { refused: `no shell is known to resume it (not started through the \`claude\` function, or before restarts kept the shell): ${by}` };
+    const parent = claude.processTable().find((p) => p.pid === pid)?.ppid;
+    if (parent !== rec.shell) return { refused: `its claude (pid ${pid}) is not a child of the shell that started it (pid ${rec.shell}): ${by}` };
+    if (f.code !== 0) return { refused: f.why || `session-stale.sh --flags: exit ${f.code}` };
+    command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId, hasTranscript: fs.existsSync(rec.transcript) });
+  }
+  const { reasons, said } = restarts.parseLosses(r.out);
+  const lost = drafts.lost(now.text, drafts.find(now.text, drafts.imageDir(rec)));
+  return { losses: restarts.losses({ ...now, lost, queued: queuedIn(rec, pid), said }), reasons: restarts.deskReasons(reasons), said, pid, command };
+}
+
+// Restarts one Claude Code session in place (examine says whether it can
+// be). It is refused while that would lose something not in `agreed`, the
+// keys of what the owner has been shown (restarts.losses), unless forced;
+// `fresh` then says what. Then its draft and the draft's images are saved
+// and its claude process gets SIGTERM, as restart-session.sh sends, mid-turn
+// too: the transcript holds each finished step, so the resumed session has
+// the turn up to there, a call with no result shown as interrupted. In a
+// terminal only claude ends: the shell that started it through the `claude`
+// function resumes it there, from a marker left for it (lib/restart.mjs),
+// and keeps its jobs, variables and history. A terminal whose pty is claude
+// itself (one started before terminals stayed, a measurement's) ends with it
+// and is started again (restoreOne). Either way the draft is put back. From
+// the last look until the session is back nothing typed reaches the
+// terminal, and how much was dropped is logged. One at a time.
 const restarting = new Set();
-async function restartSession(s, { force = false, auto = null, pickedAt = null } = {}) {
+const BUSY_ELSEWHERE = 'another restart is under way';
+async function restartSession(s, { force = false, agreed = [], auto = null, pickedAt = null } = {}) {
   const t = Date.now();
   const rec = records[s.id];
   const out = (r) => {
@@ -1369,45 +1467,33 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
     if (r.outcome !== 'refused') saveRecords();
     return r;
   };
-  if (s.kind !== 'claude' || !rec) return out({ outcome: 'refused', why: 'not a Claude Code session' });
-  if (s.exited) return out({ outcome: 'refused', why: 'not running' });
-  if (restarting.size) return out({ outcome: 'refused', why: 'another restart is under way' });
+  if (restarting.size) return out({ outcome: 'refused', why: BUSY_ELSEWHERE });
   restarting.add(s.id);
   try {
-    const idle = async () => {
-      const c = claude.classify(await settle(s));
-      const { state } = track(s, c);
-      return c.state === 'idle' && state === 'idle' ? c : `not idle (${state === 'idle' ? c.state : state})`;
+    const x = await examine(s);
+    if (x.refused) return out({ outcome: 'refused', why: x.refused });
+    const { pid, command, reasons } = x;
+    const over = (losses) => {
+      const fresh = force ? [] : restarts.unseen(losses, agreed);
+      return fresh.length ? out({ outcome: 'refused', why: `it would lose ${restarts.lossText(fresh)}; --force restarts over it`, losses, fresh, reasons }) : null;
     };
-    let c = await idle();
-    if (typeof c === 'string') return out({ outcome: 'refused', why: c });
-    followSessionIds();
-    const pid = s.claudePid;
-    if (!pid) return out({ outcome: 'refused', why: 'no claude process under its pty' });
-    const check = await stale(rec, rec.sessionId, { check: true });
-    if (check.code === 1 && !/no transcript/.test(check.why)) return out({ outcome: 'refused', why: check.why });
-    if (check.code === 5 && !force) return out({ outcome: 'refused', why: `${check.why}; force restarts over them` });
-    if (![0, 1, 3, 5].includes(check.code)) return out({ outcome: 'refused', why: `session-stale.sh: ${check.why || `exit ${check.code}`}` });
-    let command = null;
-    if (s.terminal) {
-      const by = `/exit it and type \`claude --resume ${rec.sessionId}\` once, and restarts work from then on`;
-      if (!rec.shell || !rec.restartDir) return out({ outcome: 'refused', why: `no shell is known to resume it (not started through the \`claude\` function, or before restarts kept the shell): ${by}` });
-      const parent = claude.processTable().find((p) => p.pid === pid)?.ppid;
-      if (parent !== rec.shell) return out({ outcome: 'refused', why: `its claude (pid ${pid}) is not a child of the shell that started it (pid ${rec.shell}): ${by}` });
-      const f = await staleRun(rec, ['--flags', String(pid), rec.cwd]);
-      if (f.code !== 0) return out({ outcome: 'refused', why: f.why || `session-stale.sh --flags: exit ${f.code}` });
-      command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId });
-    }
+    const no = over(x.losses);
+    if (no) return no;
     // Again, as close to the signal as it gets: the checks took a moment.
-    c = await idle();
-    if (typeof c === 'string') return out({ outcome: 'refused', why: `${c} (since the first look)` });
+    const now = await look(s, rec);
     if (auto) {
-      const why = restarts.autoBlock(s, rec, { staged, typing, now: Date.now(), idleMs: settings().idleMs, pickedAt });
+      const why = restarts.autoBlock(s, rec, { staged, typing, now: Date.now(), idleMs: settings().idleMs, pickedAt, lost: draftLost(rec) });
       if (why) return out({ outcome: 'refused', why: `${why} (at the last look)` });
+    }
+    const images = keepImages(rec, now.text);
+    const late = over(restarts.losses({ ...now, lost: drafts.lost(now.text, images), queued: queuedIn(rec, pid), said: x.said }));
+    if (late) {
+      dropImages(rec);
+      return late;
     }
     // Set in the same tick as the last look, so no keystroke falls between.
     s.hold = { since: Date.now(), keys: 0, chars: 0 };
-    rec.unsent = c.box.text;
+    rec.unsent = now.text;
     rec.unsentAt = Date.now();
     saveRecords();
     let marker = null;
@@ -1415,10 +1501,14 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
       try {
         marker = restarts.writeMarker({ dir: rec.restartDir, shellPid: rec.shell, claudePid: pid, sessionId: rec.sessionId, command });
       } catch (e) {
+        dropImages(rec);
         return out({ outcome: 'refused', why: `could not leave the resume for its shell: ${e.message}` });
       }
     }
-    const unmark = () => marker && fs.rmSync(marker, { force: true });
+    const unmark = () => {
+      if (marker) fs.rmSync(marker, { force: true });
+      dropImages(rec);
+    };
     try {
       process.kill(pid, 'SIGTERM');
     } catch (e) {
@@ -1432,7 +1522,7 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
     }
     const stopMs = Date.now() - t;
     let r;
-    if (command) r = await resumedInShell(s, rec, pid, marker, command);
+    if (command) r = await resumedInShell(s, rec, pid, marker, command, images);
     else {
       for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
       r = s.exited ? await restoreOne(rec) : { reason: `its pty outlived claude (pid ${pid})` };
@@ -1441,7 +1531,7 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
     // is kept on its card (backToBox).
     const ok = !r.refused && !r.error && (!r.reason || r.restored === false);
     if (ok && auto) rec.autoRestart = { at: Date.now(), reason: auto };
-    return out({ outcome: ok ? 'restarted' : 'failed', why: r.refused || r.error || r.reason, reasons: check.reasons, stopMs, upMs: r.upMs, textBack: r.restored ?? null, how: r.how });
+    return out({ outcome: ok ? 'restarted' : 'failed', why: r.refused || r.error || r.reason, reasons, stopMs, upMs: r.upMs, textBack: r.restored ?? null, lost: r.lost, how: r.how });
   } finally {
     if (s.hold) {
       if (s.hold.keys) log('restart-typing-dropped', { id: s.id, keys: s.hold.keys, chars: s.hold.chars, ms: Date.now() - s.hold.since });
@@ -1454,7 +1544,7 @@ async function restartSession(s, { force = false, auto = null, pickedAt = null }
 // After a restart's signal in a terminal: the terminal's shell takes the
 // marker and runs the resume; then the new claude, on the same session,
 // reaches its prompt box and gets its text back.
-async function resumedInShell(s, rec, oldPid, marker, command) {
+async function resumedInShell(s, rec, oldPid, marker, command, images) {
   const t0 = Date.now();
   for (let i = 0; i < LIMITS.pickupMs / 250 && fs.existsSync(marker); i++) await sleep(250);
   if (fs.existsSync(marker)) {
@@ -1469,7 +1559,7 @@ async function resumedInShell(s, rec, oldPid, marker, command) {
   }
   if (!pid) return { reason: `the resume started no claude under its shell within ${LIMITS.readyMs / 1000} s` };
   Object.assign(s, { claudePid: pid, claudeAt: Date.now(), startingAt: Date.now() });
-  return { how: 'resumed in its shell', ...(await backToBox(s, rec.unsent || '', LIMITS.readyMs - (Date.now() - t0), t0)) };
+  return { how: 'resumed in its shell', ...(await backToBox(s, rec.unsent || '', images, LIMITS.readyMs - (Date.now() - t0), t0)) };
 }
 
 // Restarts, on its own, one session that is worth it and that nobody is
@@ -1489,7 +1579,7 @@ async function autoRestart() {
   for (const s of sessions.values()) {
     const rec = records[s.id];
     if (s.kind !== 'claude' || s.exited || !rec || !s.stale?.reasons.length || s.stale.code === 5) continue;
-    if (restarts.autoBlock(s, rec, { staged, typing, now, idleMs: set.idleMs })) continue;
+    if (restarts.autoBlock(s, rec, { staged, typing, now, idleMs: set.idleMs, lost: draftLost(rec) })) continue;
     if (rec.autoRestart?.at && now - rec.autoRestart.at < AUTO_AGAIN_MS) continue;
     if (rec.autoTriedAt && now - rec.autoTriedAt < set.idleMs) continue;
     rec.autoTriedAt = now;
@@ -1563,7 +1653,7 @@ async function restartEditor(s, { auto = null } = {}) {
   };
   if (s.kind !== 'editor' || !rec) return out({ outcome: 'refused', why: 'not an editor' });
   if (s.exited) return out({ outcome: 'refused', why: 'not running' });
-  if (restarting.size) return out({ outcome: 'refused', why: 'another restart is under way' });
+  if (restarting.size) return out({ outcome: 'refused', why: BUSY_ELSEWHERE });
   restarting.add(s.id);
   try {
     const why = await editorBlock(s, { auto: !!auto });
@@ -1848,7 +1938,20 @@ async function handle(sock, msg) {
       case 'restart': {
         const s = get(resolveId(msg));
         if (s.kind === 'editor') return reply({ result: await restartEditor(s) });
-        return reply({ result: await restartSession(s, { force: !!msg.force }) });
+        return reply({ result: await restartSession(s, { force: !!msg.force, agreed: msg.agreed }) });
+      }
+      case 'restart-check': {
+        // A restart's first press: { refused } or { losses, reasons }.
+        const s = get(resolveId(msg));
+        if (restarting.size) return reply({ result: { refused: BUSY_ELSEWHERE } });
+        if (s.kind === 'editor') {
+          const why = await editorBlock(s, { auto: false });
+          return reply({ result: why ? { refused: why } : { losses: [], reasons: s.configChanged ? [`${s.configChanged.files.join(', ')} changed since it started`] : [] } });
+        }
+        const t0 = Date.now();
+        const { refused, losses, reasons } = await examine(s);
+        log('restart-check', { id: s.id, ms: Date.now() - t0, refused, losses: losses && restarts.keysOf(losses) });
+        return reply({ result: refused ? { refused } : { losses, reasons } });
       }
       case 'spawn': {
         const launch = { id: msg.id, kind: msg.kind, file: msg.file, args: msg.args, cwd: msg.cwd, env: msg.env, cols: msg.cols, rows: msg.rows };
@@ -1977,6 +2080,7 @@ async function handle(sock, msg) {
         const s = get(msg.id);
         if (records[msg.id]) {
           records[msg.id].closed = Date.now();
+          dropImages(records[msg.id]);
           saveRecords();
         }
         log('close', { id: msg.id, kind: s.kind, running: !s.exited });

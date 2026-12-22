@@ -13,6 +13,9 @@
 //       unsentAt        when that was read
 //       unrestored      saved text a restore could not put back; kept
 //                       until one does
+//       kept            copies of the images the draft on its way back
+//                       holds, { N: file } (lib/draft.mjs), in
+//                       <state dir>/drafts/<id>, until it is back
 //       file, args      what was started
 //       env             { set, unset }: how its environment differed from
 //                       a fresh login shell's base (sessionEnv), names
@@ -128,7 +131,7 @@ export function account(results, records) {
     const dir = rec.kind === 'shell' && rec.cwd ? ` (${path.basename(rec.cwd)})` : '';
     const asks = r.asks ? ` (asks: ${r.asks})` : '';
     back.push(`${name} ${where}${dir}${r.restored === true ? ' (text put back)' : ''}${asks}`);
-    const parts = [lostOf(rec), r.restored === false ? 'unsent text, kept on its card' : null].filter(Boolean);
+    const parts = [lostOf(rec), r.restored === false ? 'unsent text, kept on its card' : null, r.lost?.length ? `${r.lost.join(', ')} in its draft` : null].filter(Boolean);
     if (parts.length) lost.push(`${name}: ${parts.join(' and ')}`);
   }
   if (!back.length && !notBack.length) return running.length ? `nothing to bring back: ${running.join(', ')} ${running.length === 1 ? 'was' : 'were'} running` : 'nothing to bring back';

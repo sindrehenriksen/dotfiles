@@ -20,7 +20,9 @@
 # Usage: restart-session.sh [--force] <session-id>
 #   --force (or $RESTART_SESSION_FORCE set) restarts over running subagents,
 #   which end with the session: the second press of the restart hotkey, once
-#   the first has shown them. Every other refusal below stands.
+#   the first has shown them. Every other refusal below stands. For a
+#   session the desk hosts it restarts over a turn, a question and lost
+#   parts of the draft too (desk-surface/README.md, restarting a session).
 #
 # Refused, with nothing done: an id that is not a full session UUID; a
 # session that is not live, or that two processes hold; the session running

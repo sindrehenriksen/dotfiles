@@ -31,7 +31,8 @@
 //                            terminal too, and never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the session typed in, in place; the first
-//                            press shows why it is worth it, Esc cancels
+//                            press shows what that would lose and why it
+//                            is worth it, Esc cancels
 //   Cmd + u, then u          take in new desk code (cli.mjs update): the
 //                            window and the server, never the holder; the
 //                            first press shows what it would restart

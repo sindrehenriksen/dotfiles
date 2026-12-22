@@ -24,26 +24,111 @@ export const deskReasons = (reasons = []) => reasons.filter((r) => !/^shell:/.te
 // How long each part of a restart may take (server.mjs, restartSession).
 // Their sum bounds a restart, which a graceful server exit waits out, and
 // the update that asked for that exit waits a little longer.
-export const LIMITS = { settleMs: 3000, checkMs: 30000, stopMs: 15000, pickupMs: 10000, readyMs: 60000, textMs: 30000 };
+export const LIMITS = { settleMs: 3000, checkMs: 30000, stopMs: 15000, pickupMs: 10000, readyMs: 60000, textMs: 60000 };
 export const RESTART_MAX_MS = 2 * LIMITS.settleMs + 3 * LIMITS.checkMs + LIMITS.stopMs + LIMITS.pickupMs + LIMITS.readyMs + LIMITS.textMs;
 export const EXIT_WAIT_MS = RESTART_MAX_MS + 30000;
 
-// Unsent text goes back as the letters on the screen, so an image or a
-// long paste, which the prompt box shows as a placeholder and claude holds
-// in memory, would come back as the placeholder alone.
-export const holdsAttachment = (text) => /\[(Image|Pasted\s+text)\s+#\d+/.test(text ?? '');
+// Everything a restart would lose now, as [{ text, keys }]: `text` says it,
+// and `keys` tell it from what comes later (unseen, below). `state` is the
+// session's (lib/claude.mjs, cardState), or `waiting` with its turn over and
+// its spinner on for background work, `tool` the one a permission prompt
+// is for, `cut` a draft too tall for its box to be read, `lost` the parts
+// of the draft that cannot come back (lib/draft.mjs), `queued` how many
+// messages wait for the turn to end, and `said` the losses
+// session-stale.sh names. A turn runs shell commands one after another, so
+// while one is on they are named but never new.
+export function losses({ state, tool = null, reason = null, cut = false, lost = [], queued = 0, said = [] }) {
+  const out = [];
+  // Waiting for something nothing here names: taken for a turn.
+  if (state === 'waiting') state = said.some((x) => x.kind === 'agents' || x.kind === 'shell') ? 'idle' : 'working';
+  const turn = ['working', 'permission', 'choice'].includes(state);
+  if (state === 'working') out.push({ text: 'the turn in progress', keys: ['turn'] });
+  if (state === 'permission') out.push({ text: `the turn in progress, at a permission prompt${tool ? ` for ${tool}` : ''}`, keys: ['turn', 'permission'] });
+  if (state === 'choice') out.push({ text: 'the question it asks', keys: ['turn', 'choice'] });
+  if (queued) out.push({ text: `${queued} queued message${queued === 1 ? '' : 's'}`, keys: Array.from({ length: queued }, (_, i) => `queued ${i + 1}`) });
+  for (const { kind, which, text } of said) {
+    if (kind === 'agents') out.push({ text, keys: which.split(' ').map((a) => `agent ${a}`) });
+    else if (kind === 'shell') out.push({ text, keys: turn ? [] : [`shell ${which}`] });
+    else if (kind === 'scheduled') out.push({ text, keys: [`scheduled ${which}`] });
+  }
+  if (cut) out.push({ text: 'its draft, too tall to be read whole (what was last read of it goes back)', keys: ['cut'] });
+  else if (!turn && state !== 'idle') out.push({ text: `what its screen shows (${reason ?? state})`, keys: ['screen'] });
+  if (lost.length) out.push({ text: `${lost.join(', ')} in its draft`, keys: lost.map((l) => `draft ${l}`) });
+  // A status none of these explains: something runs that nothing here reads.
+  const status = said.find((x) => x.kind === 'status');
+  if (status && !out.length) out.push({ text: `what it is doing (its status is ${status.which})`, keys: ['status'] });
+  return out;
+}
+
+export const keysOf = (all) => all.flatMap((l) => l.keys);
+
+// What of `now`'s losses the owner had not been told of when they agreed
+// to lose `agreed` (its keys).
+export const unseen = (now, agreed = []) => now.filter((l) => l.keys.some((k) => !agreed.includes(k)));
+
+export const lossText = (all) => all.map((l) => l.text).join('; ');
+
+// session-stale.sh --losses' output, as { reasons, said }.
+export function parseLosses(out) {
+  const reasons = [];
+  const said = [];
+  for (const line of out.split('\n').filter(Boolean)) {
+    const m = /^loses: (\w+)\t([^\t]*)\t(.*)$/.exec(line);
+    if (m) said.push({ kind: m[1], which: m[2], text: m[3] });
+    else reasons.push(line);
+  }
+  return { reasons, said };
+}
+
+// How many messages typed during a turn wait for it to end, from the
+// transcript's tail (JSONL; the first line may be cut): what was queued
+// since `since` (the process's start; an earlier one's are gone) and not
+// taken off. Claude Code queues its own task notifications there too.
+export function queuedMessages(text, since = 0) {
+  let queue = [];
+  for (const line of text.split('\n')) {
+    if (!line.includes('"queue-operation"')) continue;
+    let r;
+    try {
+      r = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (r.type !== 'queue-operation' || !(Date.parse(r.timestamp) >= since)) continue;
+    const content = typeof r.content === 'string' ? r.content : null;
+    if (r.operation === 'enqueue') queue.push(content);
+    else if (r.operation === 'popAll') queue = [];
+    else if (r.operation === 'dequeue' || r.operation === 'remove') {
+      const i = content == null ? 0 : queue.indexOf(content);
+      queue.splice(i < 0 ? 0 : i, 1);
+    }
+  }
+  return queue.filter((c) => !c?.startsWith('<task-notification')).length;
+}
+
+// What the window says at a restart's first press, and again when the
+// second would lose something the first did not name. The key and the losses lead, so
+// a narrow head cuts the reasons and never them.
+export function armText({ name, refused = null, losses: all = [], fresh = [], reasons = [] }) {
+  if (refused) return `Not restarting ${name}: ${refused} · r checks again · Esc cancels`;
+  const why = reasons.length ? reasons.join('; ') : 'nothing in it is stale';
+  const rest = all.filter((l) => !fresh.includes(l) && !fresh.some((f) => f.text === l.text));
+  if (fresh.length) return `Not restarted: ${name} would now lose ${lossText(fresh)} · r restarts anyway${rest.length ? `, losing ${lossText(rest)} too` : ''} · Esc cancels`;
+  if (all.length) return `Restart ${name}? r restarts anyway, losing ${lossText(all)} · Esc cancels · ${why}`;
+  return `Restart ${name}? r restarts, its draft kept · Esc cancels · ${why}`;
+}
 
 // Why an automatic restart must not touch this session now, or null: it is
-// on the stage or typed into from its card, its turn or screen is not idle, or it was typed in or its
-// box changed within the idle time, or its box holds an image or a long
-// paste. With `pickedAt` (the moment the pass
-// chose it), typing or a box change since then also stops it, however
-// short: the last look before the signal.
-export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt = null }) {
+// on the stage or typed into from its card, its turn or screen is not idle,
+// or it was typed in or its box changed within the idle time, or its box
+// holds something that would not come back (`lost`, lib/draft.mjs). With
+// `pickedAt` (the moment the pass chose it), typing or a box change since
+// then also stops it, however short: the last look before the signal.
+export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt = null, lost = [] }) {
   if (s.id === staged) return 'on the stage';
   if (s.id === typing) return 'typed into from its card';
   if (s.cardState !== 'idle' || s.screenState !== 'idle') return `not idle (${s.cardState === 'idle' ? s.screenState : s.cardState})`;
-  if (holdsAttachment(rec?.unsent)) return 'an image or a long paste is unsent';
+  if (lost.length) return `unsent and would not come back: ${lost.join(', ')}`;
   const touched = Math.max(s.typedAt ?? 0, rec?.unsentAt ?? 0);
   if (pickedAt != null && touched > pickedAt) return 'typed in since it was picked';
   const quietSince = Math.max(s.cardSince ?? now, touched, s.meta?.startedAt ?? 0, s.claudeAt ?? 0);
@@ -62,9 +147,11 @@ export const noteShown = (note, now = Date.now()) => (note?.at != null && now - 
 // directory, on its seat, through the `claude` function (which picks the
 // account from the seat and adds the desk's plugin again), with the flags
 // claude was started with that a resume carries (session-stale.sh --flags).
-// tab_resume_command in claude/desk-lib/tab-resume.sh is the same line.
-export function resumeCommand({ cwd, seat, flags, sessionId }) {
-  return `cd ${quote(cwd)} && CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}--resume ${quote(sessionId)}`;
+// tab_resume_command in claude/desk-lib/tab-resume.sh is the same line. A
+// session that never sent a message has no transcript to resume and starts
+// again under its id.
+export function resumeCommand({ cwd, seat, flags, sessionId, hasTranscript = true }) {
+  return `cd ${quote(cwd)} && CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}${hasTranscript ? '--resume' : '--session-id'} ${quote(sessionId)}`;
 }
 
 // Writes the marker the function looks for: `<dir>/<shell pid>`, holding

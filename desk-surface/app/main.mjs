@@ -51,7 +51,7 @@ import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
-import { RESTART_MAX_MS } from '../lib/restart.mjs';
+import { RESTART_MAX_MS, LIMITS, armText, keysOf, lossText } from '../lib/restart.mjs';
 import { logger, logFile, pageNote } from '../lib/log.mjs';
 import { hourCycle } from '../lib/clock.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
@@ -562,6 +562,7 @@ function logKey(input, a) {
 }
 
 function onInput(event, input) {
+  if (input.type === 'keyDown') pressedAt = Date.now();
   if (input.type === 'keyDown' && chord(input) && shownKind === 'done') {
     typedAt = Date.now();
     updateLine();
@@ -586,6 +587,13 @@ function act(a, via) {
     return typeInto(a.place);
   }
   const again = d.armedAgain;
+  // A restart acts on what its first press has shown, and only once it has:
+  // before that, and after a refusal, the letter restarts nothing.
+  if (a.type === 'restart' && restartArm?.id !== desk.focusedId(d)) return armRestart();
+  if (a.type === 'restart' && (!restartArm.ready || Date.now() - restartArm.shownAt < UNREAD_MS)) {
+    log('key', { action: 'restart', what: restartArm.refused ? 'check-again' : 'still-checking', via });
+    return restartArm.refused ? armRestart() : undefined;
+  }
   const skip = a.type === 'cycle' ? untypable() : undefined;
   const next = desk.apply(d, skip ? { ...a, skip, column } : a);
   // When it was said, so the page shows each saying for a moment.
@@ -788,9 +796,11 @@ async function armed(what) {
   }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
-    if (!c || (c.kind !== 'claude' && c.kind !== 'editor')) return hold('only a Claude Code session or an editor restarts');
-    if (c.kind === 'editor') return hold(c.configChanged ? `why: ${c.configChanged.files.join(', ')} changed since it started` : 'its config is unchanged; it would restart anyway');
-    return hold(c.stale ? `why: ${c.stale.join('; ')}` : 'nothing stale; it would restart anyway');
+    if (!c || (c.kind !== 'claude' && c.kind !== 'editor')) {
+      restartArm = null;
+      return hold('Only a Claude Code session or an editor restarts');
+    }
+    return armRestart();
   }
   if (what === 'holder') {
     const s = counts();
@@ -823,15 +833,57 @@ function holderConfirmed(again) {
   runUpdate({ holder: true });
 }
 
-async function restartFocused() {
+// A restart waiting for its letter: { id, name, keys, ready, refused,
+// shownAt }, `keys` what its first press said a restart would lose
+// (lib/restart.mjs, losses). A letter pressed before the words had been on
+// screen UNREAD_MS was not an answer to them.
+let restartArm = null;
+const UNREAD_MS = 400;
+let pressedAt = 0;
+
+// A restart's first press: asks the server what a restart would lose, which
+// takes a second or so, and says it. The letter does nothing until then.
+async function armRestart() {
   const id = desk.focusedId(d);
   const name = lastCards.find((x) => x.id === id)?.name || id;
-  say(`restarting ${name}…`);
+  const mine = (restartArm = { id, name, keys: [], ready: false, refused: false });
+  hold(`Restart ${name}? Checking what it would lose…`);
+  let x;
   try {
-    const r = await server.request({ op: 'restart', id }, RESTART_MAX_MS + 10000);
+    const r = await server.request({ op: 'restart-check', id }, 2 * LIMITS.checkMs + 10000);
+    x = r.ok ? r.result : { refused: r.error };
+  } catch (e) {
+    x = { refused: e.message };
+  }
+  // Cancelled, or pressed again, meanwhile.
+  if (restartArm !== mine || d.armed !== 'restart') return;
+  showRestart(mine, x);
+}
+
+function showRestart(mine, x) {
+  Object.assign(mine, { refused: !!x.refused, ready: !x.refused, keys: keysOf(x.losses ?? []), shownAt: Date.now() });
+  restartArm = mine;
+  update({ ...d, armed: 'restart', armedText: armText({ name: mine.name, ...x }) });
+}
+
+// The second press: restarts over what the first one said. Something new to
+// lose since then is said, and the restart waits for the letter once more;
+// where the owner has pressed anything meanwhile it is only said, since
+// their next letter may be meant for the terminal.
+async function restartFocused() {
+  const mine = restartArm;
+  const { id, name, keys } = mine;
+  restartArm = null;
+  say(`restarting ${name}…`);
+  const t0 = Date.now();
+  try {
+    const r = await server.request({ op: 'restart', id, agreed: keys }, RESTART_MAX_MS + 10000);
     const x = r.ok ? r.result : { outcome: 'failed', why: r.error };
-    const secs = x.ms ? ` in ${(x.ms / 1000).toFixed(1)} s` : '';
-    say(x.outcome === 'restarted' ? `${name} restarted${secs}${x.textBack ? ', unsent text put back' : ''}` : `restart ${x.outcome}: ${x.why}`);
+    if (x.fresh?.length && pressedAt <= t0 && !d.armed && desk.focusedId(d) === id) return showRestart(mine, x);
+    if (x.fresh?.length) return say(`${name} not restarted: it would also lose ${lossText(x.fresh)}`);
+    const secs = ` in ${((Date.now() - t0) / 1000).toFixed(1)} s`;
+    const draft = x.textBack ? `, unsent text put back${x.lost?.length ? ` but for ${x.lost.join(', ')}` : ''}` : x.textBack === false ? ', its unsent text kept on its card' : '';
+    say(x.outcome === 'restarted' ? `${name} restarted${secs}${draft}` : `restart ${x.outcome}: ${x.why}`);
   } catch (e) {
     say(`restart failed: ${e.message}`);
   }
