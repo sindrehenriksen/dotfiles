@@ -1,6 +1,7 @@
 {
   "cleanupPeriodDays": 120,
   "env": {
+    "CLAUDE_CODE_HORIZONTAL_SCROLL": "0",
     "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "150000"
   },
   "permissions": {
