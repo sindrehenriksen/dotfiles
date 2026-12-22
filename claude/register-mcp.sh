@@ -16,20 +16,24 @@ command -v jq > /dev/null 2>&1 || { echo "register-mcp: jq is not installed, ski
 
 # Playwright: pinned, since an unpinned npx fetches whatever the registry
 # serves at each launch (the dependency-updates sweep moves it). It runs
-# Playwright's own Chrome for Testing, never Google Chrome, and closes it
-# after 10 idle minutes. The path pins the browser revision this version's
-# playwright expects (1259 for 0.0.87): bump both together, and install the
-# browser with the playwright the MCP ships:
+# with no window (--headless), on a profile of its own, and closes after 10
+# idle minutes.
+# On macOS it runs Playwright's own Chrome for Testing, never Google Chrome
+# (the browser skill has why). The path pins the browser revision this
+# version's playwright expects (1259 for 0.0.87): bump both together, and
+# install the browser with the playwright the MCP ships:
 #   npx -y playwright@1.66.0-alpha-2026-12-10 install chromium
+# On Linux it runs the installed Google Chrome: Ubuntu's AppArmor denies a
+# downloaded Chrome its sandbox, so Chrome for Testing does not start there.
 case "$(uname)" in
 	Darwin) chrome="$HOME/Library/Caches/ms-playwright/chromium-1259/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" ;;
-	Linux) chrome="$HOME/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome" ;;
+	Linux) chrome="/opt/google/chrome/chrome" ;;
 	*)
-		echo "register-mcp: no Chrome for Testing path for $(uname), skipped" >&2
+		echo "register-mcp: no Chrome path for $(uname), skipped" >&2
 		exit 0
 		;;
 esac
-playwright_args=(-y @playwright/mcp@0.0.87 --executable-path "$chrome" --idle-timeout 600000)
+playwright_args=(-y @playwright/mcp@0.0.87 --headless --executable-path "$chrome" --idle-timeout 600000)
 
 dirs=("$@")
 if [ "${#dirs[@]}" -eq 0 ]; then

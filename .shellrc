@@ -29,6 +29,9 @@ fi
 # a week (linux/claude-tmp.conf). macOS's temp dir is already on disk.
 if ! $IS_MAC; then
     export CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
+    # Ubuntu's AppArmor denies a downloaded Chrome its sandbox, so
+    # agent-browser runs the installed one, headless and on its own profile.
+    export AGENT_BROWSER_EXECUTABLE_PATH=/opt/google/chrome/chrome
 fi
 
 # PATH - user local bin

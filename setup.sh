@@ -116,12 +116,11 @@ chmod 600 ~/.secrets.env
 # edit ~/.secrets.env
 
 #### Browser automation (agent-browser)
-# if mac
+# if mac, with its own browser
 brew install agent-browser
-# if linux
-npm install -g agent-browser@0.45.1
-# both: install browser binary
 agent-browser install
+# if linux: runs the installed Google Chrome (.shellrc has why)
+npm install -g agent-browser@0.45.1
 
 #### Claude Code
 # Use the official installer, not `brew install --cask claude-code`: the cask
