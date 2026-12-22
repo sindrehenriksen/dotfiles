@@ -38,8 +38,7 @@ read-only lookups are not rounds and may run alongside.
 
 **Say which tier and effort you are running at, chosen before the
 job starts.** The choice is the owner's. How to pick, and which
-model is the strong tier (Fable 5.2, paced by its own weekly
-allowance), are in `execution`, "Model and effort choice".
+model is the strong tier (Opus 5.6), are in `execution`, "Model and effort choice".
 
 ## Long-lived sessions
 

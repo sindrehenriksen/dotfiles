@@ -12,7 +12,7 @@ Three-column layout (browser | terminals | nvim tabs) — design in `docs/window
 
 ## Agent CLIs
 
-- [ ] Re-tune for Opus 5.5, what is still open. Method and findings are in `docs/agent-setup-retune.md`. Open: subagent effort levels, which were not measured — the move of well-specified Opus-class jobs to `medium` gets checked around mid-November 2026, comparing rework and tokens of medium against high subagent jobs with `claude/claude-usage-baseline`, which records effort per call; and whether the provider's advisor tool would earn its place beside the question path.
+- [ ] Re-tune for Opus 5.6 and Sonnet 5.6 (tier rule changed 2026-12-22 on the provider's figures), from 2027-01-11 once there are a few weeks of use. Method and earlier findings are in `docs/agent-setup-retune.md`. Measure: rework on implementation given to Sonnet 5.6, and medium against high effort on Opus 5.6, with `claude/claude-usage-baseline`, which records effort per call; and whether the provider's advisor tool would earn its place beside the question path.
 - [ ] Decide whether agent-workflow nvim keymaps are worth adding (`<leader>dv` for DiffviewOpen, etc.) or if the defaults are fine
 
 ## Verification
