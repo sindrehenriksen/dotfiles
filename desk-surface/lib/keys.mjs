@@ -20,6 +20,10 @@
 //   Cmd + Return             the card typed into becomes the second stage,
 //                            its card taking the column; on either stage,
 //                            that ends (lib/desk.mjs, toggleSecond)
+//   Cmd + Shift + Return     the card typed into goes on the stage; on the
+//                            stage, the one staged before comes back; with
+//                            a second stage, the two trade (lib/desk.mjs,
+//                            swap)
 //   Cmd + m, then place key  move the terminal typed in (the card typed
 //                            into, else the staged one) to that place, trading
 //                            with whoever holds it: like the Hammerspoon
@@ -73,8 +77,9 @@ export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 // (KeyM on Dvorak and QWERTY alike) is taken by no menu of the window and
 // by no Hammerspoon hotkey. Rebinding the move is this line.
 export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
-// The second stage, by the physical Return, as the pin key is.
+// The second stage and, with Shift, the stage key: a pair on Return.
 export const SECOND_KEY = { label: 'Cmd + Return', code: 'Enter' };
+export const STAGE_KEY = { label: 'Cmd + Shift + Return', code: 'Enter' };
 // Restart and update arm the way a move does, Cmd + a letter, and act on
 // that letter pressed again alone: the first press shows what would happen
 // in the stage's head. A restart that would lose something takes the whole
@@ -90,12 +95,10 @@ export const HOLDER_KEY = 'h';
 // The close arms on the first press and acts on the same chord again.
 export const NEW_KEY = 't';
 export const CLOSE_KEY = 'w';
-// The pin and the stage key are Caps chords, which come from Hammerspoon
-// rather than as presses (app/main.mjs, capsKey): Caps + Return, the one
-// used most, and Caps + Shift + Return. Named here for the strip and the
-// stage's head.
+// The pin key is a Caps chord, which comes from Hammerspoon rather than as a
+// press (app/main.mjs, capsKey). Named here for the strip and the stage's
+// head.
 export const PIN_KEY = { label: 'Caps + Return' };
-export const STAGE_KEY = { label: 'Caps + Shift + Return' };
 // Caps + b: the 🔔 on the terminal typed in, put on by hand or taken off.
 export const MARK_KEY = { label: 'Caps + b' };
 // Caps + p, from any app: the notes' review of staged suggestions, in the
@@ -136,6 +139,7 @@ function bound(input, moving, armed) {
   if (cmd && letter(input) === CLOSE_KEY) return { type: 'arm', what: 'close' };
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
   if (cmd && code === SECOND_KEY.code) return { type: 'second' };
+  if (meta && shift && !ctrl && !opt && code === STAGE_KEY.code) return { type: 'swap' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;

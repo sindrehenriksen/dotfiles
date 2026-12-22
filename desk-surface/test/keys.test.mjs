@@ -192,6 +192,14 @@ test('Cmd + Return is the second stage\'s key, and ends a waiting move or armed 
   assert.equal(chord(second), 'Cmd + Return');
 });
 
+test('Cmd + Shift + Return is the stage key', () => {
+  const stage = down('Enter', { meta: true, shift: true, key: 'Enter' });
+  assert.deepEqual(action(stage), { type: 'swap' });
+  assert.deepEqual(action({ ...stage, type: 'keyUp' }), { type: 'none' });
+  assert.equal(action(down('Enter', { meta: true, shift: true, control: true, key: 'Enter' })), null);
+  assert.equal(chord(stage), 'Shift + Cmd + Return');
+});
+
 test('Return, plain or with other modifiers, reaches the terminal', () => {
   assert.equal(action(down('Enter', { key: 'Enter' })), null);
   assert.equal(action(down('Enter', { control: true, key: 'Enter' })), null);

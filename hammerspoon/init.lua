@@ -1710,8 +1710,8 @@ end
 --   Hold + c/g/l/r/z/f/w → launch or focus an app
 --   Hold + p             → the desk surface's notes review, from any app
 --                          (DeskKeys.review above)
---   Hold + (Shift +) Return, in the desk surface only → its pin, its stage
---                          key (DeskKeys above); elsewhere Return
+--   Hold + Return, in the desk surface only → its pin (DeskKeys above), and
+--                          nothing with Shift; elsewhere Return
 --   Hold + b, in the desk surface only → its 🔔 on the terminal typed in,
 --                          on or off; elsewhere b
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
@@ -1760,8 +1760,9 @@ local function desk_review() DeskKeys.review() end
 hold_actions[hs.keycodes.map["p"]] = desk_review
 
 -- Return and b are the layer's only in the desk, so they are looked up as
--- they are pressed: Caps + Return the pin, Caps + Shift + Return the stage
--- key, Caps + b the 🔔 mark. A held one repeats none of them.
+-- they are pressed: Caps + Return the pin, Caps + b the 🔔 mark. A held one
+-- repeats neither. Return with Shift as well is taken and does nothing: it
+-- is no key of the desk's, and passed on it would type a newline.
 local return_kc = hs.keycodes.map["return"]
 local mark_kc = hs.keycodes.map["b"]
 local function has_shift(mods)
@@ -1770,7 +1771,9 @@ local function has_shift(mods)
   end
   return false
 end
-local function desk_return(mods) DeskKeys.press(has_shift(mods) and "stage" or "open") end
+local function desk_return(mods)
+  if not has_shift(mods) then DeskKeys.press("open") end
+end
 local function desk_mark() DeskKeys.press("bell") end
 local function hold_action(kc)
   if kc == return_kc then return DeskKeys.target() and desk_return or nil end

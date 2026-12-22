@@ -45,7 +45,7 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY,ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
@@ -665,8 +665,6 @@ function reviewKey() {
 //                        Hammerspoon moves the window focus instead
 //   { key: 'open' }      Caps + Return: pin or unpin the card typed into
 //                        (lib/desk.mjs, keepOpen)
-//   { key: 'stage' }     Caps + Shift + Return: the stage key (lib/desk.mjs,
-//                        swap)
 //   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
 //                        and the cards a step west or east (lib/layout.mjs)
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
@@ -728,7 +726,7 @@ function capsKey(m) {
     act({ type: 'height', dir: m.dir === 'south' ? 1 : -1 }, 'caps');
     return { ok: true, done: true };
   }
-  const plain = { open: { type: 'pin' }, stage: { type: 'swap' }, bell: { type: 'mark' } }[m?.key];
+  const plain = { open: { type: 'pin' }, bell: { type: 'mark' } }[m?.key];
   if (plain) {
     act(plain, 'caps');
     return { ok: true, done: true };

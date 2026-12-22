@@ -306,7 +306,7 @@ export function remember(was, next) {
   return next.stage !== was.stage && was.stage != null ? { ...next, back: was.stage } : next;
 }
 
-// Caps + Shift + Return, the stage key: the card typed into goes on the
+// Cmd + Shift + Return, the stage key: the card typed into goes on the
 // stage, and the typing with it; on the stage, the terminal staged before
 // comes back (remember), so a second press undoes the first. With a second
 // stage, a press on either stage trades the two.
@@ -314,7 +314,7 @@ export function swap(d) {
   const id = d.typing ?? secondOf(d);
   if (id != null) return { ...onStage(d, id), typing: null };
   if (d.back != null && d.back !== d.stage && d.slots.includes(d.back)) return { ...d, stage: d.back, typing: null };
-  return { ...d, said: 'Caps + Shift + Return stages the card typed into; nothing was on the stage before this one' };
+  return { ...d, said: 'Cmd + Shift + Return stages the card typed into; nothing was on the stage before this one' };
 }
 
 export function cancel(d) {

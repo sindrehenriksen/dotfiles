@@ -1150,8 +1150,7 @@ socket_connects = false
 chord(kc.s)
 assert_eq("a socket that refuses the connection: the window focus", "East", focused_moves[1])
 
--- Caps + (Shift +) Return: the desk's pin and stage key, and Return as
--- before anywhere else.
+-- Caps + Return: the desk's pin, and Return as before anywhere else.
 local RET = kc["return"]
 reset()
 front = desk_app
@@ -1166,7 +1165,7 @@ tap(F18, true)
 tap(RET, true, { shift = true })
 tap(RET, false, { shift = true })
 tap(F18, false)
-assert_eq("Caps + Shift + Return in the desk asks for the stage key", '{"key":"stage","pid":4242}\n', sockets[1] and sockets[1].sent[1])
+assert_eq("Caps + Shift + Return in the desk asks for nothing", 0, #sockets)
 assert_eq("...typing nothing", 0, #typed)
 
 reset()

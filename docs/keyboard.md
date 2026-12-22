@@ -29,7 +29,7 @@ Tap for Escape, hold as a modifier. Held:
 
 - `h` / `t` / `n` / `s` — move focus west / north / south / east, across screens. In the desk surface's window, between its terminals first, and out of it at its edges (`desk-surface/README.md`, Keys).
 - one letter per app — jump to it, launching if needed.
-- `Return` and `Shift+Return`, in the desk surface only — its pin and its stage key; Return anywhere else.
+- `Return`, in the desk surface only — its pin; Return anywhere else.
 - `b`, in the desk surface only — its 🔔 on the terminal typed into; `b` anywhere else (macOS).
 - `p`, from any app — the desk surface's notes review of staged suggestions, the desk brought forward (macOS; `desk-surface/README.md`, Keys).
 - `Shift` + `h` / `t` / `n` / `s`, in the desk surface only — its split left / right and the card's height less / more; anywhere else, the same as without Shift.
