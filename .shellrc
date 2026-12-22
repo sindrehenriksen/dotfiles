@@ -204,6 +204,13 @@ __claude-run() {
             prev=$arg
         done
         [ -n "$has" ] || set -- --plugin-dir "$DESK_SURFACE_PLUGIN" "$@"
+        # Its editor (Ctrl+G) is the desk's script, which hands a draft over
+        # for a restart and is the owner's own editor otherwise
+        # (desk-surface/draft-editor.sh).
+        if [ -x "${DESK_SURFACE_EDITOR:-}" ] && [ "${VISUAL:-}" != "$DESK_SURFACE_EDITOR" ]; then
+            local -x __DESK_OWNER_VISUAL=${VISUAL:-}
+            local -x VISUAL=$DESK_SURFACE_EDITOR
+        fi
     fi
     local desk_config desk_state desk_mark
     __desk-instance "$account"

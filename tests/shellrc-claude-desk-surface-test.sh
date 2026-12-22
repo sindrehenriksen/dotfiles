@@ -25,7 +25,7 @@ trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/home" "$ROOT/bin"
 cat > "$ROOT/bin/claude" << 'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*"
+if [ -n "${SHOW:-}" ]; then printf '%s\n%s\n' "${VISUAL:-}" "${__DESK_OWNER_VISUAL:-}"; else printf '%s\n' "$*"; fi
 STUB
 chmod +x "$ROOT/bin/claude"
 
@@ -38,6 +38,7 @@ in_shell() {
 }
 
 PLUGIN="/state dir/plugin"
+EDITOR_SCRIPT="$HERE/../desk-surface/draft-editor.sh"
 for sh in bash zsh; do
 	command -v "$sh" > /dev/null || { echo "skipped: no $sh"; continue; }
 	echo "=== $sh ==="
@@ -56,6 +57,15 @@ b" "$(in_shell "$sh" 'claude-personal a; claude-work b')"
 		"--settings /p.json -p hi" "$(in_shell "$sh" 'claude -p hi' DESK_SURFACE_PLUGIN="$PLUGIN" CLAUDECODE=1)"
 	assert_eq "$sh: an empty DESK_SURFACE_PLUGIN is no desk" \
 		"--settings /p.json a" "$(in_shell "$sh" 'claude a' DESK_SURFACE_PLUGIN=)"
+
+	# The desk's editor (desk-surface/draft-editor.sh) stands in for the
+	# owner's in that claude only, which gets to know what it stands in for.
+	assert_eq "$sh: in a desk slot, claude's editor is the desk's, the shell's is not" \
+		"$EDITOR_SCRIPT|my nvim|my nvim" "$(in_shell "$sh" 'export VISUAL="my nvim"; claude; echo "$VISUAL${__DESK_OWNER_VISUAL:-}"' DESK_SURFACE_PLUGIN="$PLUGIN" DESK_SURFACE_EDITOR="$EDITOR_SCRIPT" SHOW=1 | tr '\n' '|' | sed 's/|$//')"
+	assert_eq "$sh: ...a restart's resume line that names it already keeps the owner's" \
+		"$EDITOR_SCRIPT|my nvim" "$(in_shell "$sh" '__DESK_OWNER_VISUAL="my nvim" VISUAL="$DESK_SURFACE_EDITOR" claude' DESK_SURFACE_PLUGIN="$PLUGIN" DESK_SURFACE_EDITOR="$EDITOR_SCRIPT" SHOW=1 | tr '\n' '|' | sed 's/|$//')"
+	assert_eq "$sh: ...and outside the desk the editor is the owner's" \
+		"my nvim|" "$(in_shell "$sh" 'export VISUAL="my nvim"; claude' SHOW=1 | tr '\n' '|' | sed 's/|$//')"
 done
 
 echo
