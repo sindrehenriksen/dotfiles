@@ -3,9 +3,10 @@
 // column on the right, its cards top to bottom as drawn. Pure; the window
 // process asks it (app/main.mjs, capsKey).
 //
-//   from the stage   east: the card typed into last, while it is still a
-//                    card, else the card level with the stage's middle (the
-//                    page measures it), else the column's first
+//   from the stage   east: the second stage when there is one, else the
+//                    card typed into last, while it is still a card, else
+//                    the card level with the stage's middle (the page
+//                    measures it), else the column's first
 //   from a card      west: the stage; north, south: the card above, below
 //
 // Anything else is an edge: the stage's west, north and south, the column's
@@ -17,7 +18,7 @@
 // The cards are in place order, less the staged terminal's entry and those
 // that cannot take typing (`skip`), as Ctrl + Tab steps through them
 // (lib/desk.mjs, cardsInOrder).
-import { cardsInOrder } from './desk.mjs';
+import { cardsInOrder, secondOf } from './desk.mjs';
 
 export const DIRS = ['west', 'north', 'south', 'east'];
 
@@ -27,6 +28,8 @@ export function goTarget(d, dir, { skip = [], level = null, last = null, shown =
   const at = d.typing != null ? cards.indexOf(d.typing) : -1;
   if (d.typing == null || at < 0) {
     if (dir !== 'east' || !cards.length) return null;
+    const two = secondOf(d);
+    if (cards.includes(two)) return two;
     if (cards.includes(last)) return last;
     return cards.includes(level) ? level : cards[0];
   }

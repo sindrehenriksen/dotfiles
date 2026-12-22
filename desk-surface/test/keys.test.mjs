@@ -182,11 +182,21 @@ test('Ctrl + c, and Cmd + c and Cmd + v, are never the window\'s: the stage gets
   assert.deepEqual(action(down('KeyI', { control: true, key: 'c' }), { moving: true }), { type: 'cancel', pass: true });
 });
 
-test('Return with any modifiers reaches the terminal', () => {
+test('Cmd + Return is the second stage\'s key, and ends a waiting move or armed key', () => {
+  const second = down('Enter', { meta: true, key: 'Enter' });
+  assert.deepEqual(action(second), { type: 'second' });
+  assert.deepEqual(action(second, { moving: true }), { type: 'second' });
+  assert.deepEqual(action(second, { armed: 'close' }), { type: 'second' });
+  assert.deepEqual(action({ ...second, type: 'keyUp' }), { type: 'none' });
+  assert.deepEqual(action({ ...second, isAutoRepeat: true }), { type: 'none' });
+  assert.equal(chord(second), 'Cmd + Return');
+});
+
+test('Return, plain or with other modifiers, reaches the terminal', () => {
   assert.equal(action(down('Enter', { key: 'Enter' })), null);
   assert.equal(action(down('Enter', { control: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { control: true, shift: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { shift: true, key: 'Enter' })), null);
-  assert.equal(action(down('Enter', { meta: true, key: 'Enter' })), null);
+  assert.equal(action(down('Enter', { meta: true, alt: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { control: true, shift: true, alt: true, key: 'Enter' })), null);
 });

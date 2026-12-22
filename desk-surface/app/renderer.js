@@ -735,7 +735,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, secondKey, pinKey,markKey, reviewKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -745,6 +745,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `click a card: type there`,
     `${esc(stageKey)}: to the stage, again: back`,
     `Ctrl + (Shift +) Tab: next / previous`,
+    `${esc(secondKey)}: second stage on / off`,
     `${esc(move.label)}, ${N}: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
@@ -758,7 +759,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     ...armed,
     `${N}: the key whose Shift gives a place's number`,
   ];
-  const at = [0, 1, 4, 5, 6, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...(reviewKey ? [6.8] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
+  const at = [0, 1, 4, 5, 6, 5.2, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...(reviewKey ? [6.8] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
   $('strip').innerHTML = entries
     .map((html, need) => ({ html, need }))
     .sort((x, y) => at[x.need] - at[y.need])
@@ -1003,12 +1004,12 @@ function draftStart(text) {
 // hollow (▽) the card typed into while unpinned, open only while the
 // typing is in it. Shown while the pointer is over the card, and always on
 // a pinned card and the card typed into. A pinned card shows its head alone
-// while the notes review takes the column (lib/desk.mjs, expanded), still
-// marked pinned.
-function foldMark(place, open, chosen, typing) {
+// while another takes the column (lib/desk.mjs, taking), still marked
+// pinned. The second stage's is pinned by being it, and a click ends it.
+function foldMark(place, open, chosen, typing, second) {
   const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
   const folded = chosen && !open && !typing;
-  const tipText = typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while the notes review has the column: click to close' : open ? 'open: click to close' : 'closed: click to open';
+  const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card has the column: click to unpin' : open ? 'open: click to close' : 'closed: click to open';
   const mark = typing && !chosen ? '▽' : open || chosen ? '▼' : '▶';
   return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
 }
@@ -1021,7 +1022,7 @@ function foldMark(place, open, chosen, typing) {
 // for a card rather than a screen. It sits over the card rather than in
 // it, so a closed card's head-sized box shows it whole, and takes no
 // pointer and never the focus.
-const PIN_WORDS = { pinned: 'Pinned: stays open', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
+const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free',unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
 const PIN_NOTE_MS = 2000;
 let pinShown = null;
 let pinTimer = null;
@@ -1191,8 +1192,9 @@ function draw() {
     const cls = ['card'];
     const c = cards.get(id);
     // A height given with Caps + Shift + t/n, half as much again per step
-    // (lib/desk.mjs, height): style.css multiplies a card's share by it.
-    const grow = d.heights?.[id] ? String(1.5 ** d.heights[id]) : '';
+    // (lib/desk.mjs, height): style.css multiplies a card's share by it. A
+    // card with the column to itself has all of it.
+    const grow = d.heights?.[id] && !deskLib?.alone(d, id) ?String(1.5 ** d.heights[id]) : '';
     const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
@@ -1214,9 +1216,11 @@ function draw() {
     // gone with the holder has no screen to show, and shows what it said.
     const open = isOpen(id);
     const screen = open && c.state !== 'gone';
-    const chosen = d.open.includes(id);
+    const folded = !open && !!deskLib?.taking(d);
+    const second = d.second === id;
+    const chosen = second || d.open.includes(id);
     cls.push(open ? 'open' : 'closed');
-    if (deskLib?.expanded(d) === id) cls.push('expanded');
+    if (second) cls.push('second');
     if (typing) cls.push('typing');
     if (typing && d.moving) cls.push('moving');
     // A "now" that changed is caught by the eye once, its two flashes
@@ -1237,8 +1241,8 @@ function draw() {
       : c.stale
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
-    const st = typing ? 'typing here' : LABEL[c.state] || c.state;
-    const fold = foldMark(place, open, chosen, typing);
+    const st = `${second ? 'second stage · ' : ''}${typing ? 'typing here' : LABEL[c.state] || c.state}`;
+    const fold = foldMark(place, open, chosen, typing, second);
     if (c.kind === 'shell' || c.kind === 'editor') {
       const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
       const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${configMark(c)}${fold}</div>`;
@@ -1246,10 +1250,11 @@ function draw() {
     }
     const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${seatMark(c, 2)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}${esc(warmFor(c))}</span>${fold}</div>`;
     // One line at most, its whole text in a tip on hover. A screen says
-    // what its last message was and what it does now.
-    const last = screen ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
+    // what its last message was and what it does now, and a card folded by
+    // another that has the column leaves it the room.
+    const last = screen || folded ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
     const now = open && !screen ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
-    return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${note}`, screen);
+    return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${folded ? '' : note}`, screen);
   });
   // A column that changed is measured at once, so a live view shows the
   // rows that fit it from its first frame, and the ptys take their new

@@ -120,7 +120,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .st { margin-left: auto; color: var(--dim); font-size: 12px; }
 .needs .st { color: var(--ask); }
 .sl { display: inline-block; min-width: 1.6em; padding: 0 4px; text-align: center; border-radius: 4px; background: #2f353d; color: var(--fg); font: 600 12px/1.5 var(--font); }
-.staged .sl, #stage-head .sl { background: var(--stage); color: #000; }
+.staged .sl, .second .sl, #stage-head .sl { background: var(--stage); color: #000; }
 .t { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .t .k { color: var(--dim); }
 .now, .last { -webkit-line-clamp: 1; }

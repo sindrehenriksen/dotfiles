@@ -15,7 +15,11 @@
 //                            it is, the staged one first, then the cards
 //                            by place (lib/desk.mjs, step); nothing is
 //                            staged (the owner's Left Ctrl and Left Shift
-//                            taps send these through Hammerspoon)
+//                            taps send these through Hammerspoon). With a
+//                            second stage, back and forth between the two
+//   Cmd + Return             the card typed into becomes the second stage,
+//                            its card taking the column; on either stage,
+//                            that ends (lib/desk.mjs, toggleSecond)
 //   Cmd + m, then place key  move the terminal typed in (the card typed
 //                            into, else the staged one) to that place, trading
 //                            with whoever holds it: like the Hammerspoon
@@ -69,6 +73,8 @@ export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 // (KeyM on Dvorak and QWERTY alike) is taken by no menu of the window and
 // by no Hammerspoon hotkey. Rebinding the move is this line.
 export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
+// The second stage, by the physical Return, as the pin key is.
+export const SECOND_KEY = { label: 'Cmd + Return', code: 'Enter' };
 // Restart and update arm the way a move does, Cmd + a letter, and act on
 // that letter pressed again alone: the first press shows what would happen
 // in the stage's head. A restart that would lose something takes the whole
@@ -129,6 +135,7 @@ function bound(input, moving, armed) {
   if (cmd && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };
   if (cmd && letter(input) === CLOSE_KEY) return { type: 'arm', what: 'close' };
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
+  if (cmd && code === SECOND_KEY.code) return { type: 'second' };
   if (isMoveKey(input)) return { type: 'move' };
   if (meta) return null;
   if (code === 'Tab') return ctrl && !opt ? { type: 'cycle', dir: shift ? -1 : 1 } : null;

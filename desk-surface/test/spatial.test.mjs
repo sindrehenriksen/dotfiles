@@ -18,6 +18,13 @@ test('the card typed into last counts only while it is a card that takes typing'
   assert.equal(goTarget(desk(), 'east', { last: 'gone' }), 'b');
 });
 
+test('with a second stage, east from the stage goes there, and its neighbours are still a step away', () => {
+  assert.equal(goTarget(desk({ second: 'c' }), 'east', { last: 'b', level: 'd' }), 'c');
+  assert.equal(goTarget(desk({ second: 'c' }), 'east', { last: 'b', skip: ['c'] }), 'b');
+  assert.equal(goTarget(desk({ second: 'c', typing: 'c' }), 'south'), 'd');
+  assert.equal(goTarget(desk({ second: 'c', typing: 'c' }), 'north'), 'b');
+});
+
 test('the stage is the west, top and bottom edge', () => {
   for (const dir of ['west', 'north', 'south']) assert.equal(goTarget(desk(), dir), null, dir);
 });

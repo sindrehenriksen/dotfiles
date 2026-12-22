@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
+import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -239,24 +239,134 @@ test('the notes review takes the column while its card is typed into, or pinned 
   // n is the notes' editor with a review open; b and c are pinned too.
   const d = { ...desk(['a', 'b', 'c', 'n'], 'a'), open: ['b', 'c'], reviewing: ['n'] };
   const typedIn = { ...d, typing: 'n' };
-  assert.equal(expanded(typedIn), 'n');
+  assert.deepEqual(taking(typedIn), ['n']);
   assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(typedIn, id)), [true, false, false]);
   // Pinned, with the typing on the stage: still the whole column.
   const pinned = { ...d, open: ['b', 'n', 'c'] };
-  assert.equal(expanded(pinned), 'n');
+  assert.deepEqual(taking(pinned), ['n']);
   assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(pinned, id)), [true, false, false]);
   // The typing in another card gives the column back, n keeping its pin.
   const elsewhere = { ...pinned, typing: 'b' };
-  assert.equal(expanded(elsewhere), null);
+  assert.equal(taking(elsewhere), null);
   assert.deepEqual(['n', 'b', 'c'].map((id) => isOpen(elsewhere, id)), [true, true, true]);
   // Closed, staged, or with the review ended: nothing changes.
-  assert.equal(expanded(d), null);
+  assert.equal(taking(d), null);
   assert.deepEqual(['b', 'c'].map((id) => isOpen(d, id)), [true, true]);
-  assert.equal(expanded({ ...typedIn, stage: 'n', typing: null }), null);
-  assert.equal(expanded({ ...typedIn, reviewing: [] }), null);
-  assert.equal(expanded({ ...typedIn, reviewing: undefined }), null);
-  // A terminal with no place has no card to expand.
-  assert.equal(expanded({ ...d, open: ['x'], reviewing: ['x'] }), null);
+  assert.equal(taking({ ...typedIn, stage: 'n', typing: null }), null);
+  assert.equal(taking({ ...typedIn, reviewing: [] }), null);
+  assert.equal(taking({ ...typedIn, reviewing: undefined }), null);
+  // A terminal with no place has no card to give it to.
+  assert.equal(taking({ ...d, open: ['x'], reviewing: ['x'] }), null);
+});
+
+const opens = (d) => d.slots.filter((id) => id != null && id !== d.stage && isOpen(d, id));
+
+test('Cmd + Return makes the card typed into the second stage, alone in the column; again, from either stage, ends it', () => {
+  const d = { ...desk(['a', 'b', 'c', 'e'], 'a'), typing: 'b', open: ['c'] };
+  const two = apply(d, { type: 'second' });
+  assert.deepEqual([two.second, two.typing, two.stage, opens(two)], ['b', 'b', 'a', ['b']]);
+  // The pinned card keeps its pin and opens again after.
+  assert.deepEqual(two.open, ['c']);
+  const onStage = apply(two, { type: 'untype' });
+  assert.deepEqual(opens(onStage), ['b']);
+  const ended = apply(two, { type: 'second' });
+  assert.deepEqual([ended.second, ended.typing, opens(ended)], [null, 'b', ['b', 'c']]);
+  assert.deepEqual([apply(onStage, { type: 'second' }).second, opens(apply(onStage, { type: 'second' }))], [null, ['c']]);
+});
+
+test('Cmd + Return on the stage takes the card typed into last, the typing staying; with none, or one not running, it says so', () => {
+  const d = desk(['a', 'b', 'c'], 'a');
+  const two = apply(d, { type: 'second', last: 'c' });
+  assert.deepEqual([two.second, two.typing], ['c', null]);
+  for (const last of [null, 'a', 'gone']) {
+    const none = apply(d, { type: 'second', last });
+    assert.equal(none.second, null);
+    assert.match(none.said, /type into one first/);
+  }
+  const ended = apply({ ...d, typing: 'b' }, { type: 'second', skip: ['b'] });
+  assert.equal(ended.second, null);
+  assert.match(ended.said, /not running/);
+});
+
+test('with a second stage, Ctrl + Tab only goes back and forth; from another card, to a stage', () => {
+  let d = { ...desk(['a', 'b', 'c', 'e'], 'a'), second: 'c' };
+  for (const dir of [1, -1]) {
+    assert.equal(step(d, dir).typing, 'c');
+    assert.equal(step({ ...d, typing: 'c' }, dir).typing, null);
+  }
+  assert.equal(step({ ...d, typing: 'e' }, 1).typing, null);
+  assert.equal(step({ ...d, typing: 'e' }, -1).typing, 'c');
+  // One that cannot take typing leaves Ctrl + Tab the other cards.
+  assert.equal(step(d, 1, ['c']).typing, 'b');
+});
+
+test('a card typed into opens beside the second stage, and closes once the typing leaves', () => {
+  let d = { ...desk(['a', 'b', 'c', 'e'], 'a'), second: 'c' };
+  assert.equal(alone(d, 'c'), true);
+  d = apply(d, { type: 'open', place: 4 });
+  assert.deepEqual([d.second, d.typing, opens(d)], ['c', 'e', ['c', 'e']]);
+  assert.equal(alone(d, 'c'), false);
+  assert.deepEqual(opens(apply(d, { type: 'cycle', dir: 1 })), ['c']);
+  // Pinned meanwhile, it says it opens later; Cmd + Return there makes it the second stage.
+  const pinned = apply(d, { type: 'pin' });
+  assert.deepEqual([pinned.open, pinned.second, pinned.pinNote.what], [['e'], 'c', 'pinned-folded']);
+  assert.equal(apply(d, { type: 'fold', place: 2 }).pinNote.what, 'pinned-folded');
+  assert.equal(apply(d, { type: 'second' }).second, 'e');
+});
+
+test('unpinning the second stage ends it, and its card closes once the typing is elsewhere', () => {
+  const d = { ...desk(['a', 'b', 'c'], 'a'), second: 'c', open: ['c', 'b'], typing: 'c' };
+  for (const a of [{ type: 'pin' }, { type: 'fold', place: 3 }, { type: 'open', place: 3 }]) {
+    const off = apply(d, a);
+    assert.deepEqual([off.second, off.open, off.typing, off.pinNote], [null, ['b'], 'c', { id: 'c', what: 'unpinned' }], a.type);
+    assert.deepEqual(opens(apply(off, { type: 'untype' })), ['b']);
+  }
+  // From the stage, by Caps + Return or its chevron: closed at once.
+  const away = { ...d, typing: null, back: 'b' };
+  for (const a of [{ type: 'pin' }, { type: 'fold', place: 3 }]) {
+    const off = apply(away, a);
+    assert.deepEqual([off.second, off.open, off.pinNote], [null, ['b'], { id: 'c', what: 'closed' }], a.type);
+  }
+});
+
+test('staging the second stage trades the two; staging another keeps it', () => {
+  const d = { ...desk(['a', 'b', 'c'], 'a'), second: 'c' };
+  const typed = { ...d, typing: 'c' };
+  for (const next of [apply(typed, { type: 'swap' }), apply(d, { type: 'swap' }), apply(d, { type: 'focus', place: 3 }), stageId(d, 'c')]) assert.deepEqual([next.stage, next.second, next.typing], ['c', 'a', null]);
+  const twice = apply(apply(typed, { type: 'swap' }), { type: 'swap' });
+  assert.deepEqual([twice.stage, twice.second], ['a', 'c']);
+  // Not the one staged before, when a press on the stage has a second stage to trade with.
+  assert.equal(apply({ ...d, back: 'b' }, { type: 'swap' }).stage, 'c');
+  for (const next of [apply(d, { type: 'focus', place: 2 }), apply({ ...d, typing: 'b' }, { type: 'swap' })]) assert.deepEqual([next.stage, next.second], ['b', 'c']);
+  assert.equal(apply(d, { type: 'focus', place: 1 }).second, 'c');
+});
+
+test('the second stage stays with its terminal through a move, and ends when that closes', () => {
+  const d = { ...desk(['a', 'b', 'c'], 'a'), second: 'c', typing: 'c' };
+  const moved = apply(apply(d, { type: 'move' }), { type: 'move', place: 2 });
+  assert.deepEqual([moved.slots, moved.second], [['a', 'c', 'b'], 'c']);
+  assert.deepEqual([closed(d, 'c').second, closed(d, 'c').typing, closed(d, 'c').stage], [null, null, 'a']);
+  assert.deepEqual([place(d, ['a', 'b']).second, place(d, ['a', 'b']).typing], [null, null]);
+  // The staged one closing goes to another card before the second stage.
+  assert.deepEqual([closed(d, 'a').stage, closed(d, 'a').second], ['b', 'c']);
+  assert.deepEqual([place(d, ['b', 'c']).stage, place(d, ['b', 'c']).second], ['b', 'c']);
+  assert.deepEqual([place(d, ['c']).stage, place(d, ['c']).second], ['c', null]);
+});
+
+test('a review takes the column from the second stage, which has it again after', () => {
+  const d = { ...desk(['a', 'b', 'c', 'n'], 'a'), second: 'c', open: ['n'], reviewing: ['n'] };
+  assert.deepEqual(opens({ ...d, typing: 'n' }), ['n']);
+  assert.deepEqual(opens(d), ['n']);
+  assert.deepEqual(opens({ ...d, typing: 'c' }), ['c']);
+  assert.deepEqual(opens({ ...d, reviewing: [] }), ['c']);
+});
+
+test('a card with the whole column is not sized; beside another it is', () => {
+  const d = { ...desk(['a', 'b', 'c'], 'a'), second: 'c', typing: 'c' };
+  const no = apply(d, { type: 'height', dir: 1 });
+  assert.equal(no.heights?.c, undefined);
+  assert.match(no.said, /whole column/);
+  assert.equal(apply({ ...d, typing: 'b' }, { type: 'height', dir: 1 }).heights.b, 1);
 });
 
 test('a pinned card folded by the review is still pinned: the chevron closes it, and it opens again once the review ends', () => {

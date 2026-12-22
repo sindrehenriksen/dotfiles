@@ -20,6 +20,11 @@
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
+//     second: id | null         the second stage: its card takes the column
+//                               (taking) and Ctrl + Tab goes back and forth
+//                               between it and the stage, until it is ended
+//                               (toggleSecond, an unpin) or its terminal is
+//                               gone; never the staged one; saved
 //     back: id | null           the terminal staged before this one, which
 //                               the stage key on the stage brings back
 //     strip: bool               the key strip shown
@@ -54,14 +59,14 @@
 //                               saved, and dropped when it closes or its
 //                               terminal goes
 //     reviewing: [id, ...]      terminals whose editor has the notes review
-//                               open, as the server's cards say (expanded);
+//                               open, as the server's cards say (taking);
 //                               not saved
 //   }
 //
 // A card is open (its terminal's screen, in its place in the column) or
 // closed (its head, and a session's last message): open while typed into,
-// and while the owner keeps it pinned open (isOpen); a session running
-// opens nothing. Opening a card moves no card. The keys that open and
+// and while the owner keeps it pinned open (isOpen), unless other cards have
+// the column (taking); a session running opens nothing. Opening a card moves no card. The keys that open and
 // close a card only pin or unpin the one typed into: it stays open while
 // the typing is in it, and the typing never moves for them.
 //
@@ -69,7 +74,7 @@
 // since the server still lists it.
 
 export function empty() {
-  return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, strip: true, said: null, rung: [] };
+  return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, second: null, strip: true, said: null, rung: [] };
 }
 
 export const indexOfPlace = (place) => (place === 0 ? 9 : place - 1);
@@ -199,7 +204,7 @@ export function dropped(d, id, { files = 0, text = false }) {
 // The card typed into, by its id: what a window started again by an update
 // had, unless that terminal is now staged or gone.
 export function typeId(d, id) {
-  return untype({ ...d, typing: id });
+  return tidy({ ...d, typing: id });
 }
 
 function trim(slots) {
@@ -221,21 +226,34 @@ export function place(d, ids) {
     else slots.push(id);
   }
   const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), heights: unsize(d.heights, (id) => !live.has(id)) };
-  if (next.stage == null || !live.has(next.stage)) next.stage = held(next)[0] ?? null;
-  return untype(next);
+  if (next.stage == null || !live.has(next.stage)) next.stage = heir(next, null);
+  return tidy(next);
 }
+
+// Terminal `id` on the stage. The second stage's trades with the one staged
+// until now, so there are still two.
+const onStage = (d, id) => ({ ...d, stage: id, second: id === d.second && id !== d.stage ? d.stage : d.second });
 
 export function focus(d, place) {
   const id = idAt(d, place);
   if (id == null) return d;
-  return { ...d, stage: id, moving: false };
+  return { ...onStage(d, id), moving: false };
 }
 
 // What takes the stage when the staged terminal `id` closes: place 1's, the
 // central session, else the lowest-numbered place left (0 after 9, as on
-// the number row), or none.
+// the number row), or none. The second stage's only when nothing else is
+// left.
 export function heir(d, id) {
-  return held(d).find((x) => x !== id) ?? null;
+  const left = held(d).filter((x) => x !== id);
+  return left.find((x) => x !== d.second) ?? left[0] ?? null;
+}
+
+// The terminal `id` closed: a card's gives the typing back to the stage, the
+// staged one's gives the stage to its heir, the second stage's ends that.
+export function closed(d, id) {
+  const next = { ...d, typing: id === d.typing ? null : d.typing, second: id === d.second ? null : d.second };
+  return tidy(id === d.stage ? { ...next, stage: heir(next, id) } : next);
 }
 
 // The cards that can be typed into, top to bottom: by place, 0 after 9, as
@@ -246,8 +264,15 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
 // terminal as the window shows them, the stage first and then the cards
 // (cardsInOrder), as a click on its card would; nothing is staged and
-// nothing moves.
+// nothing moves. With a second stage that can take typing, only back and
+// forth between the two; from any other card, on to the stage or back to
+// the second one.
 export function step(d, dir, skip = []) {
+  const two = secondOf(d);
+  if (two != null && !skip.includes(two)) {
+    const to = d.typing == null ? two : d.typing === two || dir > 0 ? null : two;
+    return { ...d, typing: to, moving: false };
+  }
   const order = [...(held(d).includes(d.stage) ? [d.stage] : []), ...cardsInOrder(d, skip)];
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
@@ -283,9 +308,11 @@ export function remember(was, next) {
 
 // Caps + Shift + Return, the stage key: the card typed into goes on the
 // stage, and the typing with it; on the stage, the terminal staged before
-// comes back (remember), so a second press undoes the first.
+// comes back (remember), so a second press undoes the first. With a second
+// stage, a press on either stage trades the two.
 export function swap(d) {
-  if (d.typing != null) return { ...d, stage: d.typing, typing: null };
+  const id = d.typing ?? secondOf(d);
+  if (id != null) return { ...onStage(d, id), typing: null };
   if (d.back != null && d.back !== d.stage && d.slots.includes(d.back)) return { ...d, stage: d.back, typing: null };
   return { ...d, said: 'Caps + Shift + Return stages the card typed into; nothing was on the stage before this one' };
 }
@@ -306,34 +333,76 @@ export function type(d, place) {
   return { ...d, typing: id };
 }
 
-// The card typed into is no longer one: it went, or it is on the stage.
-function untype(d) {
-  const ok = d.typing == null || (d.typing !== d.stage && d.slots.includes(d.typing));
-  return ok ? d : { ...d, typing: null };
+// The card typed into, or the second stage's, that is no longer a card: its
+// terminal went, or is on the stage.
+function tidy(d) {
+  const isCard = (id) => id == null || (id !== d.stage && d.slots.includes(id));
+  if (isCard(d.typing) && isCard(d.second)) return d;
+  return { ...d, typing: isCard(d.typing) ? d.typing : null, second: isCard(d.second) ? d.second : null };
 }
 
-// The card that takes the whole column: a terminal whose editor has the
-// notes review open, while its card is typed into, or pinned with no other
-// card typed into. Never the staged one, whose screen is the stage's. A
-// review needs the room (its suggestions drawn over the notes, the hint
-// line, the overview across the top), and the other cards show their heads
-// until it closes or the typing goes to one of them.
-export function expanded(d) {
+// The second stage's terminal, or null. A desk just loaded has one saved
+// that may be gone.
+export const secondOf = (d) => (d.second != null && d.second !== d.stage && d.slots.includes(d.second) ? d.second : null);
+
+// The cards that have the whole column between them, the others showing
+// their heads, or null when no card takes it. Never the staged terminal's,
+// whose screen is the stage's.
+//
+// A terminal whose editor has the notes review open takes it alone, while
+// its card is typed into, or pinned with no other card typed into: a review
+// needs the room (its suggestions drawn over the notes, the hint line, the
+// overview across the top). Else the second stage's has it, with any other
+// card beside it only while that one is typed into.
+export function taking(d) {
   for (const id of d.reviewing ?? []) {
     if (id === d.stage || !d.slots.includes(id)) continue;
-    if (id === d.typing || (d.typing == null && d.open.includes(id))) return id;
+    if (id === d.typing || (d.typing == null && d.open.includes(id))) return [id];
   }
-  return null;
+  const two = secondOf(d);
+  if (two == null) return null;
+  return d.typing == null || d.typing === two ? [two] : [two, d.typing];
 }
 
-// Whether the card of terminal `id` is open: typed into, or pinned open by
-// the owner, and no other card taking the column (expanded). Whether its
-// session runs has no say.
+// Whether the card of terminal `id` is open: one that has the column
+// (taking); while none does, typed into, or pinned open by the owner.
+// Whether its session runs has no say.
 export function isOpen(d, id) {
-  if (id !== d.typing && !d.open.includes(id)) return false;
-  const x = expanded(d);
-  return x == null || x === id;
+  const have = taking(d);
+  return have ? have.includes(id) : id === d.typing || d.open.includes(id);
 }
+
+// Whether `id`'s card has the whole column to itself.
+export const alone = (d, id) => {
+  const have = taking(d);
+  return have?.length === 1 && have[0] === id;
+};
+
+// Cmd + Return: the card typed into becomes the second stage; on either
+// stage while there is one, that ends, its card as open as it was before.
+// On the stage without one, the card typed into last (`last`) becomes it,
+// the typing staying on the stage. One that cannot take typing (`skip`) is
+// refused.
+export function toggleSecond(d, { last = null, skip = [] } = {}) {
+  const two = secondOf(d);
+  if (two != null && (d.typing == null || d.typing === two)) return { ...d, second: null, said: 'second stage ended' };
+  const id = d.typing ?? (last !== d.stage && d.slots.includes(last) ? last : null);
+  if (id == null) return { ...d, said: 'Cmd + Return makes a card typed into a second stage; type into one first' };
+  const place = placeOfId(d, id);
+  if (skip.includes(id)) return { ...d, said: `place ${place} is not running: no second stage` };
+  return { ...d, second: id, said: `second stage: place ${place} · Ctrl + Tab goes back and forth · Cmd + Return ends it` };
+}
+
+// The second stage unpinned: it ends, and its card is no longer pinned, so
+// it closes unless the typing is in it, and then once that leaves.
+function unpinSecond(d) {
+  const id = d.second;
+  return { ...d, second: null, open: d.open.filter((x) => x !== id), moving: false, pinNote: { id, what: id === d.typing ? 'unpinned' : 'closed' } };
+}
+
+// What a card just pinned says: that it stays open, or, while another card
+// takes the column once the typing leaves this one, that it opens after.
+const pinWord = (d, id) => (isOpen({ ...d, typing: null }, id) ? 'pinned' : 'pinned-folded');
 
 // A card's chevron: the card at `place` opens, pinned, or closes, which
 // drops a height given it. On the card typed into, which is open while
@@ -345,16 +414,21 @@ export function toggleOpen(d, place) {
   if (id == null) return d;
   if (id === d.stage) return { ...d, said: `place ${place} is on the stage: a pin is for a card` };
   if (id === d.typing) return togglePin(d, id);
+  if (id === secondOf(d)) return { ...unpinSecond(d), heights: unsize(d.heights, (x) => x === id) };
   const without = d.open.filter((x) => x !== id);
   if (d.open.includes(id)) return { ...d, open: without, heights: unsize(d.heights, (x) => x === id), moving: false, pinNote: { id, what: 'closed' } };
-  return { ...d, open: [...without, id], moving: false, pinNote: { id, what: 'pinned' } };
+  const next = { ...d, open: [...without, id], moving: false };
+  return { ...next, pinNote: { id, what: pinWord(next, id) } };
 }
 
 // The card typed into, pinned open or unpinned; unpinned, it stays open
-// while the typing is in it and closes once the typing leaves.
+// while the typing is in it and closes once the typing leaves. The second
+// stage counts as pinned, so this ends it (unpinSecond).
 function togglePin(d, id) {
-  const on = !d.open.includes(id);
-  return { ...d, open: on ? [...d.open, id] : d.open.filter((x) => x !== id), moving: false, pinNote: { id, what: on ? 'pinned' : 'unpinned' } };
+  if (id === secondOf(d)) return unpinSecond(d);
+  if (d.open.includes(id)) return { ...d, open: d.open.filter((x) => x !== id), moving: false, pinNote: { id, what: 'unpinned' } };
+  const next = { ...d, open: [...d.open, id], moving: false };
+  return { ...next, pinNote: { id, what: pinWord(next, id) } };
 }
 
 // Opt + N: the typing goes to place N's terminal, as a click on its card
@@ -368,10 +442,12 @@ export function goTo(d, place) {
 }
 
 // Caps + Return: the card typed into is pinned or unpinned (togglePin).
-// Without one, the terminal staged before this one (as the stage key would
-// bring back) opens or closes.
+// Without one, the second stage is unpinned, which ends it; without that
+// either, the terminal staged before this one (as the stage key would bring
+// back) opens or closes.
 export function keepOpen(d) {
   if (d.typing != null) return togglePin(d, d.typing);
+  if (secondOf(d) != null) return toggleOpen(d, placeOfId(d, d.second));
   const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
   if (back == null) return { ...d, said: 'Caps + Return pins the card typed into, or opens the terminal staged before this one; there is neither' };
   return toggleOpen(d, placeOfId(d, back));
@@ -397,7 +473,8 @@ export const HEIGHT_STEPS = 3;
 export function height(d, dir) {
   const id = d.typing;
   if (id == null) return { ...d, said: 'Caps + Shift + t, n size the card typed into; type into one first' };
-  const n = (d.heights?.[id] ?? 0) + dir;
+  if (alone(d, id)) return { ...d, said: 'this card has the whole column' };
+  const n =(d.heights?.[id] ?? 0) + dir;
   if (Math.abs(n) > HEIGHT_STEPS) return { ...d, said: dir > 0 ? 'as tall as a card goes' : 'as short as a card goes' };
   const heights = { ...d.heights, [id]: n };
   if (n === 0) delete heights[id];
@@ -414,7 +491,7 @@ function unsize(heights, drop) {
 // holds a place.
 export function stageId(d, id) {
   if (!d.slots.includes(id)) return d;
-  return { ...d, stage: id, moving: false, armed: null, typing: null };
+  return { ...onStage(d, id), moving: false, armed: null, typing: null };
 }
 
 // What a step said lasts until the next action, and any action but a move
@@ -438,6 +515,8 @@ export function apply(d, a) {
         return idAt(was, a.place) == null ? { ...was, said: `nothing in place ${a.place}` } : { ...focus(was, a.place), typing: null };
       case 'swap':
         return swap(was);
+      case 'second':
+        return toggleSecond(was, a);
       case 'cycle':
         return step(was, a.dir, a.skip);
       case 'type':
@@ -467,5 +546,5 @@ export function apply(d, a) {
     }
   })();
   if (!next) return d;
-  return { ...untype(next), moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
+  return { ...tidy(next), moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
 }

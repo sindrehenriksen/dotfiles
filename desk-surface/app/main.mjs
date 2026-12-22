@@ -45,7 +45,7 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
+import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY,ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
@@ -283,7 +283,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, bellHand: d.bellHand ?? {}, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, second: d.second, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, bellHand: d.bellHand ?? {}, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
 }
 
 function placement() {
@@ -335,6 +335,11 @@ function update(next) {
   marks();
   for (const id of [was.typing, was.stage]) if (id != null && id !== d.typing && id !== d.stage) leftAt.set(id, Date.now());
   if (d.typing !== was.typing) typingChanged(was.typing);
+  if (d.second !== was.second) {
+    log('second-stage', { id: d.second, from: was.second });
+    // Ended with the typing on the stage: Cmd + Return there brings it back.
+    if (was.second != null && d.second == null && d.typing == null) lastTyped = was.second;
+  }
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
   if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
 }
@@ -387,7 +392,7 @@ async function sizeNow(why) {
 // the session, never what.
 let typed = null;
 // The card typed into last, where Caps + s from the stage goes back to
-// (lib/spatial.mjs).
+// (lib/spatial.mjs) and which Cmd + Return there makes the second stage.
 let lastTyped = null;
 function typingChanged(from) {
   if (d.typing) lastTyped = d.typing;
@@ -523,6 +528,9 @@ async function poll() {
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   toPage('account', r.gone ? { gone: r.gone } : unseen);
   let next = desk.place(d, ids);
+  // A second stage whose terminal has ended is over; one gone with the
+  // holder waits for its restore, as its place does.
+  if (r.cards.some((c) => c.id === next.second && c.state === 'exited')) next = { ...next, second: null };
   if (typeNext && next.slots.includes(typeNext)) {
     next = desk.arrived(next, typeNext);
     typeNext = null;
@@ -598,8 +606,7 @@ function act(a, via) {
     }
     a = step === 'restart' ? { type: 'restart' } : { type: 'arm', what: 'restart' };
   }
-  const skip = a.type === 'cycle' ? untypable() : undefined;
-  const next = desk.apply(d, skip ? { ...a, skip } : a);
+  const next = desk.apply(d, a.type === 'cycle' || a.type === 'second' ? { ...a, skip: untypable(), last: lastTyped } : a);
   // When it was said, so the page shows each saying for a moment.
   update(next.said ? { ...next, saidAt: Date.now() } : next);
   log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, open: a.type === 'open' || a.type === 'pin' ? d.open.length : undefined, marked: a.type === 'mark' ? d.rung.includes(desk.focusedId(d)) : undefined });
@@ -612,7 +619,7 @@ function act(a, via) {
 }
 
 // The terminals with the notes review open in their editor, whose card
-// takes the column while shown (lib/desk.mjs, expanded), and the review
+// takes the column while shown (lib/desk.mjs, taking), and the review
 // key's "nothing waiting", said over the editor's card. Counted as bells
 // are, so a word is said once, and not for one from before the window.
 let nothingCounts = null;
@@ -766,18 +773,16 @@ async function newTerminal() {
 
 // Cmd + w, Cmd + w: the terminal typed in closes, ending what runs there.
 // A card's gives the typing back to the stage; the staged one's stage goes
-// to place 1's terminal, else the lowest place left (lib/desk.mjs, heir).
+// to place 1's terminal, else the lowest place left (lib/desk.mjs, closed).
 async function closeFocused() {
   const id = desk.focusedId(d);
   if (id == null) return;
   const name = lastCards.find((x) => x.id === id)?.name || id;
-  const next = desk.heir(d, id);
   say(`closing ${name}…`);
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
     if (!r.ok) return say(`close failed: ${r.error}`);
-    const gone = id === d.typing ? { typing: null } : { stage: next };
-    update({ ...d, ...gone, said: `closed ${name}`, saidAt: Date.now() });
+    update({ ...desk.closed(d, id), said: `closed ${name}`, saidAt: Date.now() });
     await poll();
   } catch (e) {
     say(`close failed: ${e.message}`);
@@ -1261,7 +1266,7 @@ function createWindow() {
     tilesSeen = null;
     screenSent = null;
     sendScreen();
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
     shownLine = null;
     updateLine();
