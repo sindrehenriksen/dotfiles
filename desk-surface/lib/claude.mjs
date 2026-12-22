@@ -267,10 +267,12 @@ function lastMessage(rows) {
 }
 
 // The folder trust dialog a fresh directory opens with. Only the scratch
-// launcher answers it, for the directory it just made.
+// launcher answers it, for the directory it just made. Its first row is
+// "Trust this folder?", or "Accessing workspace:" in older versions.
+const TRUST_TITLE = /^(?:Trust this folder\?|Accessing workspace:)$/;
 function readTrust(screen) {
   const { lines, cursor } = screen;
-  const at = lines.findIndex((l) => l.trim() === 'Accessing workspace:');
+  const at = lines.findIndex((l) => TRUST_TITLE.test(l.trim()));
   if (at < 0) return null;
   const path = lines.slice(at + 1).find((l) => l.trim())?.trim();
   const no = lines.findIndex((l) => /^ ?(❯)? +No, exit$/.test(l));

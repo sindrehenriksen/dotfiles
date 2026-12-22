@@ -64,19 +64,25 @@ test('choice dialog from AskUserQuestion', () => {
   assert.deepEqual(c.dialog.options.map((o) => o.label), ['Red', 'Green', 'Blue', 'Type something.', 'Chat about this']);
 });
 
+// In both its forms: "Accessing workspace:", and "Trust this folder?" since.
+const TRUST = ['other-trust-folder', 'other-trust-this-folder'];
 test('folder trust dialog is other, not a permission prompt', () => {
-  const c = classify(fixture('other-trust-folder'));
-  assert.equal(c.state, 'other');
-  assert.deepEqual(c.trust, { path: '/private/tmp/desk-surface-scratch/root1/s2', selected: 'no', cursorOnSelected: true });
+  for (const name of TRUST) {
+    const c = classify(fixture(name));
+    assert.equal(c.state, 'other');
+    assert.deepEqual(c.trust, { path: '/private/tmp/desk-surface-scratch/root1/s2', selected: 'no', cursorOnSelected: true });
+  }
 });
 
 test('trust moves to Yes and confirms, for the named folder only', () => {
-  const s = fixture('other-trust-folder');
+  for (const name of TRUST) trusts(fixture(name));
+});
+function trusts(s) {
   const p = plan('trust', { path: '/tmp/desk-surface-scratch/root1/s2' }, s);
   assert.deepEqual(p.steps.map((x) => x.keys), ['\x1b[B', '\r']);
   assert.equal(plan('trust', { path: '/tmp/elsewhere' }, s).ok, false);
   assert.equal(plan('trust', { path: '/tmp/desk-surface-scratch/root1/s2' }, fixture('idle-empty-insert')).ok, false);
-});
+}
 
 test('a permission prompt with the cursor off the selected option is other', () => {
   const c = classify(edit('permission-bash', { cursor: { x: 1, y: 34 } }));
