@@ -428,6 +428,11 @@
             "type": "command",
             "command": "$HOME/dotfiles/claude/hooks/compact-handoff.sh idle-prompt",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "$HOME/dotfiles/claude/hooks/lost-image.sh",
+            "timeout": 5
           }
         ]
       }

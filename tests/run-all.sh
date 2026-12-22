@@ -95,6 +95,7 @@ BASH_SUITES=(
 	claude/tests/restart-self-test.sh
 	claude/tests/session-end-kind-test.sh
 	claude/tests/session-queue-test.sh
+	claude/tests/lost-image-test.sh
 	claude/tests/stale-skills-test.sh
 	claude/tests/statusline-test.sh
 	claude/tests/subagent-start-test.sh
