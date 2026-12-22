@@ -5,7 +5,7 @@
 # are read, and the process table and transcripts only once there is a
 # reason to offer.
 #
-# Usage: session-stale.sh [--check] <session-id> [<reasons last offered>]
+# Usage: session-stale.sh [--check | --losses] <session-id> [<reasons last offered>]
 #            --check runs the restart checks even with nothing stale, for
 #            the restart hotkey's first press, which shows what a restart
 #            would end whatever the reasons.
@@ -14,6 +14,16 @@
 #            4 and none of the checks below run: they read the process
 #            table and the whole transcript, which a tab focused for a while
 #            would otherwise pay for again and again.
+#            --losses is for the desk surface, whose first press names all a
+#            restart would lose and whose second restarts over it: after the
+#            reasons, a line per loss instead of a refusal,
+#            `loses: <kind>\t<which>\t<what>`, <which> telling this one from
+#            another of its kind: `shell` a command it runs (its pid),
+#            `agents` its running subagents (their names, spaces between),
+#            `scheduled` a wakeup or cron in the process, `status` when its
+#            pid file says other than idle (that word, <what> empty). Exit
+#            0; 1, as below, only when it cannot be judged. Whether its
+#            flags can be carried is --flags' to say.
 #        session-stale.sh --pid <pid> <config-dir>...
 #            Names the session a live pid holds, for Hammerspoon, which has
 #            only a tab's foreground pid: `<id>\t<config dir>\t<name>` from
@@ -98,7 +108,7 @@ CLAUDE_BIN="${SESSION_STALE_CLAUDE_BIN:-$HOME/.local/bin/claude}"
 
 
 usage() {
-	echo "usage: session-stale.sh [--check] <session-id> [<reasons last offered>] | --pid <pid> <config-dir>... | --flags <pid> <cwd>" >&2
+	echo "usage: session-stale.sh [--check | --losses] <session-id> [<reasons last offered>] | --pid <pid> <config-dir>... | --flags <pid> <cwd>" >&2
 	exit 2
 }
 
@@ -139,11 +149,11 @@ if [ "${1:-}" = --flags ]; then
 	exit 0
 fi
 
-check=""
-if [ "${1:-}" = --check ]; then
-	check=1
-	shift
-fi
+check="" losses=""
+case "${1:-}" in
+	--check) check=1; shift ;;
+	--losses) check=1 losses=1; shift ;;
+esac
 id="${1:-}"
 known="${2:-}"
 [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$id" ] || usage
@@ -213,6 +223,18 @@ for t in "$CONFIG_DIR"/projects/*/"$id".jsonl; do
 	transcripts+=("$t")
 	subagents+=("$(dirname "$t")/$id/subagents")
 done
+# Everything a restart would lose, for the desk: named, not refused.
+if [ -n "$losses" ]; then
+	print_reasons
+	loses() { printf 'loses: %s\t%s\t%s\n' "$1" "$2" "$3"; }
+	state="$(jq -r '.status // empty' "$pidfile" 2> /dev/null)"
+	[ "$state" = idle ] || loses status "${state:-unknown}" ""
+	restartable_shell "$pid" || loses shell "$restartable_shell_pid" "a shell command it runs (pid $restartable_shell_pid)"
+	[ "${#transcripts[@]}" -gt 0 ] || exit 0
+	restartable_subagents "$pidfile" "${subagents[@]}" || loses agents "$(tr '\n' ' ' <<< "$restartable_agents" | sed 's/ *$//')" "$restartable_why"
+	restartable_schedules "$pidfile" "${transcripts[@]}" || loses scheduled "$restartable_scheduled" "$restartable_scheduled"
+	exit 0
+fi
 [ "${#transcripts[@]}" -gt 0 ] || not_now "no transcript, so no way to tell whether subagents are running"
 restartable_idle "$pid" "$pidfile" || not_now "$restartable_why"
 active=""

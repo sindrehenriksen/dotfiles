@@ -103,7 +103,8 @@ restartable_mtime() { stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/nu
 # an earlier process left predates this process's start and does not count
 # either. When some are running, $restartable_why says how many, how long
 # since the last of them wrote, and what the first few are for (the
-# description in their meta file, else their file's name).
+# description in their meta file, else their file's name);
+# $restartable_agents names all of them, a line each.
 restartable_subagents() {
 	local pidfile=$1 quiet="${RESTART_SESSION_QUIET_MINS:-5}" now bound started dir kind f key m j desc age
 	local seen=$'\n' n=0 newest=0 names=""
@@ -145,6 +146,7 @@ restartable_subagents() {
 				-exec jq -r 'select(.finished != true) | "unfinished\t" + input_filename' {} + 2> /dev/null
 		)
 	done
+	restartable_agents="$(sed 's|.*/||; /^$/d' <<< "$seen")"
 	[ "$n" -gt 0 ] || return 0
 	age=$((now - newest))
 	if [ "$age" -lt 120 ]; then age="$((age > 0 ? age : 0))s"; else age="$((age / 60)) min"; fi
@@ -156,12 +158,13 @@ restartable_subagents() {
 # restartable_shell <pid>: the process has no shell of its own running: a
 # child `<shell> -c source <config dir>/shell-snapshots/snapshot-…`, how
 # Claude Code runs a Bash call, in the foreground or the background. Needs
-# $procs loaded.
+# $procs loaded. One found is in $restartable_shell_pid.
 restartable_shell() {
 	local running
 	running="$(awk -v p="$1" -v pat=" -c source $CONFIG_DIR/shell-snapshots/snapshot-" \
 		'$2 == p && index($0, pat) { print $1 }' <<< "$procs" | head -n 1)"
 	[ -n "$running" ] || return 0
+	restartable_shell_pid="$running"
 	restartable_why="it is running a shell command (pid $running)"
 	return 1
 }
@@ -209,7 +212,7 @@ restartable_idle() {
 # still to fire, made since this process started. Read from the tool
 # results in its transcripts, so one made any other way goes unseen. That a
 # CronDelete names its cron by `input.id` is assumed: no transcript here
-# had one to read.
+# had one to read. What was found is in $restartable_scheduled.
 restartable_schedules() {
 	local pidfile=$1 since t found
 	shift
@@ -230,6 +233,7 @@ restartable_schedules() {
 						| "a session cron (\(.humanSchedule // .id))"
 					else empty end][0] // empty' 2> /dev/null)"
 		if [ -n "$found" ]; then
+			restartable_scheduled="$found"
 			restartable_why="it has $found scheduled in the process, which a restart would lose"
 			return 1
 		fi

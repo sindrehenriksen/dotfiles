@@ -214,7 +214,30 @@ assert_eq "nothing stale: its subagents go unlooked at" "0|" "$rc|$out"
 out="$("$STALE" --check "$s6b" 2> "$TMP/err")"
 rc=$?
 assert_eq "...unless asked to check anyway: exit 5, no reasons" "5|" "$rc|$out"
+echo "=== what a restart would lose, for the desk ==="
+losses() { out="$("$STALE" --losses "$1" 2> "$TMP/err")"; rc=$?; }
+losses "$s6b"
+case "$rc|$out" in
+	"0|loses: agents	agent-y	1 subagent active, last write "*"s ago (agent-y)") ok "a running subagent is named, not refused" ;;
+	*) bad "a running subagent is named, not refused (got [$rc|$out])" ;;
+esac
+jq '.status = "busy"' "$CLAUDE_CONFIG_DIR/sessions/$pid.json" > "$TMP/pf" && command mv -f "$TMP/pf" "$CLAUDE_CONFIG_DIR/sessions/$pid.json"
+echo "4242 $pid /bin/zsh -c source $CLAUDE_CONFIG_DIR/shell-snapshots/snapshot-zsh-1.sh && sleep 9" >> "$TMP/procs"
+due=$(($(date +%s) + 3600))
+jq -cn --argjson d "$due" '{timestamp: (now | todate), toolUseResult: {scheduledFor: ($d * 1000)}}' > "$CLAUDE_CONFIG_DIR/projects/-p/$s6b.jsonl"
 rm -r "$CLAUDE_CONFIG_DIR/projects/-p/$s6b"
+losses "$s6b"
+wake="a wakeup due at $(jq -rn --argjson d "$due" '$d | strflocaltime("%H:%M")')"
+assert_eq "a turn, a shell command and a wakeup: a line each" "0|loses: status	busy	
+loses: shell	4242	a shell command it runs (pid 4242)
+loses: scheduled	$wake	$wake" "$rc|$out"
+: > "$CLAUDE_CONFIG_DIR/projects/-p/$s6b.jsonl"
+jq '.status = "idle"' "$CLAUDE_CONFIG_DIR/sessions/$pid.json" > "$TMP/pf" && command mv -f "$TMP/pf" "$CLAUDE_CONFIG_DIR/sessions/$pid.json"
+tab "$pid"
+losses "$s6b"
+assert_eq "nothing to lose and nothing stale: nothing printed" "0|" "$rc|$out"
+losses "$(uuid)"
+assert_eq "no live process: refused all the same" "1|" "$rc|$out"
 out="$("$STALE" --check "$s6b" 2> "$TMP/err")"
 assert_eq "...and exit 0 with nothing printed once they are gone" "0||" "$?|$out|$(cat "$TMP/err")"
 pid=$p6
