@@ -474,7 +474,7 @@ export function height(d, dir) {
   const id = d.typing;
   if (id == null) return { ...d, said: 'Caps + Shift + t, n size the card typed into; type into one first' };
   if (alone(d, id)) return { ...d, said: 'this card has the whole column' };
-  const n =(d.heights?.[id] ?? 0) + dir;
+  const n = (d.heights?.[id] ?? 0) + dir;
   if (Math.abs(n) > HEIGHT_STEPS) return { ...d, said: dir > 0 ? 'as tall as a card goes' : 'as short as a card goes' };
   const heights = { ...d.heights, [id]: n };
   if (n === 0) delete heights[id];

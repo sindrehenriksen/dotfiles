@@ -735,7 +735,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, secondKey, pinKey,markKey, reviewKey, capsGo, capsSize }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, secondKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -1022,7 +1022,7 @@ function foldMark(place, open, chosen, typing, second) {
 // for a card rather than a screen. It sits over the card rather than in
 // it, so a closed card's head-sized box shows it whole, and takes no
 // pointer and never the focus.
-const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free',unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
+const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
 const PIN_NOTE_MS = 2000;
 let pinShown = null;
 let pinTimer = null;
@@ -1194,7 +1194,7 @@ function draw() {
     // A height given with Caps + Shift + t/n, half as much again per step
     // (lib/desk.mjs, height): style.css multiplies a card's share by it. A
     // card with the column to itself has all of it.
-    const grow = d.heights?.[id] && !deskLib?.alone(d, id) ?String(1.5 ** d.heights[id]) : '';
+    const grow = d.heights?.[id] && !deskLib?.alone(d, id) ? String(1.5 ** d.heights[id]) : '';
     const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
