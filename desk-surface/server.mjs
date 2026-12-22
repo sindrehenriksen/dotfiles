@@ -345,6 +345,16 @@ async function resize(s, cols, rows) {
   if (!r.ok) throw new Error(r.error);
 }
 
+// A paste of up to ten lines typed at Claude Code's prompt box, as the pieces
+// that show as text there (lib/draft.mjs, unfolded); any other input, and a
+// paste anywhere else, as it came.
+async function pasteAt(s, data) {
+  if (s.kind !== 'claude' || drafts.unfolded(data, s.term.rows) === data) return data;
+  const screen = await readScreen(s);
+  const c = claude.classify(screen);
+  return screen.buffer === 'alternate' && (c.box || c.cut) ? drafts.unfolded(data, screen.rows) : data;
+}
+
 // The keystroke recipe is Claude Code's (lib/claude.mjs); this executes it
 // step by step, re-reading the screen before each group and refusing when the
 // screen no longer says what the step expects.
@@ -2057,7 +2067,7 @@ async function handle(sock, msg) {
         }
         // Typing, not a focus report, holds off an automatic restart.
         if (!focus) s.typedAt = Date.now();
-        await enqueue(s, () => write(s, msg.data));
+        await enqueue(s, async () => write(s, await pasteAt(s, msg.data)));
         return reply({});
       }
       case 'act': {

@@ -4,7 +4,7 @@
 // checkout's wrapper: a draft of several lines with images, attached again
 // in order (the files compared, and the model asked for their colours); a
 // long paste and an image whose file is gone, named first and marked in
-// their place; the draft of a session that never sent a message; a turn, a
+// their place, with a five-line paste back as text; the draft of a session that never sent a message; a turn, a
 // permission prompt, a question, a queued message and a background
 // subagent, each refused until agreed to, then restarted over, the
 // transcript going on; and the same draft after a lost holder.
@@ -199,21 +199,22 @@ const parts = {
   async paste() {
     await session('d2');
     await type('d2', 'before ');
-    await paste('d2', ['one', 'two', 'three', 'four', 'five'].join('\r'));
+    await paste('d2', Array.from({ length: 11 }, (_, i) => `row ${i + 1}`).join('\r'));
     await type('d2', ' between ');
     await paste('d2', red);
     await paste('d2', blue);
-    await type('d2', ' after');
+    await type('d2', ' after ');
+    await paste('d2', ['one', '', '  three', 'four', 'five'].join('\r'));
     const before = await box('d2');
     const [, gone] = imageNumbers(before);
     fs.rmSync(path.join(imageDir(recordOf('d2')), `${gone}.png`));
     const x = await ask('d2');
-    check('paste: the first press names both', /\[Pasted text #\d+ \+4 lines\], \[Image #\d+\] in its draft/.test(lossText(x.losses)), lossText(x.losses));
+    check('paste: the first press names both', /\[Pasted text #\d+ \+10 lines\], \[Image #\d+\] in its draft/.test(lossText(x.losses)), lossText(x.losses));
     const no = await restart('d2');
     check('paste: refused unagreed, nothing touched', no.outcome === 'refused' && (await box('d2')) === before, no.why);
     const r = await restart('d2', { agreed: keysOf(x.losses) });
     const after = await box('d2');
-    check('paste: marked in place, the rest back', r.textBack && /^before \[Pasted text #\d+ \+4 lines lost\] between \[Image #\d+\]\s*\[Image #\d+ lost\] after$/.test(after), after);
+    check('paste: marked in place, the rest back', r.textBack && /^before \[Pasted text #\d+ \+10 lines lost\] between \[Image #\d+\]\s*\[Image #\d+ lost\] after one\n\n  three\nfour\nfive$/.test(after), after);
     check('paste: the image left is the right one', attachedAre('d2', after, [red]));
     check('paste: the result says what is lost', r.lost?.length === 2, r.lost);
   },

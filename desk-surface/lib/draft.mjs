@@ -96,39 +96,67 @@ export function keep(images, dir) {
 export const drop = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 // Claude Code turns a paste of over 800 characters, or of more newlines than
-// this at `rows` rows, into a placeholder.
+// this at `rows` rows, into a placeholder. No setting changes that.
+const FOLD_CHARS = 800;
 const PASTE_CHARS = 700;
 export const pasteNewlines = (rows) => Math.max(0, Math.min((rows ?? 40) - 10, 2));
 
-// The draft as what is put into the box one after another, each no longer
-// than Claude Code shows as text: { text }, { newline: true } where a paste
-// may hold none, or { image: N, file }.
-export function pieces(text, images = {}, rows = 40) {
+// Text as what is pasted one after another, each no longer than Claude Code
+// shows as text: { text }, or { newline: true } where a paste may hold none.
+// Never cut inside a character made of several code points. A piece that is
+// an image's path alone would be attached, so one ending in a file name is
+// cut again inside its extension.
+const FILE_END = /^([^]*\.)(\w{2,5}["']?\s*)$/;
+const CHARACTERS = new Intl.Segmenter('und', { granularity: 'grapheme' });
+export function split(text, rows = 40) {
   const max = pasteNewlines(rows);
   const out = [];
-  for (const p of parts(text)) {
-    if (p.image && images[p.image]) {
-      out.push({ image: p.image, file: images[p.image] });
+  let chunk = '';
+  let lines = 0;
+  const flush = () => {
+    const [, name, end] = FILE_END.exec(chunk) ?? [];
+    if (chunk) out.push(...(end ? [{ text: name }, { text: end }] : [{ text: chunk }]));
+    chunk = '';
+    lines = 0;
+  };
+  for (const { segment: c } of CHARACTERS.segment(text.replace(/\r\n?/g, '\n'))) {
+    if (c === '\n' && !max) {
+      flush();
+      out.push({ newline: true });
       continue;
     }
-    let chunk = '';
-    let lines = 0;
-    const flush = () => {
-      if (chunk) out.push({ text: chunk });
-      chunk = '';
-      lines = 0;
-    };
-    for (const c of (p.text ?? `${p.shown.slice(0, -1)} lost]`).replace(/\r\n?/g, '\n')) {
-      if (c === '\n' && !max) {
-        flush();
-        out.push({ newline: true });
-        continue;
-      }
-      if (chunk.length >= PASTE_CHARS || (c === '\n' && lines === max)) flush();
-      chunk += c;
-      if (c === '\n') lines++;
-    }
-    flush();
+    if (chunk && (chunk.length + c.length > PASTE_CHARS || (c === '\n' && lines === max))) flush();
+    chunk += c;
+    if (c === '\n') lines++;
   }
+  flush();
   return out;
+}
+
+// The draft as what is put into the box one after another: split's pieces,
+// and { image: N, file }.
+export function pieces(text, images = {}, rows = 40) {
+  return parts(text).flatMap((p) => (p.image && images[p.image] ? [{ image: p.image, file: images[p.image] }] : split(p.text ?? `${p.shown.slice(0, -1)} lost]`, rows)));
+}
+
+// A paste of the owner's own into a prompt box, as the keys to send: up to
+// this many lines and characters it goes in as pieces that show as text, in
+// one write, so nothing typed gets between them and Claude Code undoes them
+// as one. The characters are ten full rows of a stage on a laptop, since a
+// box shows about fifteen rows and what is above them cannot be read back
+// for a restart. Anything else is returned as it came: a longer paste, one
+// that shows as text anyway, and a line of file paths, which may attach.
+export const UNFOLD = { lines: 10, chars: 1000 };
+const PASTE = /^\x1b\[200~([^\x1b]*)\x1b\[201~$/;
+const PATHS = /^\s*["']?(?:~?\/|file:\/\/)[^\r\n]*\s*$/;
+export function unfolded(data, rows = 40) {
+  const text = PASTE.exec(data)?.[1].replace(/\r\n?/g, '\n');
+  if (!text || PATHS.test(text)) return data;
+  const max = pasteNewlines(rows);
+  const newlines = text.split('\n').length - 1;
+  if (text.length <= FOLD_CHARS && newlines <= max) return data;
+  if (!max || text.length > UNFOLD.chars || text.replace(/\n$/, '').split('\n').length > UNFOLD.lines) return data;
+  return split(text, rows)
+    .map((p) => `\x1b[200~${p.text.replace(/\n/g, '\r')}\x1b[201~`)
+    .join('');
 }

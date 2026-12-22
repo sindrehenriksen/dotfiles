@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parts, lost, marked, shape, imageDir, find, keep, drop, pieces, pasteNewlines } from '../lib/draft.mjs';
+import { parts, lost, marked, shape, imageDir, find, keep, drop, pieces, pasteNewlines, split, unfolded, UNFOLD } from '../lib/draft.mjs';
 import { plan, classify } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -80,4 +80,35 @@ test('a draft taller than its box is not read as something else', () => {
   const y = s.lines.findLastIndex((l) => l.startsWith('❯'));
   const cut = { ...s, lines: s.lines.map((l, i) => (i === y - 1 ? `─── ↑ 15 more ${'─'.repeat(90)}` : i === y ? '  line 16' : l)) };
   assert.deepEqual([classify(cut).state, classify(cut).cut], ['other', true]);
+});
+
+const pasteOf = (t) => `\x1b[200~${t.replace(/\r?\n/g, '\r')}\x1b[201~`;
+const rows = (n) => Array.from({ length: n }, (_, i) => `row ${i + 1}`).join('\n');
+const bodies = (data) => [...data.matchAll(/\x1b\[200~([^\x1b]*)\x1b\[201~/g)].map((m) => m[1]);
+
+test('a paste of four to ten lines goes in as pieces that hold the same text', () => {
+  for (const t of [rows(4), rows(10), `${rows(10)}\n`, '\n\n  a\n\tb\n\n\nc  \n', 'a\r\nb\r\nc\r\nd', 'x'.repeat(UNFOLD.chars), '👩‍👩‍👧‍👦'.repeat(80), 'see [Image #1]\n[Pasted text #1 +3 lines]\nc\nd']) {
+    const got = unfolded(pasteOf(t));
+    const b = bodies(got);
+    assert.ok(b.length > 1, t.slice(0, 20));
+    assert.equal(got, b.map((x) => `\x1b[200~${x}\x1b[201~`).join(''));
+    assert.equal(b.join(''), bodies(pasteOf(t))[0]);
+    for (const x of b) assert.ok(x.length <= 800 && x.split('\r').length <= 3);
+  }
+});
+
+test('any other input goes on as it came', () => {
+  const image = '/tmp/a b/shot.png';
+  for (const data of ['a', '\r', pasteOf('one'), pasteOf(rows(3)), pasteOf('x'.repeat(800)), pasteOf(rows(11)), pasteOf('x'.repeat(UNFOLD.chars + 1)), pasteOf(image), pasteOf(`${image} `.repeat(50).trim()), rows(5), `a${pasteOf(rows(5))}`, pasteOf(rows(5)) + pasteOf(rows(5)), pasteOf('a\n\x1b[31mb\nc\nd\ne')]) assert.equal(unfolded(data), data);
+  // No room for a newline in any paste.
+  assert.equal(unfolded(pasteOf(rows(5)), 10), pasteOf(rows(5)));
+  assert.equal(bodies(unfolded(pasteOf(rows(5)), 11)).length, 4);
+});
+
+test('no piece is a file name alone, which would attach', () => {
+  for (const end of ['/tmp/shot.png', '/tmp/shot.png\n', "'/tmp/a b.jpeg'"]) {
+    const got = split(`a\nb\nc\n${end}`).map((p) => p.text);
+    assert.equal(got.join(''), `a\nb\nc\n${end}`);
+    assert.ok(!got.some((x) => /^\s*\S*\/.*\.\w+['"]?\s*$/.test(x)), JSON.stringify(got));
+  }
 });
