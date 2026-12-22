@@ -105,6 +105,10 @@ is still the cheapest way to search one repo. To find a file by name rather
 than by content, `rg --files -g '<glob>'` — `fd` is not installed, and `fzf` is
 interactive, so neither is available to an agent.
 
+**No search starts at `/` or the home folder**, `find` included: it walks into
+Photos, Documents and network drives, and macOS then asks the owner to give
+access to whatever program started the session. Name the folders to look in.
+
 **`find … -exec grep` is not a search idiom**: `rg -g '<glob>' <pattern>
 <path>` filters and searches in one pass, and `-exec` sits in the `ask` list.
 
