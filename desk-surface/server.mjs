@@ -1411,9 +1411,8 @@ async function readSeats(now = Date.now()) {
     if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w, models });
   }
   if (!seats.length) return null;
-  // One bash for every window's pace mark and each week's time left
-  // (tiles.PACE_SCRIPT), so the desk and the statusline never disagree about
-  // either.
+  // One bash for every window's pace mark, so the desk and the statusline
+  // never disagree about it, and each week's reset (tiles.PACE_SCRIPT).
   const args = [];
   for (const x of seats) {
     for (const [k, len] of [['five', 18000], ['week', 604800]]) if (x[k]) args.push(x.seat, String(x[k].used), String(x[k].resetsAt), String(len), String(Math.floor(now / 1000)));
@@ -1437,7 +1436,7 @@ async function readSeats(now = Date.now()) {
     // left; without the shell's label (the script failed) the page's own.
     const part = (k, week) => {
       if (!x[k]) return null;
-      const [mark, label] = (marks[i++] ?? '').split(' ');
+      const [, mark, label] = /^(\d?) ?(.*)$/.exec(marks[i++] ?? '');
       return `${mark === '1' ? '!' : ''}${week ? label || tiles.resetLabel(x[k].resetsAt) : tiles.left(x[k].resetsAt - nowS)}:${100 - x[k].used}%`;
     };
     const old = x.seenAt && nowS - x.seenAt > 6 * 3600 ? ` (${Math.floor((nowS - x.seenAt) / 3600)}h old)` : '';

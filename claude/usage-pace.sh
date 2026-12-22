@@ -16,10 +16,9 @@
 # with days as digits, 0 for Sunday, and whole hours from 0 to 24. A malformed
 # line is skipped. The five-hour window is always calendar time.
 #
-# The week's label, the one both show, is when it resets, as the local weekday
-# and hour (usage_reset_label): Tue10h. A reset is a moment, the same in every
-# basis, and a day and an hour say when the seat is back where a count of days
-# left, in working days or calendar ones, had to be worked out.
+# The desk's seats line labels the week by when it resets, as the local weekday
+# and hour (usage_reset_label): Tue 10h. The status line, short of room, says the
+# calendar days left.
 
 # A window is ahead of pace when more than this percent of its elapsed share is
 # used: 110 is 10% ahead.
@@ -105,7 +104,7 @@ usage_elapsed_percent() {
 # usage_reset_label <reset epoch> <now epoch>: the reset as the week's label,
 # the local weekday and the hour on the 24-hour clock, the hour as two digits
 # and followed by h so the ":<left>%" after it never reads as minutes:
-# Tue10h, Thu02h. A week's reset is under seven days away, so the weekday
+# Tue 10h, Thu 02h. A week's reset is under seven days away, so the weekday
 # alone says which day. Nothing once the reset has passed.
 usage_reset_label() {
 	local reset=$1 now=$2
@@ -114,7 +113,7 @@ usage_reset_label() {
 	[ "$reset" -gt "$now" ] || return
 	jq -rn --argjson reset "$reset" '
 		$reset | localtime
-		| "\(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][.[6]])\(.[3] | if . < 10 then "0\(.)" else tostring end)h"
+		| "\(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][.[6]]) \(.[3] | if . < 10 then "0\(.)" else tostring end)h"
 	' 2>/dev/null
 }
 

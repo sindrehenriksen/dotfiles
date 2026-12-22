@@ -160,47 +160,47 @@ WRESET=$(epoch "2026-12-07 00:00:00")
 FIVE=$((WRESET + 99999))
 wk() { CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
 out=$(wk "2026-11-30 13:00:00" 11)
-check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked, labelled by its reset" '[[ $out == *" Mon00h:89% "* ]]'
+check "week: Monday 13:00 is 4 of 40 working hours: 11% used is not marked, labelled by the days left" '[[ $out == *" 6d:89% "* ]]'
 out=$(wk "2026-11-30 13:00:00" 12)
-check "week: Monday 13:00, 12% used is marked" '[[ $out == *" !Mon00h:88% "* ]]'
+check "week: Monday 13:00, 12% used is marked" '[[ $out == *" !6d:88% "* ]]'
 out=$(wk "2026-11-30 08:00:00" 1)
-check "week: Monday before 09:00 counts no working time, any use is marked" '[[ $out == *" !Mon00h:99% "* ]]'
+check "week: Monday before 09:00 counts no working time, any use is marked" '[[ $out == *" !6d:99% "* ]]'
 out=$(wk "2026-12-04 13:00:00" 99)
-check "week: Friday 13:00 is 36 of 40 hours: 99% is not marked" '[[ $out == *" Mon00h:1% "* ]]'
+check "week: Friday 13:00 is 36 of 40 hours: 99% is not marked" '[[ $out == *" 2d:1% "* ]]'
 out=$(wk "2026-12-04 13:00:00" 100)
-check "week: Friday 13:00, 100% used is marked" '[[ $out == *" !Mon00h:0% "* ]]'
+check "week: Friday 13:00, 100% used is marked" '[[ $out == *" !2d:0% "* ]]'
 out=$(wk "2026-12-05 12:00:00" 90)
-check "week: Saturday counts the whole working week as gone: 90% used is not marked" '[[ $out == *" Mon00h:10% "* ]]'
+check "week: Saturday counts the whole working week as gone: 90% used is not marked" '[[ $out == *" 1d:10% "* ]]'
 out=$(wk "2026-11-30 09:00:00" 0)
-check "week: the label is the reset's weekday and hour, whatever the basis" '[[ $out == *" Mon00h:100% "* ]]'
-out=$(CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "2026-12-05 12:00:00")" 0 $FIVE 0 "$(epoch "2026-12-07 10:00:00")")
-check "week: a reset at 10:00 says its hour" '[[ $out == *" Mon10h:100% "* ]]'
+check "week: the label is in calendar days, whatever the basis" '[[ $out == *" 6d:100% "* ]]'
+out=$(CLAUDE_CONFIG_DIR="$HOME/.claude-work" paced "$(epoch "2026-12-06 23:00:00")" 0 $FIVE 0 "$(epoch "2026-12-07 10:00:00")")
+check "week: under a day left labels it in hours" '[[ $out == *" 11h:100% "* ]]'
 # The private seat, and a session with no config dir (which is that seat), count calendar time.
 priv() { CLAUDE_CONFIG_DIR="$HOME/.claude" paced "$(epoch "$1")" 0 $FIVE "$2" $WRESET; }
 out=$(priv "2026-11-30 13:00:00" 8)
-check "private week: Monday 13:00 is 13 of 168 hours: 8% used is not marked" '[[ $out == *" Mon00h:92% "* ]]'
+check "private week: Monday 13:00 is 13 of 168 hours: 8% used is not marked" '[[ $out == *" 6d:92% "* ]]'
 out=$(priv "2026-11-30 13:00:00" 9)
-check "private week: Monday 13:00, 9% used is marked" '[[ $out == *" !Mon00h:91% "* ]]'
+check "private week: Monday 13:00, 9% used is marked" '[[ $out == *" !6d:91% "* ]]'
 out=$(priv "2026-12-05 12:00:00" 90)
-check "private week: Saturday noon is 132 of 168 hours: 90% used is marked" '[[ $out == *" !Mon00h:10% "* ]]'
+check "private week: Saturday noon is 132 of 168 hours: 90% used is marked" '[[ $out == *" !1d:10% "* ]]'
 out=$(paced "$(epoch "2026-12-05 12:00:00")" 0 $FIVE 90 $WRESET)
-check "no config dir counts as the private seat" '[[ $out == *" !Mon00h:10% "* ]]'
+check "no config dir counts as the private seat" '[[ $out == *" !1d:10% "* ]]'
 mkdir -p "$XDG_CONFIG_HOME"
 printf '# seat basis\n.claude hours 12345 9-17\n.claude-work calendar\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
-check "a configured basis wins: the private seat on working hours" '[[ $out == *" Mon00h:89% "* ]]'
+check "a configured basis wins: the private seat on working hours" '[[ $out == *" 6d:89% "* ]]'
 out=$(wk "2026-12-05 12:00:00" 90)
-check "a configured basis wins: a work seat on calendar time" '[[ $out == *" !Mon00h:10% "* ]]'
+check "a configured basis wins: a work seat on calendar time" '[[ $out == *" !1d:10% "* ]]'
 printf '.claude-work hours 0 25-9\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(wk "2026-11-30 13:00:00" 11)
-check "a malformed line is ignored: the seat keeps its default" '[[ $out == *" Mon00h:89% "* ]]'
+check "a malformed line is ignored: the seat keeps its default" '[[ $out == *" 6d:89% "* ]]'
 printf '.claude hours 12345 9-17' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
-check "a last line without a newline still counts" '[[ $out == *" Mon00h:89% "* ]]'
+check "a last line without a newline still counts" '[[ $out == *" 6d:89% "* ]]'
 printf '.claude hours 12345 9-17\r\n.claude-work calendar\r\n' >"$XDG_CONFIG_HOME/claude-week-basis"
 out=$(priv "2026-11-30 13:00:00" 11)
 out2=$(wk "2026-12-05 12:00:00" 90)
-check "lines ending in CRLF count" '[[ $out == *" Mon00h:89% "* && $out2 == *" !Mon00h:10% "* ]]'
+check "lines ending in CRLF count" '[[ $out == *" 6d:89% "* && $out2 == *" !1d:10% "* ]]'
 rm -f "$XDG_CONFIG_HOME/claude-week-basis"
 settle
 
@@ -222,7 +222,7 @@ check "working hours, clocks going back: 20 of 40 by Monday 13:00" \
 check "working hours, clocks going forward: 20 of 40 by Monday 13:00" \
     '[ "$(oslo $((1774479600 + 604800)) 1774868400 hours 12345 9 17)" = 50 ]'
 check "the reset label is in local time, across a daylight-saving change too" \
-    '[ "$(TZ=Europe/Oslo usage_reset_label $((1792620000 + 604800)) 1793016000)" = Wed23h ] && [ "$(TZ=UTC usage_reset_label $((1792620000 + 604800)) 1793016000)" = Wed22h ]'
+    '[ "$(TZ=Europe/Oslo usage_reset_label $((1792620000 + 604800)) 1793016000)" = "Wed 23h" ] && [ "$(TZ=UTC usage_reset_label $((1792620000 + 604800)) 1793016000)" = "Wed 22h" ]'
 check "no reset label once the reset has passed" \
     '[ -z "$(usage_reset_label 1000000000 1000000000)" ]'
 
@@ -401,13 +401,13 @@ mline() { # now seen-at used
 }
 reset
 out=$(mline $T0 $((T0 - 600)) 72)
-check "a recent reading: what is left of the model's week, in place of the share" '[[ $out == *" Fri21h:35% f:28% | "* ]]'
+check "a recent reading: what is left of the model's week, in place of the share" '[[ $out == *" 1d:35% f:28% | "* ]]'
 out=$(mline $((R - 4 * 86400)) $((R - 4 * 86400)) 72)
 check "ahead of pace: 72% used with three of seven days gone is marked" '[[ $out == *" !f:28% | "* ]]'
 out=$(mline $T0 $((T0 - 7200)) 72)
 check "a reading two hours old says so" '[[ $out == *" f:28%·2h | "* ]]'
 out=$(mline $T0 $((T0 - 7 * 3600)) 72)
-check "a reading over six hours old is not shown: the share stands in" '[[ $out == *" Fri21h:35% fs:42% | "* && $out != *" f:"* ]]'
+check "a reading over six hours old is not shown: the share stands in" '[[ $out == *" 1d:35% fs:42% | "* && $out != *" f:"* ]]'
 out=$(mline $((R + 60)) $((R - 60)) 72)
 check "once its reset has passed, not shown" '[[ $out != *" f:"* ]]'
 settle

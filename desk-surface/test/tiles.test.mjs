@@ -111,7 +111,7 @@ test("the pace script: each week labelled by its reset, local weekday and hour, 
       ['.claude-work', '0', at('2026-12-08T10:00:00Z'), '604800', at('2026-12-05T12:00:00Z')],
       ['.claude', '0', monday, '604800', at('2026-12-07T00:00:00Z')],
     ),
-    ['1 ', '1 Mon00h', '0 Mon00h', '0 Tue10h', '0'],
+    ['1 ', '1 Mon 00h', '0 Mon 00h', '0 Tue 10h', '0'],
   );
   // The page's fallback says the same, in its own time zone.
   const t = Number(at('2026-12-08T10:00:00Z'));

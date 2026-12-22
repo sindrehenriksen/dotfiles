@@ -133,12 +133,12 @@ export function left(sec) {
   return sec >= 3600 ? `${Math.floor(sec / 3600)}h` : `${Math.floor(sec / 60)}m`;
 }
 
-// When a week resets, as the statusline says it (claude/usage-pace.sh,
-// usage_reset_label): the local weekday and the hour, Tue10h.
+// When a week resets, as claude/usage-pace.sh says it (usage_reset_label):
+// the local weekday and the hour, Tue 10h.
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function resetLabel(sec) {
   const d = new Date(sec * 1000);
-  return `${DAYS[d.getDay()]}${String(d.getHours()).padStart(2, '0')}h`;
+  return `${DAYS[d.getDay()]} ${String(d.getHours()).padStart(2, '0')}h`;
 }
 
 // The bash the server runs once per read for every window's pace mark, in
