@@ -53,14 +53,16 @@ export function format(e) {
 }
 
 // What the page may note for the log (app/renderer.js): a scroll gesture's
-// numbers, a card drawn blank and why (checkCard), and nothing it was not
+// numbers, a card that shows none of its terminal's screen and why, and
+// when it shows again (checkCard), and nothing it was not
 // asked for: each field a number or a flag, or a short word or size where
 // named, never a screen's text. Null for an event it may not note.
 const NOTE_FIELDS = {
   wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'on', 'cell', 'dpr'],
-  'card-blank': ['id', 'size', 'want', 'buffer', 'baseY', 'viewportY', 'cursorY', 'text', 'drawn', 'rowEls', 'paused', 'sync', 'termH', 'viewH', 'shown'],
+  'card-blank': ['id', 'why', 'size', 'want', 'buffer', 'baseY', 'viewportY', 'cursorY', 'text', 'drawn', 'rowEls', 'paused', 'sync', 'hold', 'fresh', 'termH', 'viewH', 'shown'],
+  'card-shown': ['id', 'why'],
 };
-const NOTE_WORDS = new Set(['as', 'on', 'id', 'size', 'want', 'buffer']);
+const NOTE_WORDS = new Set(['as', 'on', 'id', 'why', 'size', 'want', 'buffer']);
 const noteValue = (k, v) => typeof v === 'number' || typeof v === 'boolean' || (NOTE_WORDS.has(k) && typeof v === 'string' && /^[\w.-]{1,40}$/.test(v));
 export function pageNote(event, fields) {
   const keys = NOTE_FIELDS[event];

@@ -46,8 +46,9 @@ test('node is named by its upgrade-proof link, and asked of the login shell unde
 });
 
 test('a page note keeps the fields asked for, and never a screen\'s text', () => {
-  const blank = { id: 'cmx1', size: '136x13', want: '136x13', buffer: 'alternate', text: 0, drawn: 0, paused: true, row: 'secret text on screen', viewportY: 3 };
-  assert.deepEqual(pageNote('card-blank', blank), { id: 'cmx1', size: '136x13', want: '136x13', buffer: 'alternate', viewportY: 3, text: 0, drawn: 0, paused: true });
+  const blank = { id: 'cmx1', why: 'hidden', hold: true, size: '136x13', want: '136x13', buffer: 'alternate', text: 0, drawn: 0, paused: true, row: 'secret text on screen', viewportY: 3 };
+  assert.deepEqual(pageNote('card-blank', blank), { id: 'cmx1', why: 'hidden', size: '136x13', want: '136x13', buffer: 'alternate', viewportY: 3, text: 0, drawn: 0, paused: true, hold: true });
+  assert.deepEqual(pageNote('card-shown', { id: 'cmx1', why: 'hidden', text: 'x' }), { id: 'cmx1', why: 'hidden' });
   assert.deepEqual(pageNote('card-blank', { id: 'a line of text with spaces', text: 2 }), { text: 2 });
   assert.deepEqual(pageNote('wheel', { as: 'reports', rows: 4, id: 'x' }), { rows: 4, as: 'reports' });
   assert.equal(pageNote('screen', { text: 'x' }), null);

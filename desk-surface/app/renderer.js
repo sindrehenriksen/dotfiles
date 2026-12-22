@@ -370,7 +370,7 @@ function show() {
 // element moves, the terminal stays: what a card shows, and how it takes
 // the mouse, the wheel, a selection and links, is the stage's by
 // construction. A terminal coming into a card is hidden until it has
-// drawn at the card's size (cardHolds).
+// drawn at the card's size (holdCards).
 function placeTerms() {
   let moved = false;
   for (const [id, t] of terms) {
@@ -825,7 +825,7 @@ const live = new Set();
 // holds the old screen cut or padded to the new size. Without this, each
 // step was a frame of its own, a flash on every change of typing or
 // staging. A terminal coming into a card has the stage's size until its pty
-// takes the card's, and is hidden until it has drawn at it (cardHolds);
+// takes the card's, and is hidden until it has drawn at it (holdCards);
 // one already in its card shows its resize as a terminal does. `settling`: terminals resized here whose program has not
 // written since, each until it does or SETTLE_MS has passed. `waiting`:
 // cards showing their screen whose terminal is not yet at the card's size,
@@ -845,13 +845,19 @@ function settled(id) {
   holdCards();
   if (id === d.stage && id !== onStage) show();
 }
+// A boolean always: the class `hold` is toggled by it, and
+// classList.toggle takes undefined for no force at all, which would switch
+// the class on for a terminal already at its card's size.
 function holding(id) {
   if (settling.has(id)) return true;
   const t = terms.get(id)?.term;
   const f = cardFits.get(id);
   const c = cards.get(id);
   const want = f && cardSize(f);
-  if (!t || !want || c?.state === 'exited' || c?.state === 'gone' || (t.cols === want.cols && t.rows === want.rows)) return void waiting.delete(id);
+  if (!t || !want || c?.state === 'exited' || c?.state === 'gone' || (t.cols === want.cols && t.rows === want.rows)) {
+    waiting.delete(id);
+    return false;
+  }
   if (!waiting.has(id)) {
     waiting.set(id, Date.now());
     setTimeout(holdCards, WAIT_MS + 20);
@@ -871,32 +877,49 @@ function holdCards() {
       // Drawn anew once shown, as the stage's is (show): what it wrote
       // while hidden or moving is on its rows.
       t.term.refresh(0, t.term.rows - 1);
-      setTimeout(() => checkCard(id), BLANK_CHECK_MS);
     }
   }
 }
 
-// A card's screen drawn blank once it has settled is noted (card-blank in
-// events.log) with what tells the causes apart: the page's own buffer
-// blank (its terminal lost the program's output, or sits at another size
-// than its pty), or text in the buffer that its rows do not show (the
-// renderer paused, or the terminal laid out outside its card).
-const BLANK_CHECK_MS = 1500;
-function checkCard(id) {
+// Every open card's screen is checked while the window shows: one that has
+// text and shows none of it is put right (repairCard) and noted
+// (card-blank in events.log) with what tells the causes apart, once until
+// it shows again (card-shown). A blank must last from one check to the
+// next, so a frame still to come is none; a terminal with no text at all,
+// which its program may have cleared, must for longer, and is only noted.
+const CARD_CHECK_MS = 1500;
+const EMPTY_CHECKS = 4;
+const blankFor = new Map();
+// Why the card of `id` shows none of its terminal's screen, or null:
+//   unplaced  the terminal is not in its card
+//   hidden    it is there, laid out unseen (the class `hold`, or a style)
+//   outside   less than half of what the card has room for is within it
+//   covered   another terminal lies over it
+//   empty     its own buffer holds no text (its program's output lost, or
+//             a cleared screen)
+//   undrawn   most rows with text are not drawn, or the renderer is paused,
+//             its rows left as they were
+function blankWhy(id, view, m) {
   const t = terms.get(id);
-  if (!t || !t.el.classList.contains('carded') || t.el.classList.contains('hold')) return;
+  if (t.el.parentElement !== view) return id === onStage ? null : 'unplaced';
+  if (t.fresh && Date.now() - t.placedAt < 2 * WAIT_MS) return null;
+  if (!t.el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return 'hidden';
+  if (m.shown < Math.min(m.termH, m.viewH) / 2) return 'outside';
+  const box = view.getBoundingClientRect();
+  const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('.term');
+  if (over && over !== t.el) return 'covered';
+  if (!m.text) return 'empty';
+  return m.paused || m.drawn < m.text / 2 ? 'undrawn' : null;
+}
+function cardLook(id, view) {
+  const t = terms.get(id);
   const b = t.term.buffer.active;
   let text = 0;
   for (let y = 0; y < t.term.rows; y++) if (b.getLine(b.viewportY + y)?.translateToString(true).trim()) text++;
   const rowEls = [...(t.el.querySelector('.xterm-rows')?.children ?? [])];
-  const drawn = rowEls.filter((r) => r.textContent.trim()).length;
   const box = t.el.getBoundingClientRect();
-  const view = t.el.parentElement.getBoundingClientRect();
-  const shown = Math.max(0, Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top));
-  if (text && drawn && shown) return;
-  const rs = t.term._core?._renderService;
-  window.desk.note('card-blank', {
-    id,
+  const at = view.getBoundingClientRect();
+  return {
     size: `${t.term.cols}x${t.term.rows}`,
     want: sizes[id] ? `${sizes[id].cols}x${sizes[id].rows}` : null,
     buffer: b.type,
@@ -904,15 +927,61 @@ function checkCard(id) {
     viewportY: b.viewportY,
     cursorY: b.cursorY,
     text,
-    drawn,
+    drawn: rowEls.filter((r) => r.textContent.trim()).length,
     rowEls: rowEls.length,
-    paused: rs?._isPaused,
+    paused: t.term._core?._renderService?._isPaused,
     sync: t.term.modes.synchronizedOutputMode,
+    hold: t.el.classList.contains('hold'),
+    fresh: t.fresh,
     termH: Math.round(box.height),
-    viewH: Math.round(view.height),
-    shown: Math.round(shown),
-  });
+    viewH: Math.round(at.height),
+    shown: Math.round(Math.max(0, Math.min(box.bottom, at.bottom) - Math.max(box.top, at.top))),
+  };
 }
+function checkCard(id, view) {
+  const look = cardLook(id, view);
+  const why = blankWhy(id, view, look);
+  const was = blankFor.get(id);
+  if (!why) {
+    blankFor.delete(id);
+    if (was?.noted) window.desk.note('card-shown', { id, why: was.why });
+    return;
+  }
+  const b = was ?? { checks: 0, noted: false };
+  blankFor.set(id, b);
+  b.why = why;
+  b.checks++;
+  if (b.checks < (why === 'empty' ? EMPTY_CHECKS : 2)) return;
+  if (!b.noted) window.desk.note('card-blank', { id, why, ...look });
+  b.noted = true;
+  if (why !== 'empty') repairCard(id);
+}
+// Put in its card, shown, and every row drawn anew. A paused renderer draws
+// only once its element comes into view, so that one is taken out of the
+// layout for a frame.
+function repairCard(id) {
+  const t = terms.get(id);
+  placeTerms();
+  t.fresh = false;
+  t.el.classList.remove('hold');
+  t.el.parentElement.scrollTop = 0;
+  const draw = () => t.term.refresh(0, t.term.rows - 1);
+  draw();
+  if (!t.term._core?._renderService?._isPaused) return;
+  t.el.style.display = 'none';
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      t.el.style.display = '';
+      draw();
+      if (id === d.typing) focusTyping();
+    }),
+  );
+}
+setInterval(() => {
+  if (document.hidden) return;
+  for (const id of blankFor.keys()) if (!cardEls.get(id)?.view) blankFor.delete(id);
+  for (const [id, { view }] of cardEls) if (view && terms.has(id)) checkCard(id, view);
+}, CARD_CHECK_MS);
 
 // The columns and rows each open card's terminal fits, at the terminal's
 // own cell, measured once the cards are drawn or the column changes size,
