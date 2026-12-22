@@ -9,9 +9,13 @@
 // session was started with.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import * as drafts from './draft.mjs';
+import { SHIFT_ENTER } from './input.mjs';
 
 const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
+// The border of a box holding more rows than it shows (about fifteen).
+const CUT_BORDER = /^─+ [↑↓] \d+ more ─+$/;
 const OPTION = /^ ?(❯)? *(\d+)\. (.+)$/;
 // The owner's status line puts the vim mode letter first, in brackets.
 const VIM = /^ {0,4}\[([INV])\](?: |$)/;
@@ -169,6 +173,8 @@ export function classify(screen) {
     const state = spinning ? 'working' : 'idle';
     return { state, box: { top: box.top, text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
   }
+  // Part of the draft is out of sight, so its text is not read at all.
+  if (screen.lines.some((l) => CUT_BORDER.test(l))) return { state: 'other', reason: 'a draft taller than its box', cut: true, title };
   const trust = readTrust(screen);
   if (trust) return { state: 'other', reason: 'folder trust dialog', trust, title };
   // The reading assumes the alternate screen, which Claude Code draws only
@@ -303,7 +309,7 @@ export function plan(kind, params, screen) {
   if (kind === 'answer') return planAnswer(params, now);
   if (kind === 'pick') return planPick(params, now);
   if (kind === 'trust') return planTrust(params, now);
-  if (kind === 'restore') return planRestore(params, now);
+  if (kind === 'restore') return planRestore(params, now, screen.rows);
   return { ok: false, reason: `unknown kind: ${kind}` };
 }
 
@@ -390,29 +396,37 @@ function planAnswer({ choice, question }, now) {
   };
 }
 
-// Puts saved unsent text back into the empty prompt box of a resumed
-// session, unsubmitted. Unlike a reply it may span lines; the box shows
-// them as rows, so the check after the paste ignores whitespace.
-function planRestore({ text }, now) {
+// Puts a saved draft back into the empty prompt box of a resumed session,
+// unsubmitted: its text, and each image by pasting the path of its file
+// (`images`, { N: file }), piece by piece in order (lib/draft.mjs). Before
+// each piece the box must hold what went in so far, and nothing else;
+// attaching an image takes a moment, so that is waited for. One that does
+// not attach leaves its path as text, which the next look refuses.
+const ATTACH_MS = 8000;
+function planRestore({ text, images = {} }, now, rows) {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'no text to put back' };
   if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text.replace(/\r?\n/g, ''))) return { ok: false, reason: 'text holds control characters' };
   if (now.state !== 'idle') return { ok: false, reason: `not idle at the prompt box (${now.state}${now.reason ? ': ' + now.reason : ''})` };
   if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: vimRefusal(now.vim) };
-  const flat = (t) => t.replace(/\s+/g, '');
-  return {
-    ok: true,
-    steps: [
-      {
-        name: 'paste',
-        expect: (c) => (c.state !== 'idle' ? `left the prompt box (${c.state})` : c.box.empty ? true : `prompt box not empty (${c.box.text.length} characters)`),
-        keys: pasted(text.replace(/\r?\n/g, '\r')),
-      },
-      {
-        name: 'check',
-        expect: (c) => (c.state === 'idle' && flat(c.box.text) === flat(text) ? true : `prompt box holds ${c.box?.text.length ?? 0} characters that are not the saved text`),
-      },
-    ],
+  const steps = [];
+  // A paste lands in either mode, but in NORMAL the next one would land
+  // before the last character.
+  const pieces = drafts.pieces(text, images, rows);
+  if (now.vim === 'NORMAL' && pieces.length > 1) steps.push({ name: 'insert', expect: (c) => (c.state === 'idle' && c.box.empty ? true : 'prompt box not empty'), keys: 'i' });
+  let sofar = '';
+  let image = false;
+  const holds = (want) => (c) => {
+    if (c.state !== 'idle') return `left the prompt box (${c.state}${c.reason ? ': ' + c.reason : ''})`;
+    if (drafts.shape(c.box.text) === want) return true;
+    return want ? `prompt box holds ${c.box.text.length} characters that are not the saved text` : `prompt box not empty (${c.box.text.length} characters)`;
   };
+  for (const p of pieces) {
+    steps.push({ name: p.image ? 'image' : 'paste', expect: holds(drafts.shape(sofar)), withinMs: image ? ATTACH_MS : 0, keys: p.newline ? SHIFT_ENTER : pasted((p.file ?? p.text).replace(/\n/g, '\r')) });
+    sofar += p.image ? `[Image #${p.image}]` : (p.text ?? '\n');
+    image = !!p.image;
+  }
+  steps.push({ name: 'check', expect: holds(drafts.shape(sofar)), withinMs: image ? ATTACH_MS : 0 });
+  return { ok: true, steps };
 }
 
 // Session identity. Sessions are started with `--session-id <uuid>`, so
