@@ -336,8 +336,7 @@
       "/private/tmp"
     ]
   },
-  "model": "claude-fable-5-2",
-  "autoMemoryEnabled": false,
+  "model": "opus",
   "skillOverrides": {
     "dataviz": "name-only",
     "artifact-design": "name-only",
@@ -517,6 +516,12 @@
     "claude-opus-5-5": {
       "effortLevel": "high"
     },
+    "claude-opus-5-6": {
+      "effortLevel": "medium"
+    },
+    "claude-sonnet-5-6": {
+      "effortLevel": "medium"
+    },
     "claude-fable-5-2": {
       "effortLevel": "medium"
     }
@@ -527,6 +532,7 @@
     "enabled": true,
     "mode": "hold"
   },
+  "autoMemoryEnabled": false,
   "theme": "auto",
   "editorMode": "vim",
   "remoteControlAtStartup": true,

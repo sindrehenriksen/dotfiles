@@ -46,6 +46,18 @@ fewer tokens, one practice at a time, is in [`token-use.md`](token-use.md).
 5. **Then edit.** The owner decides the rule changes; they go in as trimmed
    edits, followed by a neutral review.
 
+**On release day**, before any of that, the places that name a model:
+
+- the session default: `model` and the per-model `modelSettings` effort in
+  `claude/settings.json` (a saved effort does not carry over to a new
+  version), and `ANTHROPIC_DEFAULT_MODEL` in `.shellrc`;
+- the tier rule in `execution`, "Model and effort choice", and the line in
+  `session` that names the strong tier;
+- the price table in `claude/claude-usage-tally`;
+- each work repo's own copy of the tier rule, and the model ids its CI and
+  tests pin. Aliases (`opus`, `sonnet`, `haiku`) move by themselves, pinned
+  ids do not.
+
 **Why delegation stays the default.** The provider's
 [when to fold subagents into your main agent loop](https://claude.com/resources/articles/building-agents-when-to-fold-subagents-into-your-main-agent-loop)
 keeps a subagent only for context bloat, genuinely parallel work or
