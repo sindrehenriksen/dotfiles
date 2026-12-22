@@ -139,7 +139,6 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .heat.warm { background: #fe8019; }
 .heat.cold { border: 1px solid var(--dim); }
 #stage-head .heat-say { font-size: 12px; }
-.card.group-start { margin-top: 6px; }
 /* An open card's screen: the same xterm.js terminal the stage shows, its
    element moved into the card (app/renderer.js, placeTerms), hidden until
    it has drawn at the card's size. */

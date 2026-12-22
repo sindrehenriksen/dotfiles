@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { warmth, parseHeat, shortWhy, settle, order, groupOf, nextDue, HOLD_MS } from '../lib/heat.mjs';
+import { warmth, parseHeat, shortWhy } from '../lib/heat.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 11, 15, 12, 0, 0);
@@ -48,60 +48,6 @@ test('what runs in the background, said short', () => {
   assert.equal(shortWhy('schedule', 'it has a session cron (every 5 minutes) scheduled in the process'), 'a session cron');
 });
 
-const card = (id, heat, kind = 'claude') => ({ id, kind, heat });
-
-test('the column: running, warm, cold, then shells and editors, each by place', () => {
-  const cards = [card('a', 'cold'), card('b', null, 'shell'), card('c', 'running'), card('d', 'warm'), card('e', 'running'), card('f', null, 'editor')];
-  const shown = settle(null, cards, NOW);
-  assert.deepEqual(order([null, 'a', 'b', null, 'c', 'd', 'e', 'f'], shown), ['c', 'e', 'd', 'a', 'b', 'f']);
-});
-
-test('a swap of places changes the order within a group only', () => {
-  const cards = [card('a', 'warm'), card('b', 'warm'), card('c', 'running')];
-  const shown = settle(null, cards, NOW);
-  assert.deepEqual(order([null, 'a', 'b', 'c'], shown), ['c', 'a', 'b']);
-  assert.deepEqual(order([null, 'b', 'a', 'c'], shown), ['c', 'b', 'a']);
-});
-
-test('place 1 leads the column whatever its warmth', () => {
-  const cards = [card('a', 'cold'), card('b', 'running'), card('c', null, 'shell')];
-  const shown = settle(null, cards, NOW);
-  assert.deepEqual(order(['a', 'b', 'c'], shown), ['a', 'b', 'c']);
-  assert.deepEqual(order(['c', 'b', 'a'], shown), ['c', 'b', 'a']);
-  assert.deepEqual(order([null, 'a', 'b'], shown), ['b', 'a']);
-});
-
-test('a card moves to its new group only once that has held', () => {
-  let shown = settle(null, [card('a', 'running'), card('b', 'warm')], NOW);
-  shown = settle(shown, [card('a', 'warm'), card('b', 'warm')], NOW + 1000);
-  assert.equal(shown.a.group, 'running');
-  assert.equal(nextDue(shown), NOW + 1000 + HOLD_MS);
-  // Back before it held: nothing moved, nothing waits.
-  shown = settle(shown, [card('a', 'running'), card('b', 'warm')], NOW + 5000);
-  assert.equal(shown.a.group, 'running');
-  assert.equal(nextDue(shown), null);
-  shown = settle(shown, [card('a', 'warm'), card('b', 'warm')], NOW + 6000);
-  shown = settle(shown, [card('a', 'warm'), card('b', 'warm')], NOW + 6000 + HOLD_MS);
-  assert.equal(shown.a.group, 'warm');
-});
-
-test('a frozen column moves nothing, and moves what held once it thaws', () => {
-  let shown = settle(null, [card('a', 'running')], NOW);
-  shown = settle(shown, [card('a', 'cold')], NOW + 1000, { frozen: true });
-  shown = settle(shown, [card('a', 'cold')], NOW + 1000 + HOLD_MS * 3, { frozen: true });
-  assert.equal(shown.a.group, 'running');
-  shown = settle(shown, [card('a', 'cold')], NOW + 1000 + HOLD_MS * 3);
-  assert.equal(shown.a.group, 'cold');
-});
-
-test('a shell or an editor is never in a session group', () => {
-  assert.equal(groupOf(card('a', 'warm', 'shell')), 'plain');
-  assert.equal(groupOf(card('a', null, 'editor')), 'plain');
-  assert.equal(groupOf(card('a', null)), null);
-  assert.equal(groupOf({ id: 'a' }), null);
-  assert.equal(groupOf(card('a', 'cold')), 'cold');
-});
-
 // heat.sh, on a scratch transcript: the cache clock by the follow pass's rule.
 test('heat.sh reads the clock from the last main-thread call, as the follow pass does', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'heat-'));
@@ -133,14 +79,4 @@ test('heat.sh reads every session when one has no pidfile', () => {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test('a session not read yet keeps its group, and takes one at once when first read', () => {
-  let shown = settle(null, [card('a', null), card('b', 'warm')], NOW);
-  assert.equal(shown.a, undefined);
-  assert.deepEqual(order([null, 'a', 'b'], shown), ['b', 'a']);
-  shown = settle(shown, [card('a', 'running'), card('b', 'warm')], NOW + 1000);
-  assert.equal(shown.a.group, 'running');
-  shown = settle(shown, [card('a', null), card('b', 'warm')], NOW + 2000);
-  assert.equal(shown.a.group, 'running');
 });

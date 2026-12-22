@@ -1,6 +1,5 @@
-// How warm a Claude Code session is, and the card column's order by it.
-// Pure; the server reads what it needs (lib/heat.sh) and the page orders
-// the cards.
+// How warm a Claude Code session is. Pure; the server reads what it needs
+// (lib/heat.sh) and puts it on the session's card.
 //
 //   running  a turn in progress (working, or asking you mid-turn), or work
 //            of its own in the background: a shell it started (a background
@@ -13,9 +12,8 @@
 //            these sessions, less a minute)
 //   cold     past that, or no transcript to tell by
 //
-// Shells and editors have none; their cards go after the sessions'.
+// Shells and editors have none.
 
-export const GROUPS = ['running', 'warm', 'cold', 'plain'];
 export const BUSY = new Set(['working', 'permission', 'choice']);
 // The same minute desk_cache_cold takes off for a send to start a turn.
 export const MARGIN_S = 60;
@@ -59,66 +57,4 @@ export function warmth({ state, bg }, now = Date.now()) {
   if (bg?.at == null || bg?.ttl == null) return { heat: 'cold', why: null, until: null };
   const until = (bg.at + bg.ttl - MARGIN_S) * 1000;
   return now < until ? { heat: 'warm', why: null, until } : { heat: 'cold', why: null, until };
-}
-
-// The group a card goes in: its session's warmth, or `plain` for a shell or
-// an editor (and a card that says nothing).
-// A session not read yet, or a card the page has not been sent yet, has
-// none (null), and keeps its place meanwhile.
-export const groupOf = (card) => (!card?.kind ? null : card.kind !== 'claude' ? 'plain' : GROUPS.includes(card.heat) ? card.heat : null);
-
-// How long a new group must hold before the card moves to it, so a state
-// that flickers between tool calls or turns moves nothing.
-export const HOLD_MS = 10000;
-
-// The groups the cards are shown in: `shown` as the last call returned it
-// ({ id: { group, next, since } }), each card's group now, and whether the
-// column may move (`frozen`: a card typed into, a move waiting, the pointer
-// moving over the column). A card new to the column takes its group at
-// once; one whose group changed takes the new one when that has held for
-// `holdMs` and the column is not frozen. Returns the next `shown`.
-export function settle(shown, cards, now = Date.now(), { holdMs = HOLD_MS, frozen = false } = {}) {
-  const next = {};
-  for (const c of cards) {
-    const g = groupOf(c);
-    const was = shown?.[c.id];
-    if (g == null) {
-      if (was) next[c.id] = { ...was, next: null, since: null };
-      continue;
-    }
-    if (!was) {
-      next[c.id] = { group: g, next: null, since: null };
-      continue;
-    }
-    if (g === was.group) {
-      next[c.id] = { group: g, next: null, since: null };
-      continue;
-    }
-    const since = was.next === g ? was.since : now;
-    next[c.id] = !frozen && now - since >= holdMs ? { group: g, next: null, since: null } : { group: was.group, next: g, since };
-  }
-  return next;
-}
-
-// The ids of the places' terminals in the column's order: place 1's first
-// (the central session, whatever its state), outside the groups, then by
-// shown group, then by place, as the slots have them. Whether a card is
-// open moves nothing.
-export function order(slots, shown) {
-  // One not read yet goes with the cold until it has been.
-  const rank = (id, i) => (i === 0 ? -1 : GROUPS.indexOf(shown?.[id]?.group ?? 'cold'));
-  return slots
-    .map((id, i) => ({ id, i }))
-    .filter((x) => x.id != null)
-    .sort((a, b) => rank(a.id, a.i) - rank(b.id, b.i) || a.i - b.i)
-    .map((x) => x.id);
-}
-
-// When the column next needs a look on its own: the soonest a pending group
-// has held long enough, or null.
-export function nextDue(shown, holdMs = HOLD_MS) {
-  const due = Object.values(shown ?? {})
-    .filter((x) => x.next)
-    .map((x) => x.since + holdMs);
-  return due.length ? Math.min(...due) : null;
 }

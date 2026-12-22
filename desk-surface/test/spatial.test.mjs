@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { empty, place } from '../lib/desk.mjs';
 import { goTarget } from '../lib/spatial.mjs';
 
-// Place 1 holds 'a' on the stage; the column draws b, c, d (place order here).
+// Place 1 holds 'a' on the stage; the cards are b, c, d.
 const desk = (over = {}) => ({ ...place(empty(), ['a', 'b', 'c', 'd']), ...over });
 
 test('from the stage, east types into the card typed into last, else the one level with the stage, else the first', () => {
@@ -28,18 +28,16 @@ test('east from the stage is an edge with no card to type into, or no column sho
   assert.equal(goTarget(desk(), 'east', { shown: false }), null);
 });
 
-test('in the column, north and south step through the cards as drawn, and stop at its ends', () => {
-  const column = ['a', 'd', 'b', 'c'];
-  assert.equal(goTarget(desk({ typing: 'd' }), 'south', { column }), 'b');
-  assert.equal(goTarget(desk({ typing: 'b' }), 'north', { column }), 'd');
-  assert.equal(goTarget(desk({ typing: 'd' }), 'north', { column }), null);
-  assert.equal(goTarget(desk({ typing: 'c' }), 'south', { column }), null);
+test('in the column, north and south step through the cards by place, and stop at its ends', () => {
+  assert.equal(goTarget(desk({ typing: 'b' }), 'south'), 'c');
+  assert.equal(goTarget(desk({ typing: 'd' }), 'north'), 'c');
+  assert.equal(goTarget(desk({ typing: 'b' }), 'north'), null);
+  assert.equal(goTarget(desk({ typing: 'd' }), 'south'), null);
 });
 
 test('the staged entry and the cards that cannot take typing are passed over', () => {
-  const column = ['b', 'a', 'c', 'd'];
-  assert.equal(goTarget(desk({ typing: 'b' }), 'south', { column }), 'c');
-  assert.equal(goTarget(desk({ typing: 'b' }), 'south', { column, skip: ['c'] }), 'd');
+  assert.equal(goTarget(desk({ stage: 'b', typing: 'a' }), 'south'), 'c');
+  assert.equal(goTarget(desk({ typing: 'b' }), 'south', { skip: ['c'] }), 'd');
 });
 
 test('west from a card is the stage; east from a card is an edge', () => {

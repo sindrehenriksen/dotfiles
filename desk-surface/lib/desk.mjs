@@ -238,16 +238,17 @@ export function heir(d, id) {
   return held(d).find((x) => x !== id) ?? null;
 }
 
+// The cards that can be typed into, top to bottom: by place, 0 after 9, as
+// the column shows them, without the staged terminal's entry and those that
+// cannot take typing (`skip`: ended, gone with the holder, not yet shown).
+export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.stage && !skip.includes(id));
+
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
-// terminal as the window shows them, the stage first and then the cards top
-// to bottom (`column`, the page's order, lib/heat.mjs; place order, 0 after
-// 9, until the page has said), as a click on its card would; nothing is
-// staged and nothing moves. One that cannot take typing (`skip`: ended,
-// gone with the holder, not yet shown) is passed over.
-export function step(d, dir, skip = [], column = null) {
-  const held = new Set(d.slots.filter((id) => id != null));
-  const cards = (column ?? d.slots).filter((id) => id != null && id !== d.stage && held.has(id) && !skip.includes(id));
-  const order = [...(held.has(d.stage) ? [d.stage] : []), ...cards];
+// terminal as the window shows them, the stage first and then the cards
+// (cardsInOrder), as a click on its card would; nothing is staged and
+// nothing moves.
+export function step(d, dir, skip = []) {
+  const order = [...(held(d).includes(d.stage) ? [d.stage] : []), ...cardsInOrder(d, skip)];
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
   const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
@@ -438,7 +439,7 @@ export function apply(d, a) {
       case 'swap':
         return swap(was);
       case 'cycle':
-        return step(was, a.dir, a.skip, a.column);
+        return step(was, a.dir, a.skip);
       case 'type':
         return type(was, a.place);
       case 'untype':

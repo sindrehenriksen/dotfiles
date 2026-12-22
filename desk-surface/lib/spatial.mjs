@@ -14,23 +14,23 @@
 // At an edge nothing changes and Hammerspoon moves the window focus that way
 // instead, so the desk is one more window in the row.
 //
-// The cards are those Ctrl + Tab steps through (lib/desk.mjs, step): the
-// column's order, less the staged terminal's entry and those that cannot
-// take typing (`skip`).
+// The cards are in place order, less the staged terminal's entry and those
+// that cannot take typing (`skip`), as Ctrl + Tab steps through them
+// (lib/desk.mjs, cardsInOrder).
+import { cardsInOrder } from './desk.mjs';
 
 export const DIRS = ['west', 'north', 'south', 'east'];
 
 // The id to type into, `d.stage` for the stage, or null at an edge.
-export function goTarget(d, dir, { column = null, skip = [], level = null, last = null, shown = true } = {}) {
-  const held = new Set(d.slots.filter((id) => id != null));
-  const cards = shown ? (column ?? d.slots).filter((id) => id != null && id !== d.stage && held.has(id) && !skip.includes(id)) : [];
+export function goTarget(d, dir, { skip = [], level = null, last = null, shown = true } = {}) {
+  const cards = shown ? cardsInOrder(d, skip) : [];
   const at = d.typing != null ? cards.indexOf(d.typing) : -1;
   if (d.typing == null || at < 0) {
     if (dir !== 'east' || !cards.length) return null;
     if (cards.includes(last)) return last;
     return cards.includes(level) ? level : cards[0];
   }
-  if (dir === 'west') return held.has(d.stage) ? d.stage : null;
+  if (dir === 'west') return d.stage != null && d.slots.includes(d.stage) ? d.stage : null;
   if (dir === 'north') return cards[at - 1] ?? null;
   if (dir === 'south') return cards[at + 1] ?? null;
   return null;

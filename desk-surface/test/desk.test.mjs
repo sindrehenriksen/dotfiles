@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
+import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, expanded, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -65,18 +65,11 @@ test('Ctrl+Tab moves the typing from the stage down the cards, and stages nothin
   assert.deepEqual(d.slots, ['a', 'b', 'c', 'd']);
 });
 
-test('Ctrl+Tab follows the column as drawn, grouped, with place 0 after 9 in its group', () => {
-  // The page's column: running c, then warm a and the tenth place's j, then a shell.
-  const d = desk(['a', 'b', 'c', null, null, null, null, null, null, 'j'], 'b');
-  const column = ['c', 'a', 'j', 'b'];
-  let x = step(d, 1, [], column);
-  assert.equal(x.typing, 'c');
-  x = step(x, 1, [], column);
-  assert.equal(x.typing, 'a');
-  x = step(x, 1, [], column);
-  assert.equal(x.typing, 'j');
-  assert.equal(step(x, 1, [], column).typing, null);
-  assert.equal(step(d, -1, [], column).typing, 'j');
+test('the cards go by place, 0 after 9 and then the places past the tenth, without the staged one', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `s${i + 1}`);
+  const d = place(desk(ids, 's2'), ids.filter((id) => id !== 's5'));
+  assert.deepEqual(cardsInOrder(d).map((id) => placeOfId(d, id)), [1, 3, 4, 6, 7, 8, 9, 0, 11, 12]);
+  assert.deepEqual(cardsInOrder(d, ['s1', 's10']).map((id) => placeOfId(d, id)), [3, 4, 6, 7, 8, 9, 11, 12]);
 });
 
 test('Ctrl+Tab skips holes, place 0 is in its order after 9, and a terminal that cannot take typing is passed over', () => {
@@ -444,9 +437,9 @@ test('a clicked card takes the typing and the stage keeps its session; clicking 
 });
 
 test('a click on the card typed into keeps the typing there, as a click on the stage keeps it on the stage', () => {
-  // Place 1 staged with its entry leading the column, the card typed into
-  // below it, and the cards under that, which took its room when a click in
-  // its screen used to end the typing.
+  // Place 1 staged, the card typed into below its entry, and the cards under
+  // that, which took its room when a click in its screen used to end the
+  // typing.
   let d = { ...empty(), slots: ['central', 'bench', 'assist', 'docs', null, null, null, null, null, 'notes'], stage: 'central' };
   d = apply(d, { type: 'type', place: 2 });
   for (let i = 0; i < 3; i++) d = apply(d, { type: 'type', place: 2 });

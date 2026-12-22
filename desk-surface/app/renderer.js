@@ -971,19 +971,6 @@ const measureCardsSoon = () => {
 };
 new ResizeObserver(measureCardsSoon).observe($('places'));
 
-// The card column is ordered by how warm each session is (lib/heat.mjs),
-// under place 1's card, which always leads: running, warm, cold, then
-// shells and editors, each group by place. A card
-// moves to a new group once that has held for a few seconds, and never
-// while a card is typed into, a move waits for its place, or the pointer is
-// moving over the column, where a click may be on its way. Until the module
-// has loaded, the column is in place order.
-let heat = null;
-let shownGroups = null;
-let pointerAt = 0;
-import('../lib/heat.mjs')
-  .then((m) => ((heat = m), draw()))
-  .catch((e) => ($('status').textContent = `heat: ${e.message}`));
 // Which cards are open (lib/desk.mjs, isOpen); until it has loaded, the
 // ones typed into or kept open.
 let deskLib = null;
@@ -991,20 +978,6 @@ import('../lib/desk.mjs')
   .then((m) => ((deskLib = m), draw()))
   .catch((e) => ($('status').textContent = `desk: ${e.message}`));
 const isOpen = (id) => (deskLib ? deskLib.isOpen(d, id) : id === d.typing || d.open.includes(id));
-$('places').addEventListener('mousemove', () => (pointerAt = Date.now()));
-function columnOrder() {
-  if (!heat) return d.slots.filter((id) => id != null);
-  const frozen = !!d.typing || !!d.moving || Date.now() - pointerAt < 1500;
-  const list = d.slots.filter((id) => id != null).map((id) => cards.get(id) ?? { id });
-  shownGroups = heat.settle(shownGroups, list, Date.now(), { frozen });
-  const ids = heat.order(d.slots, shownGroups);
-  // Ctrl + Tab follows the column as drawn (lib/desk.mjs, step).
-  const json = JSON.stringify(ids);
-  if (json !== columnSent) window.desk.column(ids);
-  columnSent = json;
-  return ids;
-}
-let columnSent = null;
 
 // A session's warmth, marked by a dot (style.css, .heat): with `words`, as
 // the stage's head says it, else what its tip says on hover.
@@ -1211,17 +1184,12 @@ function draw() {
   $('strip-off').hidden = !!d.strip;
 
   // A place gets a card when a terminal is in it; an empty one keeps its
-  // number and key, and shows nothing.
-  let group = null;
-  const items = columnOrder().map((id) => {
+  // number and key, and shows nothing. The column is in place order, 0 after
+  // 9, whatever runs in the terminals.
+  const items = d.slots.filter((id) => id != null).map((id) => {
     const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
-    // A little more room where a group starts. Place 1's card leads the
-    // column, outside the groups.
-    const g = id === d.slots[0] ? 'lead' : (shownGroups?.[id]?.group ?? null);
-    if (group != null && g !== group) cls.push('group-start');
-    group = g;
     // A height given with Caps + Shift + t/n, half as much again per step
     // (lib/desk.mjs, height): style.css multiplies a card's share by it.
     const grow = d.heights?.[id] ? String(1.5 ** d.heights[id]) : '';

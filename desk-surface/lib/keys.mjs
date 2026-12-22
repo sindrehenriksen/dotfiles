@@ -13,10 +13,9 @@
 //   Ctrl + place key         that place's terminal on the stage
 //   Ctrl+Tab, Ctrl+Shift+Tab type into the next / previous terminal where
 //                            it is, the staged one first, then the cards
-//                            as the column shows them (lib/desk.mjs,
-//                            step); nothing is staged (the owner's Left
-//                            Ctrl and Left Shift taps send these through
-//                            Hammerspoon)
+//                            by place (lib/desk.mjs, step); nothing is
+//                            staged (the owner's Left Ctrl and Left Shift
+//                            taps send these through Hammerspoon)
 //   Cmd + m, then place key  move the terminal typed in (the card typed
 //                            into, else the staged one) to that place, trading
 //                            with whoever holds it: like the Hammerspoon

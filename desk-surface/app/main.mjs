@@ -599,7 +599,7 @@ function act(a, via) {
     a = step === 'restart' ? { type: 'restart' } : { type: 'arm', what: 'restart' };
   }
   const skip = a.type === 'cycle' ? untypable() : undefined;
-  const next = desk.apply(d, skip ? { ...a, skip, column } : a);
+  const next = desk.apply(d, skip ? { ...a, skip } : a);
   // When it was said, so the page shows each saying for a moment.
   update(next.said ? { ...next, saidAt: Date.now() } : next);
   log('key', { action: a.type, what: a.what, place: a.place, dir: a.dir, via, stage: d.stage, open: a.type === 'open' || a.type === 'pin' ? d.open.length : undefined, marked: a.type === 'mark' ? d.rung.includes(desk.focusedId(d)) : undefined });
@@ -705,7 +705,7 @@ function capsKey(m) {
     return { ok: true, done: true };
   }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
-    const target = goTarget(d, m.dir, { column, skip: untypable(), level, last: lastTyped, shown: columnShown() });
+    const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown() });
     log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
     act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
@@ -1040,12 +1040,6 @@ ipcMain.on('input', (_e, { id, data }) => {
   deliver(id, data);
 });
 
-// The card column's order as the page draws it (lib/heat.mjs), which
-// Ctrl + Tab follows.
-let column = null;
-ipcMain.on('column', (_e, ids) => {
-  if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) column = ids;
-});
 // The card level with the stage's middle as the page lays the column out,
 // which Caps + s from the stage types into when no card was typed into
 // before (lib/spatial.mjs).
