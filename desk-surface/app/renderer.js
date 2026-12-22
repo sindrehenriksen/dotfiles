@@ -110,7 +110,7 @@ function termFor(id) {
   const el = document.createElement('div');
   el.className = 'term';
   $('stage').appendChild(el);
-  const term = new Terminal({ ...termOptions(), scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
+  const term = new Terminal({ ...termOptions(), cursorInactiveStyle: 'none', scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
   term.open(el);
   // Character widths as Claude Code counts them (README, Decisions), before
   // anything is written: xterm.js's own Unicode 6 widths put a VS16 emoji,
@@ -356,6 +356,11 @@ function show() {
   for (const [id, t] of terms) {
     t.el.classList.toggle('on', id === onStage);
     t.el.classList.toggle('typing', id === d.typing || (id === d.stage && id !== onStage));
+    // A cursor only where the typing goes, hollow while the focus is
+    // elsewhere (another app, the find bar). Set only when it changes: xterm.js
+    // draws the whole terminal anew for it.
+    const cursor = id === (d.typing ?? d.stage) ? 'outline' : 'none';
+    if (t.term.options.cursorInactiveStyle !== cursor) t.term.options.cursorInactiveStyle = cursor;
   }
   placeTerms();
   // Shown after being hidden: draw what was written meanwhile.
