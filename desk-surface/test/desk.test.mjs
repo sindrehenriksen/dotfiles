@@ -294,8 +294,8 @@ test('with a second stage, Ctrl + Tab only goes back and forth; from another car
     assert.equal(step(d, dir).typing, 'c');
     assert.equal(step({ ...d, typing: 'c' }, dir).typing, null);
   }
-  assert.equal(step({ ...d, typing: 'e' }, 1).typing, null);
-  assert.equal(step({ ...d, typing: 'e' }, -1).typing, 'c');
+  assert.equal(step({ ...d, typing: 'e' }, 1).typing, 'c');
+  assert.equal(step({ ...d, typing: 'e' }, -1).typing, null);
   // One that cannot take typing leaves Ctrl + Tab the other cards.
   assert.equal(step(d, 1, ['c']).typing, 'b');
 });

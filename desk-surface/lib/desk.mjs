@@ -280,12 +280,12 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 // terminal as the window shows them, the stage first and then the cards
 // (cardsInOrder), as a click on its card would; nothing is staged and
 // nothing moves. With a second stage that can take typing, only back and
-// forth between the two; from any other card, on to the stage or back to
-// the second one.
+// forth between the two; from any other card, on to the second one or
+// back to the stage.
 export function step(d, dir, skip = []) {
   const two = secondOf(d);
   if (two != null && !skip.includes(two)) {
-    const to = d.typing == null ? two : d.typing === two || dir > 0 ? null : two;
+    const to = d.typing == null ? two : d.typing === two || dir < 0 ? null : two;
     return { ...d, typing: to, moving: false };
   }
   const order = [...(held(d).includes(d.stage) ? [d.stage] : []), ...cardsInOrder(d, skip)];
