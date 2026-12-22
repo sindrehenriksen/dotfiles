@@ -527,7 +527,7 @@ async function poll() {
   // else the last restore's account until it is clicked away.
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   toPage('account', r.gone ? { gone: r.gone } : unseen);
-  let next = desk.place(d, ids);
+  let next = desk.place(d, ids, r.cards.filter((c) => c.state === 'gone' || c.state === 'exited').map((c) => c.id));
   // A second stage whose terminal has ended is over; one gone with the
   // holder waits for its restore, as its place does.
   if (r.cards.some((c) => c.id === next.second && c.state === 'exited')) next = { ...next, second: null };
@@ -780,7 +780,7 @@ async function closeFocused() {
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
     if (!r.ok) return say(`close failed: ${r.error}`);
-    update({ ...desk.closed(d, id), said: `closed ${name}`, saidAt: Date.now() });
+    update({ ...desk.closed(d, id, untypable()), said: `closed ${name}`, saidAt: Date.now() });
     await poll();
   } catch (e) {
     say(`close failed: ${e.message}`);

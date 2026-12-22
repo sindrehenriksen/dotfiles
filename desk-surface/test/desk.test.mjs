@@ -353,6 +353,39 @@ test('the second stage stays with its terminal through a move, and ends when tha
   assert.deepEqual([place(d, ['c']).stage, place(d, ['c']).second], ['c', null]);
 });
 
+test('a third card going gives the typing to whichever of the two stages had it last', () => {
+  const go = (d, a) => remember(d, apply(d, a));
+  const start = remember({}, { ...desk(['a', 'b', 'c', 'e', 'f'], 'a'), second: 'c' });
+  const fromSecond = go(start, { type: 'cycle', dir: 1 });
+  assert.equal(fromSecond.typing, 'c');
+  const all = ['a', 'b', 'c', 'e', 'f'];
+  const cases = [
+    [fromSecond, 'c'],
+    [start, null],
+    // Back on the stage before the third card.
+    [go(fromSecond, { type: 'untype' }), null],
+  ];
+  for (const [d, to] of cases) {
+    // By way of another card, and by a new terminal of its own.
+    const e = go(go(d, { type: 'open', place: 2 }), { type: 'open', place: 4 });
+    assert.deepEqual([e.typing, closed(e, 'e').typing, place(e, ['a', 'b', 'c', 'f']).typing], ['e', to, to]);
+    const made = remember(d, arrived(place(d, [...all, 'new']), 'new'));
+    assert.deepEqual([made.typing, closed(made, 'new').typing, closed(made, 'new').stage], ['new', to, 'a']);
+  }
+  const e = go(fromSecond, { type: 'open', place: 4 });
+  // Unable to take typing, or gone with it, the second stage is passed over.
+  assert.equal(closed(e, 'e', ['c']).typing, null);
+  assert.equal(place(e, ['a', 'b', 'c'], ['c']).typing, null);
+  assert.equal(place(e, ['a', 'b']).typing, null);
+  // The second stage itself, and a third card once there is none, give it to the stage.
+  assert.equal(closed(fromSecond, 'c').typing, null);
+  assert.equal(closed(remember(e, { ...e, second: null }), 'e').typing, null);
+  // The kill's own poll can take the card first; the close then changes nothing.
+  assert.equal(closed(remember(e, place(e, ['a', 'b', 'c', 'f'])), 'e').typing, 'c');
+  // The staged terminal closing leaves the typing where it is.
+  assert.equal(closed(e, 'a').typing, 'e');
+});
+
 test('a review takes the column from the second stage, which has it again after', () => {
   const d = { ...desk(['a', 'b', 'c', 'n'], 'a'), second: 'c', open: ['n'], reviewing: ['n'] };
   assert.deepEqual(opens({ ...d, typing: 'n' }), ['n']);

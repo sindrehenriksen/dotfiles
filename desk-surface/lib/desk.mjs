@@ -25,6 +25,10 @@
 //                               between it and the stage, until it is ended
 //                               (toggleSecond, an unpin) or its terminal is
 //                               gone; never the staged one; saved
+//     onSecond: bool            of the two stages, the second one had the
+//                               typing last (remember), and has it again
+//                               when another card typed into goes
+//                               (typingAfter)
 //     back: id | null           the terminal staged before this one, which
 //                               the stage key on the stage brings back
 //     strip: bool               the key strip shown
@@ -215,8 +219,9 @@ function trim(slots) {
 
 const held = (d) => d.slots.filter((id) => id != null);
 
-// Brings the places in line with the terminals that exist.
-export function place(d, ids) {
+// Brings the places in line with the terminals that exist. `skip`: those
+// that cannot take typing.
+export function place(d, ids, skip = []) {
   const live = new Set(ids);
   const slots = d.slots.map((id) => (id != null && live.has(id) ? id : null));
   for (const id of ids) {
@@ -227,6 +232,7 @@ export function place(d, ids) {
   }
   const next = { ...d, slots: trim(slots), open: d.open.filter((id) => live.has(id)), heights: unsize(d.heights, (id) => !live.has(id)) };
   if (next.stage == null || !live.has(next.stage)) next.stage = heir(next, null);
+  if (d.typing != null && !live.has(d.typing)) next.typing = typingAfter(next, d.typing, skip);
   return tidy(next);
 }
 
@@ -249,10 +255,19 @@ export function heir(d, id) {
   return left.find((x) => x !== d.second) ?? left[0] ?? null;
 }
 
-// The terminal `id` closed: a card's gives the typing back to the stage, the
-// staged one's gives the stage to its heir, the second stage's ends that.
-export function closed(d, id) {
-  const next = { ...d, typing: id === d.typing ? null : d.typing, second: id === d.second ? null : d.second };
+// Where the typing goes when the card typed into, `id`, goes: to whichever
+// of the two stages had it last, the stage's (null) when there is no second
+// one, when that is the one going, or when it cannot take typing (`skip`).
+function typingAfter(d, id, skip) {
+  const two = secondOf(d);
+  return d.onSecond && two !== id && !skip.includes(two) ? two : null;
+}
+
+// The terminal `id` closed: a card's gives the typing back to the stage it
+// came from (typingAfter), the staged one's gives the stage to its heir, the
+// second stage's ends that.
+export function closed(d, id, skip = []) {
+  const next = { ...d, typing: id === d.typing ? typingAfter(d, id, skip) : d.typing, second: id === d.second ? null : d.second };
   return tidy(id === d.stage ? { ...next, stage: heir(next, id) } : next);
 }
 
@@ -301,9 +316,13 @@ export function move(d, to) {
   return { ...d, slots: trim(slots), moving: false, said: other == null ? `moved to place ${to}` : `swapped places ${from} and ${to}` };
 }
 
-// The stage changed: what was on it is the one the stage key brings back.
+// After every change: when the stage changed, what was on it is the one the
+// stage key brings back; and which of the two stages had the typing last,
+// which typing into another card leaves as it was.
 export function remember(was, next) {
-  return next.stage !== was.stage && was.stage != null ? { ...next, back: was.stage } : next;
+  const two = secondOf(next);
+  const onSecond = two != null && (next.typing === two || (next.typing != null && !!was.onSecond));
+  return { ...next, onSecond, ...(next.stage !== was.stage && was.stage != null ? { back: was.stage } : {}) };
 }
 
 // Cmd + Shift + Return, the stage key: the card typed into goes on the
