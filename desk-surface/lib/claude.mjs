@@ -16,7 +16,7 @@ const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
 // The border of a box holding more rows than it shows (about fifteen).
 const CUT_BORDER = /^─+ [↑↓] \d+ more ─+$/;
-const OPTION = /^ ?(❯)? *(\d+)\. (.+)$/;
+const OPTION = /^ {0,2}(❯)? *(\d+)\. (.+)$/;
 // The owner's status line puts the vim mode letter first, in brackets.
 const VIM = /^ {0,4}\[([INV])\](?: |$)/;
 const VIM_NAMES = { I: 'INSERT', N: 'NORMAL', V: 'VISUAL' };
@@ -102,7 +102,7 @@ function readDialog(screen) {
   let y = last - 1;
   while (y >= 0 && !lines[y].trim()) y--;
   const hint = lines[y]?.trim() ?? '';
-  if (!/Esc to cancel/.test(hint)) return null;
+  if (!/\besc to cancel\b/i.test(hint)) return null;
   const hintRow = y;
   y--;
   while (y >= 0 && !lines[y].trim()) y--;
@@ -145,10 +145,17 @@ function readDialog(screen) {
   };
 }
 
+// The hints are matched in both cases: "Esc to cancel · Tab to amend", and
+// lower case since 2.1.355. A question is headed "☐ Colour", or since then
+// "Ask · Colour" with its own hint. Several questions in one ("Ask  Colour
+// Size  Submit", ←/→ to switch) and one with several answers (space to
+// toggle) are neither: a digit does not settle those, so no card answers them.
+const ASK_HINT = /^↑\/↓ to navigate · enter to select · esc to cancel$/i;
 function dialogKind(d) {
   if (!d.numbersInOrder || d.selected == null || !d.cursorOnSelected) return null;
-  const permission = /^Do you want to /.test(d.question) && /Tab to amend/.test(d.hint);
-  const choice = /^Enter to select/.test(d.hint) && d.header.some((h) => /^[☐☒✔]/.test(h));
+  const permission = /^Do you want to /.test(d.question) && /\btab to amend\b/i.test(d.hint);
+  const choice =
+    (/^Enter to select/.test(d.hint) && d.header.some((h) => /^[☐☒✔]/.test(h))) || (ASK_HINT.test(d.hint) && /^Ask · \S/.test(d.header[0] ?? ''));
   if (permission === choice) return null;
   return permission ? 'permission' : 'choice';
 }
@@ -712,9 +719,10 @@ export function firstParagraph(text) {
   return text.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
 }
 
-// "Type something." and "Chat about this" open a text field or leave the
-// dialog; they are not answers a card gives.
-const NOT_ANSWERS = /^(Type something\.?|Chat about this)$/;
+// "Type something." ("Type something else" since 2.1.355) and "Chat about
+// this" open a text field or leave the dialog; they are not answers a card
+// gives.
+const NOT_ANSWERS = /^(Type something(?:\.| else)?|Chat about this)$/;
 
 function planPick({ option, question }, now) {
   if (now.state !== 'choice') return { ok: false, reason: `not a choice dialog (${now.state}${now.reason ? ': ' + now.reason : ''})` };

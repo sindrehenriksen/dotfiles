@@ -64,6 +64,66 @@ test('choice dialog from AskUserQuestion', () => {
   assert.deepEqual(c.dialog.options.map((o) => o.label), ['Red', 'Green', 'Blue', 'Type something.', 'Chat about this']);
 });
 
+// Claude Code 2.1.355 writes the hints in lower case and heads a question
+// "Ask · …". Captured with measure/dialogs.mjs, at a stage's width and a
+// narrow card's.
+test('2.1.355: permission prompts read and answer, wide and narrow', () => {
+  const always = 'Yes, and always allow access to';
+  for (const [name, question, title, detail, keys] of [
+    ['permission-bash-2.1.355', 'Do you want to proceed?', 'Bash command', 'touch probe.txt', ['1', '4']],
+    ['permission-bash-narrow-2.1.355', 'Do you want to proceed?', 'Bash command', 'touch probe.txt', ['1', '4']],
+    ['permission-write-2.1.355', 'Do you want to create note.txt?', 'Create file', '1 harbour', ['1', '3']],
+  ]) {
+    const s = fixture(name);
+    const c = classify(s);
+    assert.equal(c.state, 'permission', name);
+    assert.equal(c.dialog.question, question);
+    assert.equal(c.dialog.header[0], title);
+    assert.equal(c.dialog.selected, 1);
+    if (title === 'Bash command') assert.ok(c.dialog.options[1].label.startsWith(always));
+    assert.ok(card(s).detail.includes(detail));
+    assert.deepEqual(['allow', 'deny'].map((choice) => plan('answer', { choice, question }, s).steps[0].keys), keys);
+  }
+});
+
+test('2.1.355: a question reads and is picked, its free-text row is not', () => {
+  for (const name of ['choice-question-2.1.355', 'choice-question-narrow-2.1.355']) {
+    const s = fixture(name);
+    const c = classify(s);
+    assert.equal(c.state, 'choice', name);
+    assert.equal(c.dialog.question, 'Which colour do you prefer?');
+    assert.deepEqual(c.dialog.options.map((o) => o.label), ['Red', 'Green', 'Blue', 'Type something else']);
+    assert.deepEqual(plan('pick', { option: 2 }, s).steps.map((x) => x.keys), ['2']);
+    assert.equal(plan('pick', { option: 4 }, s).ok, false);
+    assert.equal(plan('answer', { choice: 'allow' }, s).ok, false);
+  }
+});
+
+test('2.1.355: several questions in one, or several answers to one, are left to the terminal', () => {
+  for (const name of ['other-questions-two-2.1.355', 'other-question-multi-2.1.355']) {
+    assert.equal(classify(fixture(name)).state, 'other', name);
+    assert.equal(plan('pick', { option: 1 }, fixture(name)).ok, false);
+  }
+});
+
+test('2.1.355: lookalikes of its dialogs are refused', () => {
+  const hint = ' tab to amend · ctrl+x r to report unwanted prompt · esc to cancel';
+  const above = { 28: ' Do you want to proceed?', 29: ' ❯ 1. Yes', 30: '   2. No', 31: '', 32: hint, 33: '' };
+  assert.equal(classify(edit('idle-empty-insert', { rows: above })).state, 'idle');
+  const ask = { 27: '  Ask · Colour', 28: '', 29: '  Which?', 30: '  ❯ 1. Red', 31: '    2. Blue', 32: '  ↑/↓ to navigate · enter to select · esc to cancel', 33: '' };
+  assert.equal(classify(edit('idle-empty-insert', { rows: ask })).state, 'idle');
+  // The cursor off the marked row.
+  for (const name of ['permission-bash-2.1.355', 'choice-question-2.1.355']) assert.equal(classify(edit(name, { cursor: { x: 0, y: 2 } })).state, 'other', name);
+  // A file preview quoting a dialog: the real one below it is read.
+  const quoted = classify(edit('permission-write-2.1.355', { rows: { 27: '  1 Do you want to proceed?', 28: '  2 ❯ 1. Yes', 29: '  3   2. No', 30: `  4 ${hint}` } }));
+  assert.equal(quoted.dialog.question, 'Do you want to create note.txt?');
+  assert.equal(quoted.dialog.options.length, 3);
+  // A question worded as a permission prompt is still a question.
+  const posed = edit('choice-question-2.1.355', { rows: { 29: '  Do you want to proceed?', 30: '  ❯ 1. Yes', 32: '    2. No' } });
+  assert.equal(classify(posed).state, 'choice');
+  assert.equal(plan('answer', { choice: 'allow' }, posed).ok, false);
+});
+
 // In both its forms: "Accessing workspace:", and "Trust this folder?" since.
 const TRUST = ['other-trust-folder', 'other-trust-this-folder'];
 test('folder trust dialog is other, not a permission prompt', () => {
