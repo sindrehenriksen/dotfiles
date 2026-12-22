@@ -91,7 +91,7 @@ async function toBox(id) {
     const { state, screen } = await h.read(id, false);
     if (state.state === 'idle' && state.vim) return true;
     if (state.trust) await h.keys(id, state.trust.selected === 'yes' ? '\r' : '\x1b[B');
-    else if (state.state === 'other' && screen.lines.some((x) => /Esc to close$/.test(x.trim()))) await h.keys(id, '\x1b');
+    else if (state.state === 'other' && screen.lines.some((x) => /esc to close$/i.test(x.trim()))) await h.keys(id, '\x1b');
   }
   ev.dump(`${id}-no-box`, ['screen', (await h.read(id, false)).screen]);
   return false;

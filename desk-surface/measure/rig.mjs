@@ -108,7 +108,7 @@ export async function scratchSession(h, root, id, ev, opts = {}) {
       continue;
     }
     // A notice ("Enter to confirm · Esc to close") is closed, never confirmed.
-    if (state.state === 'other' && screen.lines.some((x) => /Esc to close$/.test(x.trim()))) {
+    if (state.state === 'other' && screen.lines.some((x) => /esc to close$/i.test(x.trim()))) {
       ev?.log('notice-closed', { id, text: screen.lines.find((x) => x.trim())?.trim() });
       await h.keys(id, '\x1b');
     }

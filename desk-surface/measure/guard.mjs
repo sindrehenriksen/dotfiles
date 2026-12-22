@@ -54,7 +54,7 @@ async function claudeInTab(extra) {
     const { state, screen } = await t.read('tab', false);
     if (state.state === 'idle' && state.vim) return true;
     if (state.trust) await t.keys('tab', state.trust.selected === 'yes' ? '\r' : '\x1b[B');
-    else if (state.state === 'other' && screen.lines.some((x) => /Esc to close$/.test(x.trim()))) await t.keys('tab', '\x1b');
+    else if (state.state === 'other' && screen.lines.some((x) => /esc to close$/i.test(x.trim()))) await t.keys('tab', '\x1b');
   }
   return false;
 }

@@ -83,7 +83,7 @@ await Promise.all(
           await h.until(id, (st) => st.trust?.selected === 'yes' && st.trust.cursorOnSelected, 5000, 100);
         }
         await h.keys(id, '\r');
-      } else if (state.state === 'other' && screen.lines.some((x) => /Esc to close$/.test(x.trim()))) await h.keys(id, '\x1b');
+      } else if (state.state === 'other' && screen.lines.some((x) => /esc to close$/i.test(x.trim()))) await h.keys(id, '\x1b');
       await sleep(500);
     }
     upMs[id] = null;
