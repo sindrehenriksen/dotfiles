@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker, noteShown, NOTE_MS, losses, keysOf, unseen, parseLosses, queuedMessages, armText } from '../lib/restart.mjs';
+import { deskReasons, autoBlock, RESTART_MAX_MS, EXIT_WAIT_MS, resumeCommand, writeMarker, noteShown, NOTE_MS, losses, keysOf, unseen, parseLosses, queuedMessages, armText, restartStep, UNREAD_MS } from '../lib/restart.mjs';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-')));
 const HOUR = 3600000;
@@ -87,11 +87,31 @@ test('a second press restarts over what the first named, and nothing else', () =
 test('the first press words the key and the losses first', () => {
   const all = losses({ state: 'working' });
   assert.equal(armText({ name: 'notes', reasons: said.reasons }), 'Restart notes? r restarts, its draft kept · Esc cancels · version: 1 running, 2 installed');
-  assert.equal(armText({ name: 'notes', losses: all }), 'Restart notes? r restarts anyway, losing the turn in progress · Esc cancels · nothing in it is stale');
-  assert.match(armText({ name: 'notes', losses: all, fresh: all }), /^Not restarted: notes would now lose the turn in progress · r restarts anyway · Esc cancels$/);
+  assert.equal(armText({ name: 'notes', losses: all }), 'Restart notes? Cmd + r again restarts anyway, losing the turn in progress · Esc cancels · nothing in it is stale');
+  assert.match(armText({ name: 'notes', losses: all, fresh: all }), /^Not restarted: notes would now lose the turn in progress · Cmd \+ r restarts anyway · Esc cancels$/);
+  assert.equal(armText({ name: 'notes', losses: all, blocked: true }), 'Not restarted: notes would lose the turn in progress · Cmd + r restarts anyway · Esc cancels');
   const more = losses({ state: 'working', queued: 1 });
-  assert.match(armText({ name: 'notes', losses: more, fresh: unseen(more, keysOf(all)) }), /would now lose 1 queued message · r restarts anyway, losing the turn in progress too · Esc/);
+  assert.match(armText({ name: 'notes', losses: more, fresh: unseen(more, keysOf(all)) }), /would now lose 1 queued message · Cmd \+ r restarts anyway, losing the turn in progress too · Esc/);
   assert.equal(armText({ name: 'notes', refused: 'why' }), 'Not restarting notes: why · r checks again · Esc cancels');
+});
+
+test('r restarts only where nothing is lost, Cmd + r again over what was shown', () => {
+  const all = losses({ state: 'working' });
+  const shown = { id: 'a', ready: true, refused: false, losses: [], shownAt: 1000 };
+  const now = 1000 + UNREAD_MS;
+  const step = (key, arm, at = now, id = 'a') => restartStep({ key, arm: arm && { ...shown, ...arm }, id, now: at });
+  const both = (...rest) => [step('letter', ...rest), step('chord', ...rest)];
+  assert.deepEqual(both({}), ['restart', 'restart']);
+  assert.deepEqual(both({ losses: all }), ['blocked', 'restart']);
+  // Not answers yet: the words just up (something new to lose included), or
+  // the check still running.
+  assert.deepEqual(both({}, now - 1), ['wait', 'wait']);
+  assert.deepEqual(both({ losses: all }, now - 1), ['wait', 'wait']);
+  assert.deepEqual(both({ ready: false, shownAt: undefined }), ['wait', 'wait']);
+  // Never forced: refused, another terminal, no check at all.
+  assert.deepEqual(both({ ready: false, refused: true }), ['check', 'check']);
+  assert.deepEqual(both({ losses: all }, now, 'b'), ['check', 'check']);
+  assert.deepEqual(both(null), ['check', 'check']);
 });
 
 test('messages queued behind a turn are counted from the transcript, this process\'s only', () => {

@@ -25,7 +25,8 @@
 //     strip: bool               the key strip shown
 //     armed: 'restart' | 'update' | 'holder' | 'close' | null
 //                               a restart, an update or the holder's
-//                               confirmation waits for its letter, a close
+//                               confirmation waits for its letter (a restart
+//                               also for its chord again), a close
 //                               for its chord again
 //     armedAgain: bool          the holder's confirmation was refused for a
 //                               session mid-turn and asks once more

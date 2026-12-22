@@ -32,7 +32,9 @@
 //   Ctrl + & (Digit1)        show or hide the key strip
 //   Cmd + r, then r          restart the session typed in, in place; the first
 //                            press shows what that would lose and why it
-//                            is worth it, Esc cancels
+//                            is worth it, Esc cancels. With something to
+//                            lose r only says so, and Cmd + r again
+//                            restarts (lib/restart.mjs, restartStep)
 //   Cmd + u, then u          take in new desk code (cli.mjs update): the
 //                            window and the server, never the holder; the
 //                            first press shows what it would restart
@@ -70,7 +72,8 @@ export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
 // Restart and update arm the way a move does, Cmd + a letter, and act on
 // that letter pressed again alone: the first press shows what would happen
-// in the stage's head. Letters by what the layout types (`key`), which
+// in the stage's head. A restart that would lose something takes the whole
+// chord again. Letters by what the layout types (`key`), which
 // with Cmd held is the layout's own letter (Cmd + KeyX logs "q" on
 // Dvorak), so the label holds on any layout.
 export const ARM_KEYS = { r: 'restart', u: 'update' };
@@ -141,7 +144,8 @@ function bound(input, moving, armed) {
 // but its key-up or a held repeat, swallowed so it never reaches the session.
 // `pass`: the window acts on it and the key still goes on to the stage.
 // `moving`: a move waits for its place key. `armed`: a restart or an update
-// waits for its letter.
+// waits for its letter. Cmd + r again while a restart waits is still 'arm'
+// here; the window reads it as the answer.
 export function action(input, { moving = false, armed = null } = {}) {
   const a = bound(input, moving, armed);
   if (!a) {

@@ -106,15 +106,32 @@ export function queuedMessages(text, since = 0) {
   return queue.filter((c) => !c?.startsWith('<task-notification')).length;
 }
 
-// What the window says at a restart's first press, and again when the
-// second would lose something the first did not name. The key and the losses lead, so
-// a narrow head cuts the reasons and never them.
-export function armText({ name, refused = null, losses: all = [], fresh = [], reasons = [] }) {
+// What a press does while a restart waits for one: 'restart', 'blocked' (say
+// that it would lose something, and keep waiting), 'check' (ask again what it
+// would lose) or 'wait' (nothing). `key` is 'letter' for a plain r and
+// 'chord' for Cmd + r again. The letter is pressed by habit, so it never
+// costs work: over losses only the chord restarts. `arm` is the check on
+// terminal `arm.id`: { id, ready, refused, losses, shownAt }, `ready` once
+// its words are up; `id` the terminal typed in now. A press before the words
+// had been up UNREAD_MS was not an answer to them.
+export const UNREAD_MS = 400;
+export function restartStep({ key, arm, id, now }) {
+  if (!arm || arm.id !== id || arm.refused) return 'check';
+  if (!arm.ready || now - arm.shownAt < UNREAD_MS) return 'wait';
+  return arm.losses.length && key !== 'chord' ? 'blocked' : 'restart';
+}
+
+// What the window says at a restart's first press, when the letter was
+// pressed over losses (`blocked`), and when the restart would lose something
+// not named before (`fresh`). The losses and the key that acts lead, so a
+// narrow head cuts the reasons and never them.
+export function armText({ name, refused = null, losses: all = [], fresh = [], reasons = [], blocked = false }) {
   if (refused) return `Not restarting ${name}: ${refused} · r checks again · Esc cancels`;
   const why = reasons.length ? reasons.join('; ') : 'nothing in it is stale';
   const rest = all.filter((l) => !fresh.includes(l) && !fresh.some((f) => f.text === l.text));
-  if (fresh.length) return `Not restarted: ${name} would now lose ${lossText(fresh)} · r restarts anyway${rest.length ? `, losing ${lossText(rest)} too` : ''} · Esc cancels`;
-  if (all.length) return `Restart ${name}? r restarts anyway, losing ${lossText(all)} · Esc cancels · ${why}`;
+  if (fresh.length) return `Not restarted: ${name} would now lose ${lossText(fresh)} · Cmd + r restarts anyway${rest.length ? `, losing ${lossText(rest)} too` : ''} · Esc cancels`;
+  if (blocked) return `Not restarted: ${name} would lose ${lossText(all)} · Cmd + r restarts anyway · Esc cancels`;
+  if (all.length) return `Restart ${name}? Cmd + r again restarts anyway, losing ${lossText(all)} · Esc cancels · ${why}`;
   return `Restart ${name}? r restarts, its draft kept · Esc cancels · ${why}`;
 }
 
