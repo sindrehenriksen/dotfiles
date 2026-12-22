@@ -142,11 +142,11 @@ export function pieces(text, images = {}, rows = 40) {
 // A paste of the owner's own into a prompt box, as the keys to send: up to
 // this many lines and characters it goes in as pieces that show as text, in
 // one write, so nothing typed gets between them and Claude Code undoes them
-// as one. The characters are ten full rows of a stage on a laptop, since a
-// box shows about fifteen rows and what is above them cannot be read back
-// for a restart. Anything else is returned as it came: a longer paste, one
+// as one. The characters take in all but the rare paste of ten lines (1 in
+// 100 of the owner's 309, Sep to Dec 2026; 1000 left out 12), at up to
+// fifteen rows of a laptop's stage, what a box shows. Anything else is returned as it came: a longer paste, one
 // that shows as text anyway, and a line of file paths, which may attach.
-export const UNFOLD = { lines: 10, chars: 1000 };
+export const UNFOLD = { lines: 10, chars: 1500 };
 const PASTE = /^\x1b\[200~([^\x1b]*)\x1b\[201~$/;
 const PATHS = /^\s*["']?(?:~?\/|file:\/\/)[^\r\n]*\s*$/;
 export function unfolded(data, rows = 40) {

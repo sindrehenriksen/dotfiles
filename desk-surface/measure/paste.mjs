@@ -37,9 +37,9 @@ const TEXTS = {
   'a file path among them': 'a\nb\nc\n/etc/hosts\nd\ne/f.png',
   'placeholders as text': 'see [Image #1]\nand [Pasted text #1 +3 lines]\nc\nd\ne',
   'eleven lines': lines(11),
-  'over 1000 characters': Array.from({ length: 9 }, () => 'x'.repeat(120)).join('\n'),
+  'over 1500 characters': Array.from({ length: 9 }, () => 'x'.repeat(180)).join('\n'),
 };
-const FOLDS = ['eleven lines', 'over 1000 characters'];
+const FOLDS = ['eleven lines', 'over 1500 characters'];
 
 const image = path.join(root, 'dot.png');
 fs.writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'));
