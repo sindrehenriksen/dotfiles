@@ -38,6 +38,9 @@ process.stdin.on('end', () => {
     if (p.hook_event_name === 'SessionStart' || p.hook_event_name === 'SessionEnd') {
       Object.assign(rec, { seat: process.env.CLAUDE_CONFIG_DIR, cwd: p.cwd, transcript: p.transcript_path, why: p.source ?? p.reason });
     }
+    // Whether Ctrl+G reaches the desk's script, and so hands over a draft
+    // rather than opening the owner's editor (draft-editor.sh).
+    if (p.hook_event_name === 'SessionStart' && path.basename(process.env.VISUAL ?? '') === 'draft-editor.sh') rec.handsDraft = true;
     if (p.hook_event_name === 'SessionStart' && /^\d+$/.test(process.env.__CLAUDE_FN_SHELL ?? '')) {
       // The directory is the expression `__claude-restart-cmd` in .shellrc
       // reads (restartable_marker_dir in claude/desk-lib/restartable.sh).

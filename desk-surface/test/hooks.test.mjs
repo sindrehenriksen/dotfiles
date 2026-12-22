@@ -73,9 +73,9 @@ test('a hook line from a hook one version older or newer reads the same', () => 
 test('which session the hooks are about: the last one named, with where its start said it runs', () => {
   const start = (sid, seat) => JSON.stringify({ t: 1, ev: 'SessionStart', sid, seat, cwd: '/w', transcript: `/t/${sid}` });
   assert.equal(sessionOfHooks(''), null);
-  assert.deepEqual(sessionOfHooks([start('a', '/seat'), '{"t":2,"ev":"Stop","sid":"a"}'].join('\n')), { sid: 'a', ended: false, seat: '/seat', cwd: '/w', transcript: '/t/a', shell: null, restartDir: null });
+  assert.deepEqual(sessionOfHooks([start('a', '/seat'), '{"t":2,"ev":"Stop","sid":"a"}'].join('\n')), { sid: 'a', ended: false, seat: '/seat', cwd: '/w', transcript: '/t/a', shell: null, restartDir: null, handsDraft: false });
   // Its start among lines read before: the session alone.
-  assert.deepEqual(sessionOfHooks('{"t":2,"ev":"Stop","sid":"a"}'), { sid: 'a', ended: false, seat: null, cwd: null, transcript: null, shell: null, restartDir: null });
+  assert.deepEqual(sessionOfHooks('{"t":2,"ev":"Stop","sid":"a"}'), { sid: 'a', ended: false, seat: null, cwd: null, transcript: null, shell: null, restartDir: null, handsDraft: null });
   assert.equal(sessionOfHooks([start('a', '/seat'), '{"t":3,"ev":"SessionEnd","sid":"a"}'].join('\n')).ended, true);
   // /clear: the old one ends and a new one starts.
   assert.equal(sessionOfHooks([start('a', '/s'), '{"t":3,"ev":"SessionEnd","sid":"a"}', start('b', '/s')].join('\n')).sid, 'b');
@@ -119,7 +119,7 @@ test('the plugin names every event with one command, and the hook script records
   // ...and, started through the owner's `claude` function, which shell
   // resumes it after a restart and where that shell looks for the marker.
   assert.deepEqual([start.shell, start.restartDir], [4242, '/run/u/claude-restart']);
-  assert.deepEqual(sessionOfHooks(JSON.stringify(start)), { sid: 'sid-2', ended: false, seat: '/seat', cwd: '/w', transcript: '/seat/projects/-w/sid-2.jsonl', shell: 4242, restartDir: '/run/u/claude-restart' });
+  assert.deepEqual(sessionOfHooks(JSON.stringify(start)), { sid: 'sid-2', ended: false, seat: '/seat', cwd: '/w', transcript: '/seat/projects/-w/sid-2.jsonl', shell: 4242, restartDir: '/run/u/claude-restart', handsDraft: false });
 
   // Outside a desk session (no id) it does nothing and still succeeds.
   execFileSync('/bin/sh', ['-c', command], { input: '{}', env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: '' } });

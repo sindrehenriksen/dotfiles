@@ -16,6 +16,10 @@
 //       kept            copies of the images the draft on its way back
 //                       holds, { N: file } (lib/draft.mjs), in
 //                       <state dir>/drafts/<id>, until it is back
+//       whole           'unsent' or 'unrestored': that text's draft is
+//                       saved whole there too, its long pastes told apart
+//       handsDraft      whether the session's editor is draft-editor.sh,
+//                       so that its draft can be read whole
 //       file, args      what was started
 //       env             { set, unset }: how its environment differed from
 //                       a fresh login shell's base (sessionEnv), names

@@ -181,7 +181,12 @@ export function classify(screen) {
     return { state, box: { top: box.top, text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
   }
   // Part of the draft is out of sight, so its text is not read at all.
-  if (screen.lines.some((l) => CUT_BORDER.test(l))) return { state: 'other', reason: 'a draft taller than its box', cut: true, title };
+  // `turn` is what the session is doing all the same.
+  const cut = screen.lines.findLastIndex((l) => CUT_BORDER.test(l));
+  if (cut >= 0) {
+    const spinning = (title && TITLE_SPINNER.test(title)) || screen.lines.slice(Math.max(0, cut - 3), cut).some((l) => SPINNER_ROW.test(l.trim()));
+    return { state: 'other', reason: 'a draft taller than its box', cut: true, turn: spinning ? 'working' : 'idle', title };
+  }
   const trust = readTrust(screen);
   if (trust) return { state: 'other', reason: 'folder trust dialog', trust, title };
   // The reading assumes the alternate screen, which Claude Code draws only
@@ -317,6 +322,7 @@ export function plan(kind, params, screen) {
   if (kind === 'pick') return planPick(params, now);
   if (kind === 'trust') return planTrust(params, now);
   if (kind === 'restore') return planRestore(params, now, screen.rows);
+  if (kind === 'attach') return planAttach(params, now);
   return { ok: false, reason: `unknown kind: ${kind}` };
 }
 
@@ -433,6 +439,25 @@ function planRestore({ text, images = {} }, now, rows) {
     image = !!p.image;
   }
   steps.push({ name: 'check', expect: holds(drafts.shape(sofar)), withinMs: image ? ATTACH_MS : 0 });
+  return { ok: true, steps };
+}
+
+// The first half of putting a whole draft back (server.mjs, refill): its
+// folded pastes and its images into the empty box, in order (`items`,
+// lib/draft.mjs, attachments), each checked to have become a placeholder.
+// The text then goes round them through the editor.
+function planAttach({ items }, now) {
+  if (now.state !== 'idle') return { ok: false, reason: `not idle at the prompt box (${now.state}${now.reason ? ': ' + now.reason : ''})` };
+  if (now.vim !== 'INSERT' && now.vim !== 'NORMAL') return { ok: false, reason: vimRefusal(now.vim) };
+  const holds = (n) => (c) => {
+    if (c.state !== 'idle') return `left the prompt box (${c.state}${c.reason ? ': ' + c.reason : ''})`;
+    const got = drafts.placeholders(c.box.text)?.map((p) => p.kind).join() ?? null;
+    return got === items.slice(0, n).map((p) => (p.file ? 'image' : 'fold')).join() ? true : `prompt box does not hold the ${n} attachments so far`;
+  };
+  const steps = [];
+  if (now.vim === 'NORMAL') steps.push({ name: 'insert', expect: holds(0), keys: 'i' });
+  items.forEach((p, i) => steps.push({ name: p.file ? 'image' : 'fold', expect: holds(i), withinMs: ATTACH_MS, keys: pasted((p.file ?? p.fold).replace(/\n/g, '\r')) }));
+  steps.push({ name: 'check', expect: holds(items.length), withinMs: ATTACH_MS });
   return { ok: true, steps };
 }
 
@@ -664,10 +689,11 @@ export function lastHook(text) {
 }
 
 // The session the last hook lines are about, as { sid, ended, seat, cwd,
-// transcript, shell, restartDir }: the last line naming a session, with
-// what its SessionStart gave (null when not among these lines). What tells
-// the server which session runs in a terminal, whoever typed `claude` there,
-// and which shell resumes it after a restart (lib/restart.mjs).
+// transcript, shell, restartDir, handsDraft }: the last line naming a session,
+// with what its SessionStart gave (null when not among these lines). What
+// tells the server which session runs in a terminal, whoever typed `claude`
+// there, which shell resumes it after a restart (lib/restart.mjs), and
+// whether its editor is draft-editor.sh.
 export function sessionOfHooks(text) {
   const rows = text.split('\n');
   let last = null;
@@ -679,8 +705,8 @@ export function sessionOfHooks(text) {
       continue;
     }
     if (!rec.sid) continue;
-    last ??= { sid: rec.sid, ended: rec.ev === 'SessionEnd', seat: null, cwd: null, transcript: null, shell: null, restartDir: null };
-    if (rec.sid === last.sid && rec.ev === 'SessionStart') return { ...last, seat: rec.seat ?? null, cwd: rec.cwd ?? null, transcript: rec.transcript ?? null, shell: rec.shell ?? null, restartDir: rec.restartDir ?? null };
+    last ??= { sid: rec.sid, ended: rec.ev === 'SessionEnd', seat: null, cwd: null, transcript: null, shell: null, restartDir: null, handsDraft: null };
+    if (rec.sid === last.sid && rec.ev === 'SessionStart') return { ...last, seat: rec.seat ?? null, cwd: rec.cwd ?? null, transcript: rec.transcript ?? null, shell: rec.shell ?? null, restartDir: rec.restartDir ?? null, handsDraft: !!rec.handsDraft };
   }
   return last;
 }

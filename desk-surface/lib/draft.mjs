@@ -7,9 +7,11 @@
 // goes back by pasting its file's path where its placeholder stood. The
 // files outlive the process, but a resumed one may number from 1 again and
 // write over them, so they are copied first (keep) and pasted from the
-// copies. A long paste is in no file until it is sent, so its text cannot
-// come back; nor can an image whose file is gone (a machine restart
-// empties /tmp).
+// copies. An image whose file is gone cannot come back (a machine restart
+// empties /tmp). A long paste is in no file until it is sent, but Claude Code
+// hands its text to an editor with the rest of the draft (`whole`, below, and
+// draft-editor.sh); a session without that script has only what the screen
+// shows, which is neither a long paste nor the rows above the box.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -32,8 +34,9 @@ export function parts(text) {
 }
 
 // What of a draft cannot come back, as its placeholders, given the images
-// at hand ({ N: file }).
-export const lost = (text, images = {}) => parts(text).filter((p) => p.paste || (p.image && !images[p.image])).map((p) => p.shown);
+// at hand ({ N: file }); `pastes` false where the draft is handed over
+// whole, long pastes included.
+export const lost = (text, images = {}, { pastes = true } = {}) => parts(text).filter((p) => (p.paste && pastes) || (p.image && !images[p.image])).map((p) => p.shown);
 
 // The draft as it goes back: what is lost stays marked in its place, worded
 // so that Claude Code does not read it as an attachment of the new process.
@@ -144,8 +147,9 @@ export function pieces(text, images = {}, rows = 40) {
 // one write, so nothing typed gets between them and Claude Code undoes them
 // as one. The characters take in all but the rare paste of ten lines (1 in
 // 100 of the owner's 309, Sep to Dec 2026; 1000 left out 12), at up to
-// fifteen rows of a laptop's stage, what a box shows. Anything else is returned as it came: a longer paste, one
-// that shows as text anyway, and a line of file paths, which may attach.
+// fifteen rows of a laptop's stage, what a box shows. Anything else is
+// returned as it came: a longer paste, one that shows as text anyway, and a
+// line of file paths, which may attach.
 export const UNFOLD = { lines: 10, chars: 1500 };
 const PASTE = /^\x1b\[200~([^\x1b]*)\x1b\[201~$/;
 const PATHS = /^\s*["']?(?:~?\/|file:\/\/)[^\r\n]*\s*$/;
@@ -159,4 +163,145 @@ export function unfolded(data, rows = 40) {
   return split(text, rows)
     .map((p) => `\x1b[200~${p.text.replace(/\n/g, '\r')}\x1b[201~`)
     .join('');
+}
+
+// Whether Claude Code folds `text` pasted at `rows` rows.
+export const folds = (text, rows = 40) => text.length > FOLD_CHARS || text.split('\n').length - 1 > pasteNewlines(rows);
+
+// The whole draft. `full` is it as Claude Code hands it to an editor
+// (draft-editor.sh): every row, each folded paste as its text, and nothing
+// saying where one begins; `shown` is it as the box shows it, all of it, its
+// placeholders in place. Together they give the draft as [{ text } |
+// { image: N, shown } | { fold: text, shown }], which is `full` again when
+// joined. The box wraps rows and drops spaces doing it, so the text between
+// two placeholders is matched but for its whitespace. What the box says of a
+// paste, how many newlines it holds, settles where it ends. A placeholder
+// that fits nowhere is text the owner wrote. Null when the two do not match.
+export function whole(full, shown) {
+  // Trailing blanks in the box are not read (lib/claude.mjs, readBox).
+  const items = parts(shown);
+  const skip = (at) => {
+    while (at < full.length && /\s/.test(full[at])) at++;
+    return at;
+  };
+  // Where `text` ends in `full` from `at`, or -1. A space on both sides is
+  // one the box shows; blanks at the end go to what follows but for as much
+  // of them as the box shows.
+  const match = (text, at) => {
+    let i = 0;
+    while (i < text.length) {
+      if (/\s/.test(text[i])) {
+        let j = i;
+        while (j < text.length && /\s/.test(text[j])) j++;
+        if (j === text.length) {
+          for (const want of text.slice(i)) {
+            if (want === '\n') while (full[at] === ' ' || full[at] === '\t') at++;
+            if (/\s/.test(full[at] ?? '') && (full[at] === want || want === ' ')) at++;
+          }
+          return at;
+        }
+        at = skip(at);
+        i = j;
+        continue;
+      }
+      if (full[at] !== text[i]) at = skip(at);
+      if (full[at] !== text[i]) return -1;
+      at++;
+      i++;
+    }
+    return at;
+  };
+  // One try per place a paste could end; a draft is never deep in them.
+  let tries = 100000;
+  const from = (k, at) => {
+    if (--tries < 0) return null;
+    const p = items[k];
+    if (!p) return skip(at) === full.length ? (at < full.length ? [{ text: full.slice(at) }] : []) : null;
+    const literal = (text, made) => {
+      const end = match(text, at);
+      const rest = end < 0 ? null : from(k + 1, end);
+      return rest && [made ?? { text: full.slice(at, end) }, ...rest];
+    };
+    if (p.image) return literal(p.shown, { image: p.image, shown: p.shown });
+    if (!p.paste) return literal(p.text);
+    const lines = Number(/\+(\d+) lines?/.exec(p.shown)?.[1] ?? 0);
+    let end = at;
+    for (let n = 0; n < lines; n++) {
+      end = full.indexOf('\n', end) + 1;
+      if (!end) return literal(p.shown);
+    }
+    const stop = full.indexOf('\n', end);
+    // What follows starts here, or after a space the box added.
+    const next = items[k + 1];
+    const first = next?.paste ? null : (next?.text ?? next?.shown)?.trimStart()[0];
+    const starts = (c) => !first || c === first || (/^\s/.test(next.text ?? '') && /\s/.test(c ?? 'x'));
+    for (let e = end; e <= (stop < 0 ? full.length : stop); e++) {
+      if (e === at || !starts(full[e])) continue;
+      const rest = from(k + 1, e);
+      if (rest) return [{ fold: full.slice(at, e), shown: p.shown }, ...rest];
+    }
+    return literal(p.shown);
+  };
+  const got = from(0, 0);
+  if (!got) return null;
+  // Adjacent texts as one, and adjacent pastes: nothing says where the first
+  // of two ends.
+  return got.reduce((out, p) => {
+    const last = out.at(-1);
+    if (p.text != null && last?.text != null) last.text += p.text;
+    else if (p.fold != null && last?.fold != null) last.fold += p.fold;
+    else out.push({ ...p });
+    return out;
+  }, []);
+}
+
+// The whole draft with nothing saying which of it was folded: as text and images.
+export const plain = (full) => parts(full).map((p) => (p.paste ? { text: p.shown } : p));
+
+// What goes into the box again, in order, before its text does: the pastes
+// Claude Code will fold at `rows` rows as pastes, so that it goes on sending them
+// marked as pasted, and the images at hand ({ N: file }).
+export const attachments = (draft, images = {}, rows = 40) =>
+  draft.flatMap((p) => (p.fold != null && folds(p.fold, rows) ? [{ fold: p.fold }] : p.image && images[p.image] ? [{ image: p.image, file: images[p.image] }] : []));
+
+// The placeholders of a box holding attachments and nothing else, or null.
+export function placeholders(shown) {
+  const got = parts(shown).filter((p) => p.text == null || p.text.trim());
+  return got.some((p) => p.text != null) ? null : got.map((p) => ({ kind: p.image ? 'image' : 'fold', shown: p.shown }));
+}
+
+// The draft as text, for the box and as Claude Code gives it to an editor
+// after: `given` the placeholders its attachments got, in order. An image not
+// at hand is marked as in `marked`.
+export function written(draft, images = {}, given = null, rows = 40) {
+  let i = 0;
+  let box = '';
+  let full = '';
+  for (const p of draft) {
+    if (p.fold != null) {
+      box += given && folds(p.fold, rows) ? given[i++].shown : p.fold;
+      full += p.fold;
+      continue;
+    }
+    const t = p.text ?? (images[p.image] ? (given ? given[i++].shown : p.shown) : `${p.shown.slice(0, -1)} lost]`);
+    box += t;
+    full += t;
+  }
+  return { box, full };
+}
+
+// The whole draft beside its images' copies while a restart is under way,
+// for this user only.
+const SAVED = 'draft.json';
+export function save(dir, draft) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+  fs.writeFileSync(path.join(dir, SAVED), JSON.stringify(draft), { mode: 0o600 });
+}
+export function load(dir) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dir, SAVED), 'utf8'));
+  } catch {
+    return null;
+  }
 }

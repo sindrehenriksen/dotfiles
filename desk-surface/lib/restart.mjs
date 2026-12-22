@@ -32,8 +32,8 @@ export const EXIT_WAIT_MS = RESTART_MAX_MS + 30000;
 // and `keys` tell it from what comes later (unseen, below). `state` is the
 // session's (lib/claude.mjs, cardState), or `waiting` with its turn over and
 // its spinner on for background work, `tool` the one a permission prompt
-// is for, `cut` a draft too tall for its box to be read, `lost` the parts
-// of the draft that cannot come back (lib/draft.mjs), `queued` how many
+// is for, `cut` a draft taller than its box that was not read whole, `lost`
+// the parts of the draft that cannot come back (lib/draft.mjs), `queued` how many
 // messages wait for the turn to end, and `said` the losses
 // session-stale.sh names. A turn runs shell commands one after another, so
 // while one is on they are named but never new.
@@ -144,7 +144,8 @@ export function armText({ name, refused = null, losses: all = [], fresh = [], re
 export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt = null, lost = [] }) {
   if (s.id === staged) return 'on the stage';
   if (s.id === typing) return 'typed into from its card';
-  if (s.cardState !== 'idle' || s.screenState !== 'idle') return `not idle (${s.cardState === 'idle' ? s.screenState : s.cardState})`;
+  // `screenCut`: idle, with a draft taller than its box.
+  if (s.cardState !== 'idle' || (s.screenState !== 'idle' && !s.screenCut)) return `not idle (${s.cardState === 'idle' ? s.screenState : s.cardState})`;
   if (lost.length) return `unsent and would not come back: ${lost.join(', ')}`;
   const touched = Math.max(s.typedAt ?? 0, rec?.unsentAt ?? 0);
   if (pickedAt != null && touched > pickedAt) return 'typed in since it was picked';
@@ -166,9 +167,12 @@ export const noteShown = (note, now = Date.now()) => (note?.at != null && now - 
 // claude was started with that a resume carries (session-stale.sh --flags).
 // tab_resume_command in claude/desk-lib/tab-resume.sh is the same line. A
 // session that never sent a message has no transcript to resume and starts
-// again under its id.
-export function resumeCommand({ cwd, seat, flags, sessionId, hasTranscript = true }) {
-  return `cd ${quote(cwd)} && CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}${hasTranscript ? '--resume' : '--session-id'} ${quote(sessionId)}`;
+// again under its id. `editor` is the desk's draft-editor.sh, which a shell
+// from before the `claude` function set it lacks: with it named here, the
+// session's next restart has its whole draft.
+export function resumeCommand({ cwd, seat, flags, sessionId, hasTranscript = true, editor = null }) {
+  const own = editor ? `__DESK_OWNER_VISUAL="\${__DESK_OWNER_VISUAL:-\${VISUAL:-}}" VISUAL=${quote(editor)} ` : '';
+  return `cd ${quote(cwd)} && ${own}CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}${hasTranscript ? '--resume' : '--session-id'} ${quote(sessionId)}`;
 }
 
 // Writes the marker the function looks for: `<dir>/<shell pid>`, holding

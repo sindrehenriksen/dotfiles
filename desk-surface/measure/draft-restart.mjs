@@ -3,23 +3,30 @@
 // scratch sessions typed as `claude` in a terminal, through this
 // checkout's wrapper: a draft of several lines with images, attached again
 // in order (the files compared, and the model asked for their colours); a
-// long paste and an image whose file is gone, named first and marked in
-// their place, with a five-line paste back as text; the draft of a session that never sent a message; a turn, a
-// permission prompt, a question, a queued message and a background
-// subagent, each refused until agreed to, then restarted over, the
-// transcript going on; and the same draft after a lost holder.
+// draft taller than its box with two long pastes and two images, from INSERT
+// and NORMAL, idle and in a turn, by a restart asked for, the automatic one
+// and a stopped holder, its box and what the model then gets compared with
+// one never restarted (whole); a session whose editor is not the desk's,
+// whose long paste is named first and marked in its place, and which has the
+// desk's from then on (old); an image whose file is gone, the same; the
+// editor key and a commit from a session, which get the owner's editor
+// (editor); the draft of a session that never sent a message; a turn, a
+// permission prompt, a question, a queued message and a background subagent,
+// each refused until agreed to, then restarted over, the transcript going
+// on; and the same draft after a lost holder.
 //
 //   node measure/draft-restart.mjs [--out runs/<name>] [--only images,loss,...]
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { client, startServer } from '../lib/client.mjs';
 import { claudeArgsOf } from '../lib/launch.mjs';
 import { imageDir } from '../lib/draft.mjs';
+import { logFile } from '../lib/log.mjs';
 import { keysOf, lossText } from '../lib/restart.mjs';
 import { launch } from './scratch.mjs';
-import { parseArgs, evidence, harness, scratchRoot, sleep, finish, alive } from './rig.mjs';
+import { png } from './png.mjs';
+import { parseArgs, evidence, harness, scratchRoot, sleep, finish, alive, transcript } from './rig.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const opt = parseArgs(process.argv.slice(2), {});
@@ -31,24 +38,6 @@ const stateDir = path.join(root, 'desk');
 const q = (a) => `'${a.replace(/'/g, `'\\''`)}'`;
 const only = opt.only ? new Set(opt.only.split(',')) : null;
 
-// A square of one colour.
-function png(file, rgb, size = 64) {
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const len = Buffer.alloc(4);
-    const crc = Buffer.alloc(4);
-    len.writeUInt32BE(data.length);
-    crc.writeUInt32BE(zlib.crc32(body));
-    return Buffer.concat([len, body, crc]);
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(size, 0);
-  head.writeUInt32BE(size, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  const row = Buffer.concat([Buffer.from([0]), ...Array(size).fill(Buffer.from(rgb))]);
-  fs.writeFileSync(file, Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(size).fill(row)))), chunk('IEND', Buffer.alloc(0))]));
-  return file;
-}
 const red = png(path.join(root, 'red.png'), [255, 0, 0]);
 const green = png(path.join(root, 'green.png'), [0, 160, 0]);
 const blue = png(path.join(root, 'blue.png'), [0, 0, 255]);
@@ -62,13 +51,32 @@ own.splice(own.indexOf('--session-id'), 2);
 const settingsFile = own.splice(own.indexOf('--settings'), 2)[1];
 own.splice(own.indexOf('-n'), 2);
 fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-fs.writeFileSync(path.join(stateDir, 'settings.json'), JSON.stringify({ autoUpdate: false, autoRestart: false }));
+const settings = (o = {}) => fs.writeFileSync(path.join(stateDir, 'settings.json'), JSON.stringify({ autoUpdate: false, autoRestart: false, ...o }));
+settings();
+// An older Claude Code for the ids in stale-ids only.
+const staleIds = path.join(root, 'stale-ids');
+fs.writeFileSync(staleIds, '');
+fs.writeFileSync(path.join(root, 'fake-claude'), '#!/bin/bash\necho 0.0.1\n', { mode: 0o755 });
+fs.writeFileSync(
+  path.join(root, 'stale.sh'),
+  `#!/bin/bash\nfor a in "$@"; do grep -qx -- "$a" '${staleIds}' && export SESSION_STALE_CLAUDE_BIN='${root}/fake-claude'; done\nexec '${path.join(ROOT, '..', 'claude', 'session-stale.sh')}' "$@"\n`,
+  { mode: 0o755 },
+);
+process.env.DESK_SURFACE_STALE_BIN = path.join(root, 'stale.sh');
+// Every shell of the scratch desk reads the owner's files, then this
+// checkout's wrapper. The wrapper's claude-trust would take a scratch
+// folder's trust off again at the resume, since the folder is on no list.
+const zdot = path.join(root, 'zdot');
+fs.mkdirSync(zdot);
+for (const f of ['.zshenv', '.zprofile', '.zlogin']) fs.writeFileSync(path.join(zdot, f), `[ -f ~/${f} ] && . ~/${f}\n`);
+fs.writeFileSync(path.join(zdot, '.zshrc'), `. ~/.zshrc\n. ${q(path.join(ROOT, '..', '.shellrc'))} > /dev/null 2>&1\nclaude-trust() { :; }\n`);
 fs.writeFileSync(
   path.join(stateDir, 'launch.json'),
   JSON.stringify({
     shell,
     args: own,
     env: {
+      ZDOTDIR: zdot,
       ...Object.fromEntries(['CLAUDE_CODE_NO_FLICKER', 'XDG_STATE_HOME', 'CLAUDE_SESSION_STORE', 'CLAUDE_SESSION_RECORDER_LOG', 'DESK_QUEUE_DIR'].map((k) => [k, l.env[k]])),
       DESK_CONFIG: path.join(root, 'no-desk-config.json'),
       DESK_STATE_DIR: path.join(root, 'desk-state'),
@@ -125,15 +133,13 @@ const restart = async (id, params = {}) => {
   return r;
 };
 
-async function session(id, { message = true } = {}) {
+async function session(id, { message = true, before = ':' } = {}) {
   const cwd = path.join(root, id);
   fs.mkdirSync(cwd, { recursive: true });
   cwds.push(cwd);
   await c.call({ op: 'shell', id, cwd });
   await sleep(3000);
-  // The wrapper's claude-trust would take the folder's trust off again at
-  // the resume, since the folder is on no list.
-  await h.keys(id, `. ${q(path.join(ROOT, '..', '.shellrc'))} > /dev/null 2>&1; claude-trust() { :; }; export CLAUDE_PERSONAL_SETTINGS=${q(settingsFile)} CLAUDE_WORK_SETTINGS=${q(settingsFile)}; clear\r`);
+  await h.keys(id, `${before}; export CLAUDE_PERSONAL_SETTINGS=${q(settingsFile)} CLAUDE_WORK_SETTINGS=${q(settingsFile)}; clear\r`);
   await sleep(1500);
   await h.keys(id, `CLAUDE_CONFIG_DIR=${q(seat)} claude ${own.map(q).join(' ')}\r`);
   if (!(await trustOrWait(id, (s) => s.state === 'idle' && s.vim))) throw new Error(`${id} did not reach its prompt box`);
@@ -177,7 +183,178 @@ async function imageDraft(id) {
 }
 const flat = (t) => (t ?? '').replace(/\[Image #\d+\]/g, '[Image]');
 
+// A draft of 24 rows: text, two long pastes and two images, one paste right
+// after a word. `flatBox` is all of it as the box shows it, read at a height
+// it fits, numbers aside.
+const rowsOf = (n, word) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}: the same words again`).join('\r');
+async function tallDraft(id) {
+  await type(id, 'Reply with one word: the colour of');
+  await type(id, ' ');
+  await paste(id, green);
+  await type(id, NEWLINE);
+  await type(id, 'the log:');
+  await paste(id, rowsOf(14, 'log'));
+  for (let i = 1; i <= 18; i++) (await type(id, NEWLINE), await type(id, i % 6 ? `  point ${i}, with  two spaces` : ''));
+  await paste(id, blue);
+  await type(id, ' and ');
+  await paste(id, rowsOf(12, 'trace'));
+  await type(id, ' the end');
+  await sleep(700);
+}
+const flatBox = async (id) => {
+  const { cols, rows } = (await h.read(id)).screen;
+  await c.call({ op: 'resize', id, cols, rows: 120 });
+  await sleep(800);
+  const text = await box(id);
+  await c.call({ op: 'resize', id, cols, rows });
+  await sleep(500);
+  return text?.replace(/#\d+/g, '#N') ?? null;
+};
+// The last message the model got: its text, numbers aside, and its images.
+const got = (id) => {
+  const m = transcript(path.join(root, id)).records.filter((r) => r.type === 'user' && !r.isMeta && Array.isArray(r.message.content) && r.message.content.some((x) => x.type === 'image')).at(-1);
+  if (!m) return null;
+  const of = (type) => m.message.content.filter((x) => x.type === type);
+  return { text: of('text').map((x) => x.text).join('|').replace(/#\d+/g, '#N').replace(/id="[^"]*"/g, 'id'), images: of('image').map((x) => x.source.data) };
+};
+const send = async (id) => {
+  if ((await h.read(id)).state.box) await sleep(300);
+  await h.keys(id, '\r');
+  for (let i = 0; i < 40 && !got(id); i++) await sleep(500);
+  return got(id);
+};
+const orders = (id) => fs.readdirSync(path.join(stateDir, 'orders')).filter((f) => f.split('.')[0] === id);
+let control = null;
+async function untouched() {
+  if (control) return control;
+  await session('w0');
+  await tallDraft('w0');
+  const shown = await flatBox('w0');
+  control = { shown, sent: await send('w0') };
+  check('whole: one never restarted, for comparison', control.sent?.images.length === 2 && (control.sent.text.match(/<pasted_content/g) ?? []).length === 2, control.sent && { chars: control.sent.text.length, images: control.sent.images.length });
+  return control;
+}
+async function backWhole(name, id, r) {
+  const want = await untouched();
+  const shown = await flatBox(id);
+  check(`${name}: the draft is back, its box the same`, r.textBack !== false && shown === want.shown, r.why ?? (shown === want.shown ? undefined : { shown, want: want.shown }));
+  check(`${name}: nothing said lost, no copy left`, !r.lost && !r.plain && !fs.existsSync(path.join(stateDir, 'drafts', id)) && !recordOf(id).whole && !orders(id).length, { lost: r.lost, orders: orders(id) });
+  await idle(id, 2000);
+  const sent = await send(id);
+  check(`${name}: the model gets the same, pastes marked, images right`, JSON.stringify(sent) === JSON.stringify(want.sent), sent && { chars: sent.text.length, of: want.sent.text.length, images: sent.images.length });
+}
+
 const parts = {
+  async whole() {
+    await untouched();
+    let turnOf = Promise.resolve();
+    await Promise.all(
+      [['w1', 'INSERT', false], ['w2', 'NORMAL', false], ['w3', 'INSERT', true], ['w4', 'NORMAL', true]].map(async ([id, vim, turn]) => {
+        const name = `whole, ${vim}${turn ? ', in a turn' : ''}`;
+        await session(id);
+        if (turn) {
+          await submit(id, 'Write a 6000-word story about a night ferry. No tools.');
+          await h.until(id, (s) => s.state === 'working', 20000);
+        }
+        await tallDraft(id);
+        if (vim === 'NORMAL') await h.keys(id, '\x1b');
+        await sleep(1000);
+        // One restart at a time.
+        const mine = turnOf.then(async () => {
+          const x = await ask(id);
+          check(`${name}: the first press names ${turn ? 'the turn alone' : 'nothing'}`, lossText(x.losses ?? []) === (turn ? 'the turn in progress' : ''), x.refused ?? lossText(x.losses));
+          return restart(id, { agreed: keysOf(x.losses ?? []) });
+        });
+        turnOf = mine.catch(() => {});
+        const r = await mine;
+        check(`${name}: restarted`, r.outcome === 'restarted', r.why);
+        (result.whole ??= {})[id] = { stopMs: r.stopMs, upMs: r.upMs };
+        await backWhole(name, id, r);
+      }),
+    );
+  },
+  async auto() {
+    await session('w5');
+    await tallDraft('w5');
+    await h.keys('w5', '\x1b');
+    await sleep(1000);
+    fs.writeFileSync(staleIds, `${recordOf('w5').sessionId}\n`);
+    settings({ autoRestart: true, autoRestartIdleMinutes: 5 / 60, staleCheckSeconds: 3 });
+    let r = null;
+    const log = logFile(stateDir);
+    const auto = () => fs.readFileSync(log, 'utf8').split('\n').filter((l) => /"restart"/.test(l) && /"w5"/.test(l)).map((l) => JSON.parse(l)).filter((e) => e.auto).at(-1);
+    for (let i = 0; i < 120 && !(r = auto()); i++) await sleep(500);
+    settings();
+    check('automatic: restarted on its own', r?.outcome === 'restarted', r?.why ?? (await c.call({ op: 'cards' })).cards.find((x) => x.id === 'w5'));
+    if (r) await backWhole('automatic', 'w5', r);
+  },
+  async stopped() {
+    await session('w6');
+    await tallDraft('w6');
+    await untouched();
+    const pids = (await c.call({ op: 'holder-list' })).sessions.map((s) => s.pid);
+    await c.call({ op: 'holder-shutdown' }).catch(() => {});
+    c.close();
+    for (let i = 0; i < 50 && pids.some(alive); i++) await sleep(200);
+    const kept = path.join(stateDir, 'drafts', 'w6');
+    check('stopped: the draft waits, for this user only', (fs.statSync(kept).mode & 0o777) === 0o700 && fs.readdirSync(kept).every((f) => (fs.statSync(path.join(kept, f)).mode & 0o777) === 0o600), fs.readdirSync(kept));
+    await startServer(stateDir);
+    c = await client(stateDir);
+    h = harness(c);
+    const walk = sleep(3000).then(() => trustOrWait('w6', (s) => s.state === 'idle').catch(() => {}));
+    const { results } = await c.call({ op: 'restore', ids: ['w6'] }, 180000);
+    await walk;
+    await backWhole('stopped', 'w6', { ...results[0], textBack: results[0].restored });
+  },
+  async old() {
+    await session('w7', { before: 'unset DESK_SURFACE_EDITOR' });
+    await tallDraft('w7');
+    const x = await ask('w7');
+    check('old: a draft taller than its box is named', /too tall/.test(lossText(x.losses)), lossText(x.losses));
+    await h.keys('w7', '\x15');
+    for (let i = 0; i < 60 && (await box('w7')) !== ''; i++) await h.keys('w7', '\x15').then(() => sleep(60));
+    await type('w7', 'see ');
+    await paste('w7', rowsOf(12, 'trace'));
+    const y = await ask('w7');
+    check('old: so is a long paste', /\[Pasted text #\d+ \+11 lines\] in its draft/.test(lossText(y.losses)), lossText(y.losses));
+    const r = await restart('w7', { agreed: keysOf(y.losses) });
+    check('old: marked in its place', r.textBack && /^see \[Pasted text #\d+ \+11 lines lost\]$/.test(await box('w7')), r.why ?? (await box('w7')));
+    await h.keys('w7', '\x15');
+    await sleep(500);
+    await tallDraft('w7');
+    const z = await ask('w7');
+    const r2 = await restart('w7', { agreed: keysOf(z.losses) });
+    check('old: from then on its draft is whole', !z.losses.length && r2.outcome === 'restarted', r2.why ?? lossText(z.losses));
+    await backWhole('old', 'w7', r2);
+  },
+  async editor() {
+    // The owner's own editor, on the prompt.
+    await session('w8', { message: false });
+    await type('w8', 'typed by the owner');
+    await h.keys('w8', '\x07');
+    await sleep(2500);
+    const open = (await h.read('w8')).screen.lines.join('\n');
+    check('editor: Ctrl+G opens nvim on the draft', /typed by the owner/.test(open) && /~/.test(open) && !(await h.read('w8')).state.box);
+    const x = await ask('w8');
+    check('editor: a restart then is not nothing to lose, and reads nothing', x.losses?.length > 0 && (await h.read('w8')).screen.lines.join('\n') === open, lossText(x.losses ?? []));
+    await h.keys('w8', 'A, and in nvim\x1b');
+    await sleep(300);
+    await h.keys('w8', ':wq\r');
+    await sleep(2000);
+    check('editor: and what it saves is the draft', (await box('w8')) === 'typed by the owner, and in nvim', await box('w8'));
+    // A commit from a session's shell command, whose GIT_EDITOR Claude Code
+    // sets to `true`: with it, no editor is asked for at all.
+    const own = path.join(root, 'own-editor.sh');
+    fs.writeFileSync(own, '#!/bin/bash\necho "from the owner\'s editor" > "$1"\n', { mode: 0o755 });
+    await session('w9', { message: false, before: `export VISUAL=${q(own)} EDITOR=${q(own)}` });
+    await submit('w9', 'Use the Bash tool to run exactly this, once, then stop: git init -q . && env -u GIT_EDITOR git -c user.name=x -c user.email=x@example.com commit -q --allow-empty; git log --format=%s; echo "visual is $VISUAL, git editor is $(git var GIT_EDITOR)"');
+    await cardIs('w9', 'permission');
+    await h.keys('w9', '\r');
+    await idle('w9');
+    await sleep(1500);
+    const out = transcript(path.join(root, 'w9')).records.flatMap((r) => (Array.isArray(r.message?.content) ? r.message.content : [])).filter((x) => x.type === 'tool_result').map((x) => (typeof x.content === 'string' ? x.content : JSON.stringify(x.content))).join('\n');
+    check('editor: a commit with no message gets the owner\'s editor', /from the owner's editor/.test(out), out.slice(0, 400));
+  },
   async images() {
     await session('d1');
     const before = await imageDraft('d1');
@@ -209,14 +386,14 @@ const parts = {
     const [, gone] = imageNumbers(before);
     fs.rmSync(path.join(imageDir(recordOf('d2')), `${gone}.png`));
     const x = await ask('d2');
-    check('paste: the first press names both', /\[Pasted text #\d+ \+10 lines\], \[Image #\d+\] in its draft/.test(lossText(x.losses)), lossText(x.losses));
+    check('paste: the first press names the image alone', /^\[Image #\d+\] in its draft$/.test(lossText(x.losses)), lossText(x.losses));
     const no = await restart('d2');
     check('paste: refused unagreed, nothing touched', no.outcome === 'refused' && (await box('d2')) === before, no.why);
     const r = await restart('d2', { agreed: keysOf(x.losses) });
     const after = await box('d2');
-    check('paste: marked in place, the rest back', r.textBack && /^before \[Pasted text #\d+ \+10 lines lost\] between \[Image #\d+\]\s*\[Image #\d+ lost\] after one\n\n  three\nfour\nfive$/.test(after), after);
+    check('paste: marked in place, the rest back', r.textBack && /^before \[Pasted text #\d+ \+10 lines\] between \[Image #\d+\]\s*\[Image #\d+ lost\] after one\n\n  three\nfour\nfive$/.test(after), after);
     check('paste: the image left is the right one', attachedAre('d2', after, [red]));
-    check('paste: the result says what is lost', r.lost?.length === 2, r.lost);
+    check('paste: the result says what is lost', r.lost?.length === 1, r.lost);
   },
   async fresh() {
     await session('d3', { message: false });
@@ -288,7 +465,9 @@ const parts = {
     await paste('d8', red);
     await sleep(4500);
     const pids = (await c.call({ op: 'holder-list' })).sessions.map((s) => s.pid);
-    await c.call({ op: 'holder-shutdown' }).catch(() => {});
+    // Lost, not stopped: nothing is saved as it goes.
+    process.kill(JSON.parse(fs.readFileSync(path.join(stateDir, 'holder.json'), 'utf8')).pid, 'SIGKILL');
+    await sleep(1500);
     c.close();
     for (let i = 0; i < 50 && pids.some(alive); i++) await sleep(200);
     // As a machine restart leaves it.

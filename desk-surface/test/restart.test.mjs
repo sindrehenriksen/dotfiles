@@ -25,6 +25,9 @@ test('an automatic restart takes a session idle for the idle time, off the stage
   assert.equal(autoBlock({ ...s, cardState: 'working' }, rec, opts), 'not idle (working)');
   assert.equal(autoBlock({ ...s, typedAt: now - 60000 }, rec, opts), 'used within the idle time');
   assert.equal(autoBlock(s, { unsentAt: now - 60000 }, opts), 'used within the idle time');
+  // A draft taller than its box, which such a session hands over whole.
+  assert.equal(autoBlock({ ...s, screenState: 'other', screenCut: true }, rec, opts), null);
+  assert.equal(autoBlock({ ...s, screenState: 'other' }, rec, opts), 'not idle (other)');
   // However long it has sat there.
   assert.equal(autoBlock(s, rec, { ...opts, lost: ['[Pasted text #33 +3 lines]'] }), 'unsent and would not come back: [Pasted text #33 +3 lines]');
 });
@@ -52,6 +55,8 @@ test('the resume runs in its directory, on its seat, with the flags it carries',
   assert.equal(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1' }), `cd '/w' && CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
   // One that never sent a message has nothing to resume.
   assert.match(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', hasTranscript: false }), / claude --session-id 'u1'$/);
+  // Its editor hands a draft over, and knows the owner's own.
+  assert.equal(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', editor: '/d/draft-editor.sh' }), `cd '/w' && __DESK_OWNER_VISUAL="\${__DESK_OWNER_VISUAL:-\${VISUAL:-}}" VISUAL='/d/draft-editor.sh' CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
 });
 
 const said = parseLosses(['version: 1 running, 2 installed', 'loses: agents\tagent-a agent-b\t2 subagents active, last write 4s ago (one; two)', 'loses: shell\t42\ta shell command it runs (pid 42)', 'loses: status\tbusy\t', ''].join('\n'));

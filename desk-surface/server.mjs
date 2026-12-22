@@ -140,10 +140,16 @@ let staged = null;
 // there, as on the stage.
 let typing = null;
 const records = restore.load(dir);
-// Copies of the images in a draft on its way back (keepImages).
+// $VISUAL of the sessions here, and where its orders go (draftOrder); an
+// order an earlier server left is nobody's.
+const editorScript = path.join(here, 'draft-editor.sh');
+const ordersDir = path.join(dir, 'orders');
+fs.rmSync(ordersDir, { recursive: true, force: true });
+fs.mkdirSync(ordersDir, { mode: 0o700 });
+// Drafts on their way back, with copies of their images (keepDraft).
 const draftsDir = path.join(dir, 'drafts');
-// Copies no record waits on, left by a server that died before it could.
-for (const id of fs.existsSync(draftsDir) ? fs.readdirSync(draftsDir) : []) if (!records[id]?.kept) drafts.drop(path.join(draftsDir, id));
+// Those no record waits on, left by a server that died before it could.
+for (const id of fs.existsSync(draftsDir) ? fs.readdirSync(draftsDir) : []) if (!records[id]?.kept && !records[id]?.whole) drafts.drop(path.join(draftsDir, id));
 const saveRecords = () => restore.save(dir, records);
 const notesFile = editors.notesFile(dir);
 const hooksDir = path.join(dir, 'hooks');
@@ -387,11 +393,12 @@ async function recipe(s, kind, params) {
   // from its card: the owner may be typing there. Putting unsent text back
   // is not a card's write, and only goes into an empty box.
   if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'editor' ? 'editor' : 'shell'} is not a Claude Code session`, before };
-  if (s.id === staged && kind !== 'restore') {
+  const putsBack = kind === 'restore' || kind === 'attach';
+  if (s.id === staged && !putsBack) {
     return { ok: false, refused: true, reason: 'on the stage', before };
   }
-  if (s.id === typing && kind !== 'restore') return { ok: false, refused: true, reason: 'typed into from its card', before };
-  if (restarting.has(s.id) && kind !== 'restore') return { ok: false, refused: true, reason: 'restarting', before };
+  if (s.id === typing && !putsBack) return { ok: false, refused: true, reason: 'typed into from its card', before };
+  if (restarting.has(s.id) && !putsBack) return { ok: false, refused: true, reason: 'restarting', before };
   const plan = claude.plan(kind, params, before);
   if (!plan.ok) {
     return { ok: false, refused: true, reason: plan.reason, before };
@@ -518,6 +525,11 @@ function hookSession(s, seen) {
     Object.assign(rec, { shell: seen.shell, restartDir: seen.restartDir });
     saveRecords();
   }
+  // Whether it hands its draft over (readDraft).
+  if (s.kind === 'claude' && seen.handsDraft != null && rec.handsDraft !== seen.handsDraft) {
+    rec.handsDraft = seen.handsDraft;
+    saveRecords();
+  }
 }
 
 function claudeArrived(s, rec, seen) {
@@ -530,8 +542,8 @@ function claudeArrived(s, rec, seen) {
   // A restore resumes it in a fresh shell in its terminal, with launch.json's
   // arguments, as `open` would.
   const args = launches.viaShell(rec.file, [...launches.config(dir).args, '--resume', seen.sid]).args;
-  dropImages(rec);
-  Object.assign(rec, { kind: 'claude', editing: null, sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
+  dropDraft(rec);
+  Object.assign(rec, { kind: 'claude', editing: null, sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, handsDraft: seen.handsDraft ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
   Object.assign(s, { kind: 'claude', editorPid: null, claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
   log('claude-arrived', { id: s.id, sessionId: seen.sid });
   saveRecords();
@@ -544,8 +556,8 @@ function claudeLeft(s) {
   log('claude-left', { id: s.id, sessionId: rec?.sessionId ?? null });
   Object.assign(s, { kind: 'shell', hook: null, screenState: null, cardState: null, stale: null, claudePid: null, claudeSeen: false, goneSince: null, endedAt: null, lastCache: null, hookOff: 0 });
   fs.writeFileSync(path.join(hooksDir, `${s.id}.ndjson`), '', { mode: 0o600 });
-  if (rec) dropImages(rec);
-  if (rec) Object.assign(rec, { kind: 'shell', sessionId: null, seat: null, transcript: null, args: ['-l', '-i'], shell: null, restartDir: null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null });
+  if (rec) dropDraft(rec);
+  if (rec) Object.assign(rec, { kind: 'shell', sessionId: null, seat: null, transcript: null, args: ['-l', '-i'], shell: null, restartDir: null, handsDraft: null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null });
   saveRecords();
 }
 
@@ -577,7 +589,10 @@ function checkLeft() {
 // in the restore file, which is what a restore says was lost.
 function track(s, c) {
   readHooks(s);
+  // The box is gone for a moment while its draft is handed over (readDraft).
+  if (s.handing && s.cardState) return { state: s.cardState, from: s.stateFrom };
   const now = Date.now();
+  s.screenCut = !!c.cut && c.turn === 'idle' && !!records[s.id]?.handsDraft;
   if (c.state !== s.screenState) {
     s.screenState = c.state;
     s.screenSince = now;
@@ -875,9 +890,10 @@ async function tick() {
     if (s.kind !== 'claude' || s.exited) continue;
     const c = claude.classify(await readScreen(s));
     track(s, c);
-    if (!rec || s.acting || s.restoring) continue;
+    if (!rec || s.acting || s.restoring || restarting.has(s.id)) continue;
     if (c.state !== 'idle' && c.state !== 'working') continue;
     if (c.box.text === rec.unsent) continue;
+    if (rec.whole === 'unsent') dropDraft(rec);
     rec.unsent = c.box.text;
     rec.unsentAt = Date.now();
     changed = true;
@@ -959,6 +975,7 @@ function startedRecord(id, launch, meta) {
     closed: null,
     shell: null,
     restartDir: null,
+    handsDraft: null,
     state: null,
     stateTool: null,
     stateAt: null,
@@ -977,15 +994,17 @@ function exitReason(rec, exited) {
   return `exit code ${exited.exitCode}`;
 }
 
-// Every terminal is told its desk id, where hooks go and the hooks plugin,
-// which the owner's `claude` wrapper passes on to a claude typed there; its
-// hook file is emptied. A Claude Code session the desk starts gets the
+// Every terminal is told its desk id, where hooks go, the hooks plugin and
+// the editor that hands a draft over, which the owner's `claude` wrapper
+// passes on to a claude typed there; its hook file is emptied. A Claude Code session the desk starts gets the
 // plugin directly. The record keeps the launch as given.
 async function spawnSession(launch) {
   let { args = [], env = process.env } = launch;
   const isClaude = launch.kind !== 'shell' && launch.kind !== 'editor' && !!claude.sessionIdOf(args);
   fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
-  env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir };
+  env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir, DESK_SURFACE_EDITOR: editorScript };
+  // One that is claude itself has no wrapper to set its editor.
+  if (isClaude && !launches.isTerminal(launch)) env = { ...env, __DESK_OWNER_VISUAL: env.VISUAL ?? '', VISUAL: editorScript };
   if (isClaude) args = [...args, '--plugin-dir', pluginDir];
   const startingAt = Date.now();
   const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
@@ -1066,7 +1085,7 @@ async function restoreOne(rec) {
   }
   const hasTranscript = !!rec.seat && fs.existsSync(claude.transcriptFile(rec.seat, real, rec.sessionId));
   // Before the new process starts, which may write over them.
-  const images = rec.unsent ? keepImages(rec, text) : (rec.kept ?? {});
+  const images = rec.unsent && rec.whole !== 'unsent' ? keepDraft(rec, text) : (rec.kept ?? {});
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
   const launch = { id: rec.id, kind: 'claude', ...launches.relaunch(rec, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
@@ -1075,34 +1094,181 @@ async function restoreOne(rec) {
   return { ...out, ...(await backToBox(sessions.get(rec.id), text, images, 60000, t0)) };
 }
 
-// The images a draft holds (lib/draft.mjs), copied while Claude Code's own
-// files are the ones it shows: { N: file }, kept on the record until the
-// draft is back in its box, a new session takes the terminal or it closes.
-function keepImages(rec, text) {
-  if (!text) return {};
-  const images = drafts.keep(drafts.find(text, drafts.imageDir(rec)), path.join(draftsDir, rec.id));
+// A draft on its way back (lib/draft.mjs), kept on the record until it is
+// back in its box, a new session takes the terminal or it closes: its images,
+// copied while Claude Code's own files are the ones it shows ({ N: file }),
+// and, where the session handed it over, the draft in full beside them.
+// `whole` says which of the record's texts that is, `unsent` or `unrestored`.
+function keepDraft(rec, text, draft = null) {
+  const to = path.join(draftsDir, rec.id);
+  const images = drafts.keep(text ? drafts.find(text, drafts.imageDir(rec)) : {}, to);
+  if (draft) drafts.save(to, draft);
   rec.kept = Object.keys(images).length ? images : null;
+  rec.whole = draft ? 'unsent' : null;
   return images;
 }
-function dropImages(rec) {
-  if (!rec.kept) return;
+function dropDraft(rec) {
+  if (!rec.kept && !rec.whole) return;
   drafts.drop(path.join(draftsDir, rec.id));
-  rec.kept = null;
+  rec.kept = rec.whole = null;
 }
 // What of a session's saved draft a restart could not bring back now.
-const draftLost = (rec) => (rec.unsent ? drafts.lost(rec.unsent, drafts.find(rec.unsent, drafts.imageDir(rec))) : []);
+const draftLost = (rec) => (rec.unsent ? drafts.lost(rec.unsent, drafts.find(rec.unsent, drafts.imageDir(rec)), { pastes: !rec.handsDraft }) : []);
+
+// Has Claude Code's editor key (Ctrl+G) carry out one order on the draft in
+// its box (draft-editor.sh, which the session's $VISUAL is): `read` returns
+// the draft as text, `write` puts `text` in its place and returns ''. Null
+// when it was not taken in time. An order not taken is replaced by one that
+// does nothing, for a while: with none there, an editor starting late would
+// be the owner's own.
+const TAKE_MS = 2500;
+const ORDER_MS = 5000;
+const LATE_MS = 15000;
+async function draftOrder(s, what, text = '') {
+  const order = path.join(ordersDir, s.id);
+  const end = (ext) => `${order}${ext}`;
+  const clear = () => ['', '.taken', '.part', '.done'].forEach((e) => fs.rmSync(end(e), { force: true }));
+  clearTimeout(s.lateOrder);
+  clear();
+  fs.writeFileSync(order, `${what}\n${text}`, { mode: 0o600, flag: 'wx' });
+  const t = Date.now();
+  let got = null;
+  try {
+    await write(s, '\x07');
+    while (!fs.existsSync(end('.done')) && Date.now() - t < (fs.existsSync(order) ? TAKE_MS : ORDER_MS)) await sleep(15);
+    if (fs.existsSync(end('.done'))) got = fs.readFileSync(end('.done'), 'utf8');
+  } finally {
+    clear();
+    if (got == null) {
+      fs.writeFileSync(order, 'nothing\n', { mode: 0o600 });
+      s.lateOrder = setTimeout(clear, LATE_MS);
+      s.lateOrder.unref();
+    }
+  }
+  log('draft-order', { id: s.id, what, ms: Date.now() - t, taken: got != null });
+  // The box is drawn again once the editor has ended.
+  for (let i = 0; i < 40; i++) {
+    const c = claude.classify(await settle(s, 60, 200));
+    if (c.box || c.cut) break;
+  }
+  return got;
+}
+
+// The draft in a session's box as the session itself hands it over, every
+// row and each folded paste in full: { full, draft, at }, `draft` with its
+// pastes told apart (drafts.whole) when `carry` asks for it, null where that
+// did not work, and `at` when the read began, for whatever was typed since.
+// Null when there is nothing to read, the session does not hand it over, or
+// the owner is typing. Without `carry` only a draft taller than its box is
+// read: what else there is to lose shows on the screen. The box blinks for a
+// moment; for a tall one's pastes the pty is made as tall as the draft, for
+// one redraw.
+const TYPING_MS = 800;
+async function readDraft(s, { carry = false } = {}) {
+  if (!records[s.id]?.handsDraft) return null;
+  const due = (c) => c.cut || (carry && !!c.box?.text);
+  if (!due(claude.classify(await readScreen(s)))) return null;
+  for (let i = 0; Date.now() - (s.typedAt ?? 0) < TYPING_MS; i++) {
+    if (i >= 60) return null;
+    await sleep(50);
+  }
+  return enqueue(s, async () => {
+    const at = Date.now();
+    s.acting = s.handing = true;
+    try {
+      const c = claude.classify(await settle(s, 100, 400));
+      if (!due(c)) return null;
+      const full = await draftOrder(s, 'read');
+      if (full == null) return null;
+      const shown = !carry ? null : c.cut ? await tallBox(s, full) : c.box.text;
+      const draft = shown == null ? null : drafts.whole(full, shown);
+      if (carry && !draft) log('draft-plain', { id: s.id, cut: !!c.cut });
+      return { full, draft, at };
+    } finally {
+      s.acting = s.handing = false;
+    }
+  });
+}
+
+// The whole of a draft taller than its box as the box shows it, or null.
+async function tallBox(s, full) {
+  const { cols, rows } = s.term;
+  const tall = Math.min(1000, rows + 20 + full.split('\n').reduce((n, l) => n + 1 + Math.ceil((l.length * 1.2) / Math.max(10, cols - 4)), 0));
+  try {
+    const t = Date.now();
+    await resize(s, cols, tall);
+    await settle(s, 60, 600, t);
+    for (let i = 0; i < 10; i++) {
+      const c = claude.classify(await readScreen(s));
+      if (c.box) return c.box.text;
+      await sleep(50);
+    }
+    return null;
+  } finally {
+    // Unless the window has given it another size meanwhile.
+    if (s.term.rows === tall && s.term.cols === cols) {
+      const t = Date.now();
+      await resize(s, cols, rows);
+      await settle(s, 60, 600, t);
+    }
+  }
+}
+
+// Saves a session's whole draft where it would else end with its holder;
+// restoreOne puts it back.
+async function keepWhole(s) {
+  const rec = records[s.id];
+  if (s.kind !== 'claude' || s.exited || !rec) return;
+  const r = await readDraft(s, { carry: true });
+  if (!r || (s.typedAt ?? 0) > r.at) return;
+  s.restoring = true;
+  keepDraft(rec, r.full, r.draft ?? drafts.plain(r.full));
+  Object.assign(rec, { unsent: r.full, unsentAt: Date.now() });
+}
+
+// Puts a whole draft back into the empty box of a session just started: its
+// folded pastes and images first, each as a paste, so that Claude Code folds
+// and attaches them anew, then through its editor the text with their new
+// placeholders in their places. Checked by reading it back.
+async function refill(s, draft, images) {
+  const { rows } = s.term;
+  const items = drafts.attachments(draft, images, rows);
+  let given = [];
+  if (items.length) {
+    const r = await runRecipe(s, 'attach', { items });
+    if (!r.ok) return r;
+    given = drafts.placeholders(claude.classify(r.after).box?.text ?? '') ?? [];
+    if (given.length !== items.length) return { ok: false, reason: 'its pastes and images did not all attach' };
+  }
+  const { box, full } = drafts.written(draft, images, given, rows);
+  return enqueue(s, async () => {
+    s.acting = s.handing = true;
+    try {
+      if ((await draftOrder(s, 'write', box)) == null) return { ok: false, reason: 'its editor did not take the draft' };
+      const back = await draftOrder(s, 'read');
+      return back?.trimEnd() === full.trimEnd() ? { ok: true } : { ok: false, reason: back == null ? 'it could not be read back' : 'the prompt box does not hold the saved draft' };
+    } finally {
+      s.acting = s.handing = false;
+    }
+  });
+}
 
 // A session just started or resumed: waits for its prompt box, then puts
 // the draft `text` back with its `images`, what cannot come back marked in
-// its place. A draft that does not make it back is kept apart from what the
-// box holds now, which the saver keeps current, and shown on the card.
-// Returns { restored, reason, lost, upMs, textMs } (restored null when there
-// was none), timed from `t0`.
+// its place: the whole draft where one was saved, else what the screen
+// showed of it. A draft that does not make it back is kept apart from what
+// the box holds now, which the saver keeps current, and shown on the card.
+// Returns { restored, reason, lost, plain, upMs, textMs } (restored null when
+// there was none; `plain` when pastes came back as typed text), timed from
+// `t0`.
+const EDITOR_KNOWN_MS = 5000;
 async function backToBox(s, text, images, waitMs, t0 = Date.now()) {
+  const rec = records[s.id];
+  const draft = text && rec.whole === (rec.unsent ? 'unsent' : 'unrestored') ? drafts.load(path.join(draftsDir, s.id)) : null;
   const keep = (ok, reason) => {
-    const rec = records[s.id];
     rec.unrestored = ok ? null : text;
-    if (ok) dropImages(rec);
+    if (ok) dropDraft(rec);
+    else if (rec.whole) rec.whole = 'unrestored';
     saveRecords();
     if (!ok) log('restore-text-kept', { id: s.id, reason });
   };
@@ -1118,10 +1284,15 @@ async function backToBox(s, text, images, waitMs, t0 = Date.now()) {
       return { reason, upMs };
     }
     if (!text) return { restored: null, upMs };
-    const r = await runRecipe(s, 'restore', { text: drafts.marked(text, images), images });
+    // Its first hook says whether it takes a draft.
+    for (const end = Date.now() + EDITOR_KNOWN_MS; draft && rec.handsDraft == null && Date.now() < end; await sleep(50)) readHooks(s);
+    const whole = draft && rec.handsDraft;
+    const typed = draft ? drafts.written(draft, images).full : drafts.marked(text, images);
+    const r = whole ? await refill(s, draft, images) : await runRecipe(s, 'restore', { text: typed, images });
     keep(r.ok, r.reason);
-    const lost = drafts.lost(text, images);
-    return { restored: r.ok, ...(r.ok ? (lost.length ? { lost } : {}) : { reason: r.reason }), upMs, textMs: Date.now() - t0 };
+    const lost = draft ? draft.filter((p) => p.image && !images[p.image]).map((p) => p.shown) : drafts.lost(text, images);
+    const plain = !!draft && !whole && draft.some((p) => p.fold != null);
+    return { restored: r.ok, ...(r.ok ? { ...(lost.length ? { lost } : {}), ...(plain ? { plain } : {}) } : { reason: r.reason }), upMs, textMs: Date.now() - t0 };
   } finally {
     s.restoring = false;
   }
@@ -1391,9 +1562,14 @@ async function checkStale() {
 // What a session is doing and what its box holds, for a restart: the
 // screen's reading where it says more than the hooks' idle, but for a
 // spinner after the turn's end was reported, which waits for background
-// work (`waiting`). A draft no box
-// shows (a dialog is up, or it is too tall) is the one last read.
-async function look(s, rec) {
+// work (`waiting`). The draft is the one the session hands over
+// (readDraft; `draft` with `carry`, when it is about to be restarted), else
+// the one its box shows, else, with no box (a dialog is up) or one it is
+// too tall for, the one last read. `handed` says its long pastes come back,
+// `plain` that they do as typed text, `typed` that the owner typed while it
+// was read.
+async function look(s, rec, { carry = false } = {}) {
+  const r = await readDraft(s, { carry });
   // A turn's output never goes quiet, so it is read as it stands, and again
   // where that caught it half drawn.
   let c;
@@ -1402,8 +1578,19 @@ async function look(s, rec) {
     if (c.state !== 'other' || c.cut) break;
   }
   const { state } = track(s, c);
-  const waiting = c.state === 'working' && s.hook?.state === 'idle';
-  return { state: waiting ? 'waiting' : state === 'idle' || state === 'exited' ? c.state : state, tool: s.hook?.tool ?? null, reason: c.reason ?? null, cut: !!c.cut, text: c.box ? c.box.text : (rec.unsent ?? '') };
+  const shows = c.cut && r ? c.turn : c.state;
+  const waiting = shows === 'working' && s.hook?.state === 'idle';
+  return {
+    state: waiting ? 'waiting' : state === 'idle' || state === 'exited' ? shows : state,
+    tool: s.hook?.tool ?? null,
+    reason: c.reason ?? null,
+    cut: !!c.cut && !r,
+    text: r ? r.full : c.box ? c.box.text : (rec.unsent ?? ''),
+    draft: r && carry ? (r.draft ?? drafts.plain(r.full)) : null,
+    plain: !!r && carry && !r.draft,
+    handed: !!r || (!carry && !!rec.handsDraft && !!c.box),
+    typed: !!r && (s.typedAt ?? 0) > r.at,
+  };
 }
 
 // The messages queued behind a turn (restarts.queuedMessages), with this
@@ -1442,19 +1629,19 @@ async function examine(s) {
     const parent = claude.processTable().find((p) => p.pid === pid)?.ppid;
     if (parent !== rec.shell) return { refused: `its claude (pid ${pid}) is not a child of the shell that started it (pid ${rec.shell}): ${by}` };
     if (f.code !== 0) return { refused: f.why || `session-stale.sh --flags: exit ${f.code}` };
-    command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId, hasTranscript: fs.existsSync(rec.transcript) });
+    command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId, hasTranscript: fs.existsSync(rec.transcript), editor: editorScript });
   }
   const { reasons, said } = restarts.parseLosses(r.out);
-  const lost = drafts.lost(now.text, drafts.find(now.text, drafts.imageDir(rec)));
+  const lost = drafts.lost(now.text, drafts.find(now.text, drafts.imageDir(rec)), { pastes: !now.handed });
   return { losses: restarts.losses({ ...now, lost, queued: queuedIn(rec, pid), said }), reasons: restarts.deskReasons(reasons), said, pid, command };
 }
 
 // Restarts one Claude Code session in place (examine says whether it can
 // be). It is refused while that would lose something not in `agreed`, the
 // keys of what the owner has been shown (restarts.losses), unless forced;
-// `fresh` then says what. Then its draft and the draft's images are saved
-// and its claude process gets SIGTERM, as restart-session.sh sends, mid-turn
-// too: the transcript holds each finished step, so the resumed session has
+// `fresh` then says what. Then its draft, whole where the session hands it
+// over (readDraft), and the draft's images are saved and its claude process
+// gets SIGTERM, as restart-session.sh sends, mid-turn too: the transcript holds each finished step, so the resumed session has
 // the turn up to there, a call with no result shown as interrupted. In a
 // terminal only claude ends: the shell that started it through the `claude`
 // function resumes it there, from a marker left for it (lib/restart.mjs),
@@ -1490,15 +1677,16 @@ async function restartSession(s, { force = false, agreed = [], auto = null, pick
     const no = over(x.losses);
     if (no) return no;
     // Again, as close to the signal as it gets: the checks took a moment.
-    const now = await look(s, rec);
+    const now = await look(s, rec, { carry: true });
+    if (now.typed) return out({ outcome: 'refused', why: 'typed in while its draft was read' });
     if (auto) {
-      const why = restarts.autoBlock(s, rec, { staged, typing, now: Date.now(), idleMs: settings().idleMs, pickedAt, lost: draftLost(rec) });
+      const why = restarts.autoBlock(s, rec, { staged, typing, now: Date.now(), idleMs: settings().idleMs, pickedAt, lost: drafts.lost(now.text, drafts.find(now.text, drafts.imageDir(rec)), { pastes: !now.handed }) });
       if (why) return out({ outcome: 'refused', why: `${why} (at the last look)` });
     }
-    const images = keepImages(rec, now.text);
-    const late = over(restarts.losses({ ...now, lost: drafts.lost(now.text, images), queued: queuedIn(rec, pid), said: x.said }));
+    const images = keepDraft(rec, now.text, now.draft);
+    const late = over(restarts.losses({ ...now, lost: drafts.lost(now.text, images, { pastes: !now.handed }), queued: queuedIn(rec, pid), said: x.said }));
     if (late) {
-      dropImages(rec);
+      dropDraft(rec);
       return late;
     }
     // Set in the same tick as the last look, so no keystroke falls between.
@@ -1511,13 +1699,17 @@ async function restartSession(s, { force = false, agreed = [], auto = null, pick
       try {
         marker = restarts.writeMarker({ dir: rec.restartDir, shellPid: rec.shell, claudePid: pid, sessionId: rec.sessionId, command });
       } catch (e) {
-        dropImages(rec);
+        dropDraft(rec);
         return out({ outcome: 'refused', why: `could not leave the resume for its shell: ${e.message}` });
       }
     }
+    const { handsDraft } = rec;
+    // The next process says for itself.
+    rec.handsDraft = null;
     const unmark = () => {
+      rec.handsDraft = handsDraft;
       if (marker) fs.rmSync(marker, { force: true });
-      dropImages(rec);
+      dropDraft(rec);
     };
     try {
       process.kill(pid, 'SIGTERM');
@@ -1541,7 +1733,7 @@ async function restartSession(s, { force = false, agreed = [], auto = null, pick
     // is kept on its card (backToBox).
     const ok = !r.refused && !r.error && (!r.reason || r.restored === false);
     if (ok && auto) rec.autoRestart = { at: Date.now(), reason: auto };
-    return out({ outcome: ok ? 'restarted' : 'failed', why: r.refused || r.error || r.reason, reasons, stopMs, upMs: r.upMs, textBack: r.restored ?? null, lost: r.lost, how: r.how });
+    return out({ outcome: ok ? 'restarted' : 'failed', why: r.refused || r.error || r.reason, reasons, stopMs, upMs: r.upMs, textBack: r.restored ?? null, lost: r.lost, plain: r.plain || now.plain || undefined, how: r.how });
   } finally {
     if (s.hold) {
       if (s.hold.keys) log('restart-typing-dropped', { id: s.id, keys: s.hold.keys, chars: s.hold.chars, ms: Date.now() - s.hold.since });
@@ -2090,7 +2282,7 @@ async function handle(sock, msg) {
         const s = get(msg.id);
         if (records[msg.id]) {
           records[msg.id].closed = Date.now();
-          dropImages(records[msg.id]);
+          dropDraft(records[msg.id]);
           saveRecords();
         }
         log('close', { id: msg.id, kind: s.kind, running: !s.exited });
@@ -2110,6 +2302,8 @@ async function handle(sock, msg) {
         return reply({ sessions: r.sessions });
       }
       case 'holder-shutdown': {
+        await Promise.all([...sessions.values()].map((s) => keepWhole(s).catch((e) => logError('draft-not-kept', e, { id: s.id }))));
+        saveRecords();
         await h.request({ op: 'shutdown' });
         reply({});
         setTimeout(() => process.exit(0), 100);

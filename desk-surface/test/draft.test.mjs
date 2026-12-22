@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parts, lost, marked, shape, imageDir, find, keep, drop, pieces, pasteNewlines, split, unfolded, UNFOLD } from '../lib/draft.mjs';
+import { parts, lost, marked, shape, imageDir, find, keep, drop, pieces, pasteNewlines, split, unfolded, UNFOLD, folds, whole, plain, attachments, placeholders, written, save, load } from '../lib/draft.mjs';
 import { plan, classify } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -79,7 +79,8 @@ test('a draft taller than its box is not read as something else', () => {
   const s = fixture('idle-text-insert');
   const y = s.lines.findLastIndex((l) => l.startsWith('❯'));
   const cut = { ...s, lines: s.lines.map((l, i) => (i === y - 1 ? `─── ↑ 15 more ${'─'.repeat(90)}` : i === y ? '  line 16' : l)) };
-  assert.deepEqual([classify(cut).state, classify(cut).cut], ['other', true]);
+  assert.deepEqual([classify(cut).state, classify(cut).cut, classify(cut).turn], ['other', true, 'idle']);
+  assert.equal(classify({ ...cut, title: '⠂ x' }).turn, 'working');
 });
 
 const pasteOf = (t) => `\x1b[200~${t.replace(/\r?\n/g, '\r')}\x1b[201~`;
@@ -111,4 +112,76 @@ test('no piece is a file name alone, which would attach', () => {
     assert.equal(got.join(''), `a\nb\nc\n${end}`);
     assert.ok(!got.some((x) => /^\s*\S*\/.*\.\w+['"]?\s*$/.test(x)), JSON.stringify(got));
   }
+});
+
+const LOG = Array.from({ length: 12 }, (_, i) => `row ${i + 1}: the same again`).join('\n');
+const joined = (draft) => draft.map((p) => p.text ?? p.fold ?? p.shown).join('');
+
+test('a whole draft: its pastes told apart, whatever the box wrapped', () => {
+  const full = `first line\n\n  second ${LOG} and [Image #4] then\n${LOG}\nlast  words `;
+  // The box wraps at a space, dropping it, in a word, and round a placeholder.
+  const shown = 'first line\n\n  second [Pasted text #1 +11 lines]\nand [Image\n#4] then\n[Pasted text #2 +11 lines]\nlast wo\nrds';
+  const draft = whole(full, shown);
+  assert.deepEqual(draft, [
+    { text: 'first line\n\n  second ' },
+    { fold: LOG, shown: '[Pasted text #1 +11 lines]' },
+    { text: ' and ' },
+    { image: 4, shown: '[Image #4]' },
+    { text: ' then\n' },
+    { fold: LOG, shown: '[Pasted text #2 +11 lines]' },
+    { text: '\nlast  words ' },
+  ]);
+  assert.equal(joined(draft), full);
+  // One long line has no count.
+  const long = 'x'.repeat(900);
+  assert.deepEqual(whole(`a ${long} b`, 'a [Pasted text #1] b'), [{ text: 'a ' }, { fold: long, shown: '[Pasted text #1]' }, { text: ' b' }]);
+  // At either end, and a paste ending in a newline.
+  assert.deepEqual(whole(`${LOG}\n`, '[Pasted text #1 +12 lines]'), [{ fold: `${LOG}\n`, shown: '[Pasted text #1 +12 lines]' }]);
+  assert.deepEqual(whole('', ''), []);
+});
+
+test('a whole draft: what is typed like a placeholder is text, and pastes side by side are one', () => {
+  assert.deepEqual(whole('see [Pasted text #1 +3 lines] ok', 'see [Pasted text #1 +3 lines] ok'), [{ text: 'see [Pasted text #1 +3 lines] ok' }]);
+  const two = whole(`${LOG}${LOG}`, '[Pasted text #1 +11 lines][Pasted text #2 +11 lines]');
+  assert.deepEqual(two.map((p) => p.fold), [LOG + LOG]);
+  assert.equal(whole('one', 'two'), null);
+  assert.deepEqual(plain('a [Image #1] [Pasted text #2 +3 lines]').map((p) => p.image ?? p.text), ['a ', 1, ' ', '[Pasted text #2 +3 lines]']);
+});
+
+test('a whole draft goes back round the placeholders its pastes and images get anew', () => {
+  const short = 'a\nb';
+  const draft = [{ text: 'x ' }, { fold: LOG, shown: '[Pasted text #7 +11 lines]' }, { image: 8, shown: '[Image #8]' }, { image: 9, shown: '[Image #9]' }, { fold: short, shown: '[Pasted text #10 +1 lines]' }];
+  const images = { 9: '/a/9.png' };
+  assert.deepEqual([folds(LOG), folds(short), folds(short, 10), folds('x'.repeat(801))], [true, false, true, true]);
+  // A paste the box would show as text goes back as text.
+  assert.deepEqual(attachments(draft, images), [{ fold: LOG }, { image: 9, file: '/a/9.png' }]);
+  const given = placeholders('[Pasted text #1 +11 lines][Image #2] ');
+  assert.deepEqual(given.map((p) => p.kind), ['fold', 'image']);
+  assert.equal(placeholders('[Image #2] x'), null);
+  assert.deepEqual(written(draft, images, given), { box: `x [Pasted text #1 +11 lines][Image #8 lost][Image #2]${short}`, full: `x ${LOG}[Image #8 lost][Image #2]${short}` });
+  assert.equal(written(draft, images).full, `x ${LOG}[Image #8 lost][Image #9]${short}`);
+  assert.deepEqual(lost('[Image #1] [Pasted text #2 +3 lines]', {}, { pastes: false }), ['[Image #1]']);
+});
+
+test('a whole draft is attached one by one, each checked', () => {
+  const at = (text) => {
+    const c = classify(fixture('idle-empty-insert'));
+    return { ...c, box: { ...c.box, text, empty: !text } };
+  };
+  const p = plan('attach', { items: [{ fold: 'a\nb\nc\nd' }, { image: 3, file: '/a/3.png' }] }, fixture('idle-empty-normal'));
+  assert.deepEqual(p.steps.map((s) => [s.name, s.keys]), [['insert', 'i'], ['fold', '\x1b[200~a\rb\rc\rd\x1b[201~'], ['image', '\x1b[200~/a/3.png\x1b[201~'], ['check', undefined]]);
+  assert.equal(p.steps[1].expect(at('')), true);
+  assert.match(p.steps[1].expect(at('typed')), /does not hold/);
+  assert.equal(p.steps[2].expect(at('[Pasted text #1 +3 lines]')), true);
+  assert.equal(p.steps[3].expect(at('[Pasted text #1 +3 lines][Image #2]')), true);
+});
+
+test('a saved draft is read by this user only', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-surface-test-'));
+  const dir = path.join(root, 'drafts', 'c1');
+  save(dir, [{ text: 'x' }]);
+  assert.deepEqual([fs.statSync(dir).mode & 0o777, fs.statSync(path.join(dir, 'draft.json')).mode & 0o777], [0o700, 0o600]);
+  assert.deepEqual(load(dir), [{ text: 'x' }]);
+  assert.equal(load(root), null);
+  fs.rmSync(root, { recursive: true });
 });
