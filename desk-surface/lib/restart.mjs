@@ -28,15 +28,22 @@ export const LIMITS = { settleMs: 3000, checkMs: 30000, stopMs: 15000, pickupMs:
 export const RESTART_MAX_MS = 2 * LIMITS.settleMs + 3 * LIMITS.checkMs + LIMITS.stopMs + LIMITS.pickupMs + LIMITS.readyMs + LIMITS.textMs;
 export const EXIT_WAIT_MS = RESTART_MAX_MS + 30000;
 
+// Unsent text goes back as the letters on the screen, so an image or a
+// long paste, which the prompt box shows as a placeholder and claude holds
+// in memory, would come back as the placeholder alone.
+export const holdsAttachment = (text) => /\[(Image|Pasted\s+text)\s+#\d+/.test(text ?? '');
+
 // Why an automatic restart must not touch this session now, or null: it is
 // on the stage or typed into from its card, its turn or screen is not idle, or it was typed in or its
-// box changed within the idle time. With `pickedAt` (the moment the pass
+// box changed within the idle time, or its box holds an image or a long
+// paste. With `pickedAt` (the moment the pass
 // chose it), typing or a box change since then also stops it, however
 // short: the last look before the signal.
 export function autoBlock(s, rec, { staged, typing = null, now, idleMs, pickedAt = null }) {
   if (s.id === staged) return 'on the stage';
   if (s.id === typing) return 'typed into from its card';
   if (s.cardState !== 'idle' || s.screenState !== 'idle') return `not idle (${s.cardState === 'idle' ? s.screenState : s.cardState})`;
+  if (holdsAttachment(rec?.unsent)) return 'an image or a long paste is unsent';
   const touched = Math.max(s.typedAt ?? 0, rec?.unsentAt ?? 0);
   if (pickedAt != null && touched > pickedAt) return 'typed in since it was picked';
   const quietSince = Math.max(s.cardSince ?? now, touched, s.meta?.startedAt ?? 0, s.claudeAt ?? 0);

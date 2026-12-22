@@ -25,6 +25,9 @@ test('an automatic restart takes a session idle for the idle time, off the stage
   assert.equal(autoBlock({ ...s, cardState: 'working' }, rec, opts), 'not idle (working)');
   assert.equal(autoBlock({ ...s, typedAt: now - 60000 }, rec, opts), 'used within the idle time');
   assert.equal(autoBlock(s, { unsentAt: now - 60000 }, opts), 'used within the idle time');
+  // However long it has sat there: the restart puts back letters only.
+  for (const unsent of ['see [Image #70] here', 'see [Image\n#70]', '[Pasted text #33 +3 lines]']) assert.equal(autoBlock(s, { ...rec, unsent }, opts), 'an image or a long paste is unsent');
+  assert.equal(autoBlock(s, { ...rec, unsent: 'the image is fine' }, opts), null);
 });
 
 test('the last look before the signal: picked up after the pass chose it, it is left alone', () => {
