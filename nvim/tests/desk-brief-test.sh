@@ -512,5 +512,13 @@ assert_true "the pending one stays" "$([ -d "$DESK_RUNS_ROOT/testpass-2026-09-01
 assert_true "the delivered one goes" "$([ ! -e "$DESK_RUNS_ROOT/testpass-2026-09-02" ] && echo true || echo false)"
 
 echo
+echo "=== the two newest judged runs of a name outlive the sweep ==="
+for d in j-2026-08-01 j-2026-08-02 j-2026-08-03 j-2026-08-04; do mkdir -p "$DESK_RUNS_ROOT/$d"; done
+for d in j-2026-08-01 j-2026-08-02 j-2026-08-03; do echo '{}' > "$DESK_RUNS_ROOT/$d/judgement.json"; done
+desk_prune_old_runs "$(day 2026-10-12)"
+assert_eq "only those two are left" "j-2026-08-02 j-2026-08-03" \
+	"$(cd "$DESK_RUNS_ROOT" && echo j-*)"
+
+echo
 echo "=== summary: $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]

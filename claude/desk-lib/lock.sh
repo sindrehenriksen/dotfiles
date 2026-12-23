@@ -106,6 +106,19 @@ desk_weekday_of_date() {
 	fi
 }
 
+# True if $1 is a real calendar date written YYYY-MM-DD.
+desk_is_date() {
+	[[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+	local back
+	# BSD date rolls 02-30 over into March, so the date must come back as given.
+	if desk_is_linux; then
+		back="$(date -d "$1" +%F 2> /dev/null)"
+	else
+		back="$(date -j -f "%Y-%m-%d" "$1" +%F 2> /dev/null)"
+	fi
+	[ "$back" = "$1" ]
+}
+
 # The epoch for the most recent past occurrence of weekday $2 (1=Mon..7=Sun,
 # per `date +%u`) at $3:$4 local time, strictly before $1 (epoch) — never
 # today's own even when today already matches $2 (the weekly pass's own

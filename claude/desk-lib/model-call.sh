@@ -34,11 +34,23 @@ desk_scratch_dir() {
 
 # desk_prune_old_runs [<now_epoch>]
 # Removes every $DESK_RUNS_ROOT/<pass>-<date> run directory more than seven
-# days old, except one whose brief is still waiting to be delivered.
+# days old, except one whose brief is still waiting to be delivered, and the
+# two newest judged runs of each name: the next run starts where the last
+# judged one ended, however long ago, and a second run on one date drops
+# that date's judgement before judging again.
 desk_prune_old_runs() {
 	local now="${1:-$(desk_now)}"
 	[ -d "$DESK_RUNS_ROOT" ] || return 0
-	local d date_part date_epoch
+	local d date_part date_epoch name
+	local -A newest=() second=()
+	# The glob sorts by name, so by date within a name.
+	for d in "$DESK_RUNS_ROOT"/*-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
+		[ -f "$d/judgement.json" ] || continue
+		name="${d##*/}"
+		name="${name%-????-??-??}"
+		second[$name]="${newest[$name]:-}"
+		newest[$name]="$d"
+	done
 	for d in "$DESK_RUNS_ROOT"/*; do
 		[ -d "$d" ] || continue
 		date_part="$(basename "$d" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
@@ -51,6 +63,9 @@ desk_prune_old_runs() {
 		[ -n "$date_epoch" ] || continue
 		[ $(((now - date_epoch) / 86400)) -gt 7 ] || continue
 		[ -e "$d/brief.pending" ] && continue
+		name="${d##*/}"
+		name="${name%-????-??-??}"
+		if [ "$d" = "${newest[$name]:-}" ] || [ "$d" = "${second[$name]:-}" ]; then continue; fi
 		rm -rf "$d" 2> /dev/null
 	done
 }

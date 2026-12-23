@@ -226,6 +226,37 @@ assert_eq "Monday's brief is retired" "no 1" \
 	"$([ -e "$runs/afternoon-2026-10-19/brief.pending" ] && echo yes || echo no) $(grep -c 'afternoon-2026-10-19 retired unsent (afternoon-byhand-2026-10-19 covered it)' "$ROOT/runs.log")"
 assert_eq "Tuesday's own waits" "yes" "$([ -e "$runs/afternoon-2026-10-20/brief.pending" ] && echo yes || echo no)"
 
+# 2026-11-04 is a Wednesday.
+echo
+echo "=== paused_until: commit step only until that date, --rerun overrides ==="
+paused_cfg="$ROOT/config-paused.json"
+jq '.passes.afternoon.paused_until = "2026-11-05"' "$cfg" > "$paused_cfg"
+export DESK_CONFIG="$paused_cfg"
+echo '{"unconfirmed_sends": 0}' > "$runs/afternoon-2026-10-20/brief.pending"
+printf 'Section C\n' >> "$repo/notes.md"
+before_commits="$(notes_commits)"
+counted="$(jq -c '.passes.afternoon | [.last_ok_run, .last_done_run]' "$DESK_STATUS_FILE")"
+waits() { grep -c 'no central_session in the config' "$ROOT/runs.log"; }
+waits_before="$(waits)"
+run_at 2026-11-04 16:00 afternoon
+run_at 2026-11-04 18:00 afternoon
+assert_eq "no model call, warm-up included" "13" "$(calls)"
+assert_eq "the notes are still committed" "$((before_commits + 1))" "$(notes_commits)"
+assert_eq "no brief prepared, and the waiting one not retried" "no 0" \
+	"$([ -e "$runs/afternoon-2026-11-04" ] && echo yes || echo no) $(($(waits) - waits_before))"
+assert_eq "a paused run is not counted as the last one" "$counted" \
+	"$(jq -c '.passes.afternoon | [.last_ok_run, .last_done_run]' "$DESK_STATUS_FILE")"
+DESK_NOW="$(at 2026-11-04 19:00)" "$DESK_RUN" afternoon --rerun >> "$ROOT/runs.log" 2>&1
+assert_eq "--rerun runs the date whose slot only committed" "15 yes" \
+	"$(calls) $([ -e "$runs/afternoon-2026-11-04/brief.pending" ] && echo yes || echo no)"
+run_at 2026-11-05 16:00 afternoon
+assert_eq "on the date itself it runs as usual" "17" "$(calls)"
+jq '.passes.afternoon.paused_until = "2026-02-30"' "$cfg" > "$paused_cfg"
+run_at 2026-11-06 16:00 afternoon
+assert_eq "a value that is no date is refused" "2 17 1" \
+	"$? $(calls) $(grep -c "paused_until must be a date, YYYY-MM-DD: got '2026-02-30'" "$ROOT/runs.log")"
+export DESK_CONFIG="$cfg"
+
 echo
 echo "=== summary: $pass passed, $fail failed ==="
 [ "$fail" -eq 0 ]

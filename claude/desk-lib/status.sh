@@ -67,18 +67,21 @@ desk_status_set_running() {
 # for none), $4 = failed_sources as a JSON array literal (or "[]"), $5 =
 # scheduled_date ("" leaves the field untouched — a caller with no trigger
 # context, e.g. a test fixture, keeps whatever was there, which is never
-# read back unless it's also non-empty).
+# read back unless it's also non-empty). $6 = "uncounted" leaves last_ok_run
+# and last_done_run as they were.
 desk_status_set_result() {
-	local pass="$1" result="$2" stopped_at="${3:-}" failed_sources="${4:-[]}" scheduled_date="${5:-}"
+	local pass="$1" result="$2" stopped_at="${3:-}" failed_sources="${4:-[]}" scheduled_date="${5:-}" counted="${6:-}"
 	desk_status_update '
 		.passes[$pass].result = $result
 		| .passes[$pass].stopped_at = (if $stopped_at == "" then null else $stopped_at end)
 		| .passes[$pass].failed_sources = $failed_sources
 		| (if $scheduled_date == "" then . else .passes[$pass].scheduled_date = $scheduled_date end)
-		| (if $result == "ok" then .passes[$pass].last_ok_run = .passes[$pass].last_run else . end)
-		| .passes[$pass].last_done_run = .passes[$pass].last_run
+		| (if $counted == "uncounted" then .
+			else (if $result == "ok" then .passes[$pass].last_ok_run = .passes[$pass].last_run else . end)
+				| .passes[$pass].last_done_run = .passes[$pass].last_run
+			end)
 	' --arg pass "$pass" --arg result "$result" --arg stopped_at "$stopped_at" \
-		--argjson failed_sources "$failed_sources" --arg scheduled_date "$scheduled_date"
+		--argjson failed_sources "$failed_sources" --arg scheduled_date "$scheduled_date" --arg counted "$counted"
 }
 
 # The epoch of $1's last ok run, or "" when it has had none.
