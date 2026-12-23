@@ -1005,9 +1005,10 @@ _desk_follow_gh_failed() {
 desk_follow_gh_alarm() {
 	local pass="$1" old="$2" new="$3" dry_run="$4" tz="$5" due text r
 	DESK_FOLLOW_GH_ALARM_STATE="$new"
+	# On stdin: with long queues the states are too big for an argument.
 	while IFS= read -r r; do
 		[ -n "$r" ] && desk_log "$pass" "follow: $r reads again; its PRs and CI catch up from where it last read"
-	done < <(jq -rn --argjson o "$old" --argjson n "$new" '($o.gh_failing // {}) | keys[] | select(. as $k | $n.gh_failing // {} | has($k) | not)')
+	done < <(printf '%s\n' "$old" "$new" | jq -rs '(.[1].gh_failing // {}) as $n | (.[0].gh_failing // {}) | keys[] | select(. as $k | $n | has($k) | not)')
 	due="$(jq -c --argjson now "$(desk_now)" '(.gh_failing // {}) | with_entries(select((.value.notified_at // 0) < $now - 86400))' <<< "$new")"
 	[ "$due" != "{}" ] || return 0
 	text="$(TZ="${tz:-${TZ:-UTC}}" jq -r 'to_entries | map("\(.key): \(.value.error | .[0:140]) (not read since \(.value.since | strflocaltime("%a %d %b %H:%M")))") | join("\n")' <<< "$due")
