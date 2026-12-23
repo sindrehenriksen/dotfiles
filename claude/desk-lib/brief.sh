@@ -21,6 +21,11 @@
 # pass's pending runs go as one message of their own, oldest first. A send
 # that ran without confirming a delivery is tried once more, then counted
 # as sent, as the follow pass counts it.
+#
+# With `"deliver": "queue"` under `brief`, nothing is sent: each pending run
+# goes into the central session's queue (queue.sh) as a message of its own,
+# which starts no turn, and counts as sent from then. brief.sent names the
+# queued message, so that a run covering it can withdraw it while it waits.
 set -u
 
 declare -F desk_follow_send > /dev/null || source "$DESK_LIB_DIR/follow.sh"
@@ -33,6 +38,20 @@ desk_brief_config() { jq -c '.brief // empty | select(type == "object")' <<< "$1
 
 desk_brief_run_dir() { printf '%s/%s-%s' "$DESK_RUNS_ROOT" "$1" "$2"; }
 
+# _desk_brief_queued_file <run dir>: the path of the run's queued message
+# while it still waits, in whichever session's queue (one that was renewed
+# takes its messages along); nothing otherwise.
+_desk_brief_queued_file() {
+	local id f
+	[ -f "$1/brief.sent" ] || return 0
+	id="$(jq -r '.queued // empty' "$1/brief.sent" 2> /dev/null)"
+	[ -n "$id" ] || return 0
+	for f in "$DESK_QUEUE_DIR"/*/"$id.json"; do
+		[ -f "$f" ] && printf '%s' "$f"
+	done
+	return 0
+}
+
 # desk_brief_prepare <pass> <brief json> <repo> <scheduled_date>
 #   <pass_ctx json> <placeholders json> <file>...
 # Writes the run directory described above and marks it pending. Prints
@@ -44,7 +63,12 @@ desk_brief_prepare() {
 	local files=("$@") run files_json ctx
 	run="$(desk_brief_run_dir "$pass" "$scheduled_date")"
 	mkdir -p "$run"
-	rm -rf "$run/inputs" "$run/instructions"
+	# A run prepared again replaces the message still waiting for its date.
+	local queued
+	queued="$(_desk_brief_queued_file "$run")"
+	[ -z "$queued" ] || rm -f "$queued"
+	rm -rf
+ "$run/inputs" "$run/instructions"
 	rm -f "$run/brief.pending" "$run/brief.sent" "$run/brief-message.txt" "$run/judgement.json" "$run/judgement.draft.json" "$run/notes-diff.md"
 	mkdir -p "$run/inputs" "$run/instructions"
 
@@ -276,6 +300,19 @@ desk_brief_pending_runs() {
 	done | sort
 }
 
+# desk_brief_waiting_runs <pass>: the pass's runs a covering run can still
+# spare the central session, oldest first: those not delivered yet, and
+# those whose queued message still waits.
+desk_brief_waiting_runs() {
+	local f
+	{
+		desk_brief_pending_runs "$1"
+		for f in "$DESK_RUNS_ROOT/$1"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/brief.sent; do
+			[ -f "$f" ] && [ -n "$(_desk_brief_queued_file "${f%/*}")" ] && printf '%s\n' "${f%/*}"
+		done
+	} | sort
+}
+
 # desk_brief_retire <pass> <date> <reason>: marks the pass's own runs still
 # waiting, dated <date> or earlier, as no longer pending, without sending
 # them: another run took the date and covers them. Another pass's briefs
@@ -287,11 +324,19 @@ desk_brief_retire() {
 		name="${r##*/}"
 		[[ "${name: -10}" > "$date" ]] && continue
 		_desk_brief_retire_one "$pass" "$r" "$reason"
-	done < <(desk_brief_pending_runs "$pass")
+	done < <(desk_brief_waiting_runs "$pass")
 }
 
-# A retired run is marked as a sent one is, so nothing tries it again.
+# A retired run is marked as a sent one is, so nothing tries it again. A
+# queued message is withdrawn first; one the session took meanwhile stays
+# recorded as it was.
 _desk_brief_retire_one() {
+	local queued
+	queued="$(_desk_brief_queued_file "$2")"
+	if [ -n "$queued" ]; then
+		rm "$queued" 2> /dev/null || return 0
+		rmdir "${queued%/*}" 2> /dev/null
+	fi
 	jq -cn --argjson at "$(desk_now)" --arg why "$3" '{at: $at, confirmed: false, retired: $why}' > "$2/brief.sent"
 	rm -f "$2/brief.pending"
 	desk_log "$1" "brief: ${2##*/} retired unsent ($3)"
@@ -319,7 +364,42 @@ desk_brief_retire_covered() {
 		prepared="$(_desk_brief_mtime "$r/run.json")"
 		[ "$prepared" -gt 0 ] && [ "$prepared" -le "$newest" ] || continue
 		_desk_brief_retire_one "$pass" "$r" "$by covered it"
-	done < <(desk_brief_pending_runs "$pass")
+	done < <(desk_brief_waiting_runs "$pass")
+}
+
+# desk_brief_withdraw_covered <config>: desk_brief_retire_covered for every
+# pass that queues its briefs, on any pass's run, since a queued message is
+# handed over at the next turn, not at that pass's next slot.
+desk_brief_withdraw_covered() {
+	local p
+	while IFS= read -r p; do
+		[ -n "$p" ] || continue
+		desk_brief_retire_covered "$p" "$(jq -c --arg p "$p" '.passes[$p]' <<< "$1")"
+	done < <(jq -r '(.passes // {}) | to_entries[] | select(.value.brief.deliver? == "queue") | .key' <<< "$1")
+}
+
+# desk_brief_queue <pass> <central session id> <run dir>...: queues each run's
+# brief for the central session.
+desk_brief_queue() {
+	local pass="$1" central="$2" sid r msg id date
+	shift 2
+	sid="$(session_alias_follow "$central")" || sid="$central"
+	for r in "$@"; do
+		date="${r: -10}"
+		msg="$r/brief-message.txt"
+		{
+			desk_brief_message "$pass" "$r"
+			printf '\nThis waited for a turn here: offer it to the user, and judge it once they say yes.\n'
+		} > "$msg"
+		if id="$(desk_queue_put "$sid" "desk, the $pass pass" "" "$msg")"; then
+			jq -cn --argjson at "$(desk_now)" --arg to "$sid" --arg id "$id" '{at: $at, to: $to, queued: $id}' > "$r/brief.sent"
+			rm -f "$r/brief.pending"
+			desk_log "$pass" "brief: queued $date for the central session"
+		else
+			desk_log "$pass" "brief: couldn't write to the session queue ($DESK_QUEUE_DIR) — $date waits for the next run of a pass with a brief"
+			DESK_BRIEF_UNDELIVERED+=("$date: it could not be queued for the central session.")
+		fi
+	done
 }
 
 # desk_brief_deliver <pass> <brief json> <config>: sends every pending run of
@@ -340,6 +420,14 @@ desk_brief_deliver() {
 		desk_log "$pass" "brief: no central_session in the config — $dates waits, its message in $msg"
 		return 0
 	fi
+	case "$(jq -r '.deliver // empty' <<< "$brief")" in
+		queue)
+			desk_brief_queue "$pass" "$central" "${runs[@]}"
+			return 0
+			;;
+		"") ;;
+		*) desk_log "$pass" "brief: deliver is not \"queue\" — sending it as a message" ;;
+	esac
 	if ! name="$(desk_follow_address "$central")"; then
 		if [ "$name" = "not running" ]; then
 			desk_log "$pass" "brief: the central session is not running — $dates waits for the next run of a pass with a brief"

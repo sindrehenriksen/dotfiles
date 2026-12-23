@@ -512,6 +512,40 @@ assert_true "the pending one stays" "$([ -d "$DESK_RUNS_ROOT/testpass-2026-09-01
 assert_true "the delivered one goes" "$([ ! -e "$DESK_RUNS_ROOT/testpass-2026-09-02" ] && echo true || echo false)"
 
 echo
+echo "=== deliver: queue puts the brief in the central session's queue, and a covering run withdraws it ==="
+jq '.passes.testpass.brief.deliver = "queue" | .passes.testpass.trigger.judged_runs = "byhand-*"' "$cfg" > "$ROOT/cfg-queue.json"
+queue_run() { # date, more desk-run arguments
+	local d="$1"
+	shift
+	DESK_RUNS_ROOT="$ROOT/runs-queue" DESK_CONFIG="$ROOT/cfg-queue.json" DESK_NOW="$(day "$d")" TZ=UTC \
+		"$DESK_RUN" testpass "$@" > "$ROOT/run.out" 2>&1
+}
+waiting() { cat "$DESK_QUEUE_DIR/$CENTRAL"/*.json 2> /dev/null | jq -r '.text | split("\n")[0]'; }
+sessions <<< "$CENTRAL central-x false"
+before="$(sent_n)"
+queue_run 2026-11-10
+Q="$ROOT/runs-queue/testpass-2026-11-10"
+assert_eq "one message waits, the session not even running" \
+	"[desk-brief] The testpass pass of 2026-11-10 is ready for you to judge. Not from the user." "$(waiting)"
+assert_eq "nothing was sent, and the run counts as sent" "$before no yes" \
+	"$(sent_n) $([ -e "$Q/brief.pending" ] && echo yes || echo no) $([ -e "$Q/brief.sent" ] && echo yes || echo no)"
+queue_run 2026-11-10
+assert_eq "a later slot queues nothing more" "1" "$(waiting | wc -l | tr -d ' ')"
+queue_run 2026-11-10 --rerun
+assert_eq "a rerun replaces the waiting one" "1" "$(waiting | wc -l | tr -d ' ')"
+mkdir -p "$ROOT/runs-queue/byhand-2026-11-10"
+touch -t 202611101200 "$Q/run.json"
+echo '{"window_end": "2026-11-10T20:00:00Z"}' > "$ROOT/runs-queue/byhand-2026-11-10/judgement.json"
+queue_run 2026-11-10
+assert_eq "a run that covers it withdraws it" "0 true" \
+	"$(waiting | wc -l | tr -d ' ') $(jq 'has("retired")' "$Q/brief.sent")"
+queue_run 2026-11-11
+queue_run 2026-11-12
+DESK_RUNS_ROOT="$ROOT/runs-queue" desk_prune_old_runs "$(day 2026-12-20)"
+assert_true "a run whose message still waits outlives the sweep" \
+	"$([ -d "$ROOT/runs-queue/testpass-2026-11-11" ] && echo true || echo false)"
+
+echo
 echo "=== the two newest judged runs of a name outlive the sweep ==="
 for d in j-2026-08-01 j-2026-08-02 j-2026-08-03 j-2026-08-04; do mkdir -p "$DESK_RUNS_ROOT/$d"; done
 for d in j-2026-08-01 j-2026-08-02 j-2026-08-03; do echo '{}' > "$DESK_RUNS_ROOT/$d/judgement.json"; done

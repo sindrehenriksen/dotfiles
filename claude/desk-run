@@ -168,6 +168,7 @@ fi
 # that run covers them. So is, on any slot, a waiting brief a later judged
 # run covered (desk_brief_retire_covered).
 desk_brief_retire_covered "$pass" "$pass_config"
+desk_brief_withdraw_covered "$config"
 day_taken="false"
 if [ "$rerun" = "true" ]; then
 	desk_log "$pass" "--rerun: running $scheduled_date again"

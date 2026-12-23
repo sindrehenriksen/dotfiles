@@ -38,16 +38,22 @@ desk_scratch_dir() {
 # two newest judged runs of each name: the next run starts where the last
 # judged one ended, however long ago, and a second run on one date drops
 # that date's judgement before judging again.
+# Also kept: a run whose queued brief still waits, and the newest queued of
+# each name, whose message the session may only just have been handed.
 desk_prune_old_runs() {
 	local now="${1:-$(desk_now)}"
 	[ -d "$DESK_RUNS_ROOT" ] || return 0
 	local d date_part date_epoch name
-	local -A newest=() second=()
+	local -A newest=() second=() queued=()
+	local id
 	# The glob sorts by name, so by date within a name.
 	for d in "$DESK_RUNS_ROOT"/*-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
-		[ -f "$d/judgement.json" ] || continue
 		name="${d##*/}"
 		name="${name%-????-??-??}"
+		if [ -f "$d/brief.sent" ] && jq -e '.queued' "$d/brief.sent" > /dev/null 2>&1; then
+			queued[$name]="$d"
+		fi
+		[ -f "$d/judgement.json" ] || continue
 		second[$name]="${newest[$name]:-}"
 		newest[$name]="$d"
 	done
@@ -66,6 +72,11 @@ desk_prune_old_runs() {
 		name="${d##*/}"
 		name="${name%-????-??-??}"
 		if [ "$d" = "${newest[$name]:-}" ] || [ "$d" = "${second[$name]:-}" ]; then continue; fi
+		[ "$d" = "${queued[$name]:-}" ] && continue
+		if [ -f "$d/brief.sent" ]; then
+			id="$(jq -r '.queued // empty' "$d/brief.sent" 2> /dev/null)"
+			[ -n "$id" ] && compgen -G "$DESK_QUEUE_DIR/*/$id.json" > /dev/null && continue
+		fi
 		rm -rf "$d" 2> /dev/null
 	done
 }
