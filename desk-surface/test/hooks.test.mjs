@@ -112,7 +112,7 @@ test('the plugin names every event with one command, and the hook script records
   // learns of a `claude` typed in a slot.
   execFileSync('/bin/sh', ['-c', command], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'sid-2', cwd: '/w', transcript_path: '/seat/projects/-w/sid-2.jsonl' }),
-    env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's1', CLAUDE_CONFIG_DIR: '/seat', __CLAUDE_FN_SHELL: '4242', CLAUDE_RESTART_DIR: '', XDG_RUNTIME_DIR: '/run/u' },
+    env: { ...process.env, DESK_SURFACE_HOOKS: hookDir, DESK_SURFACE_ID: 's1', CLAUDE_CONFIG_DIR: '/seat', __CLAUDE_FN_SHELL: '4242', VISUAL: '', CLAUDE_RESTART_DIR: '', XDG_RUNTIME_DIR: '/run/u' },
   });
   const start = JSON.parse(fs.readFileSync(path.join(hookDir, 's1.ndjson'), 'utf8').trim().split('\n').pop());
   assert.deepEqual([start.seat, start.cwd, start.transcript, start.why], ['/seat', '/w', '/seat/projects/-w/sid-2.jsonl', 'startup']);
