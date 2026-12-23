@@ -23,6 +23,16 @@ Pick for the target, not by default. Desktop Chromium at desktop size is a claim
 
 **WebKit is one install away, so "no WebKit here" is not a result.** Install the WebKit build for the Playwright the MCP is pinned to (the version is in `~/dotfiles/claude/register-mcp.sh`): `npx -y playwright@<version> install webkit`. The MCP itself is pinned to Chrome for Testing, so select WebKit by pinning the project's own `.mcp.json` to it (`--browser webkit --device "<phone>"`), or in a Playwright spec kept in the repo, where `devices` gives the phone profile and `locator.tap()` real touch. Not from the run-code tool or an inline `node -e`: both wait for review on every call. This is macOS WebKit with a phone viewport and touch, not iOS Safari: a tap on a real phone is still the last word. Plain Tab skips links in WebKit, as in Safari; use Alt+Tab.
 
+## Checking a page you changed
+
+Before the user is asked to look, open the page and the way a person gets to it, at each size it is used at (desktop and phone unless the project says otherwise), and check that:
+
+- the change is what was asked for, with realistic values, long ones included, and nothing overlaps, is cut off or scrolls sideways;
+- the states it touches hold: loading (answer the request late), empty, a failed request (block it), and each role, theme and language that shows it differently;
+- Tab reaches what is new, with visible focus (the rest is `accessibility-check`), and the console has no new error.
+
+When something looks off, look at the same place without the change to see whether the change did it. Tell the user in a sentence or two what you looked at, what looks off and which states you did not see. **Show a screenshot only when seeing the page helps them**: a new or clearly changed look, a matter of taste, a fault hard to put in words.
+
 ## When to Use
 
 - Open a webpage and interact with it (click, fill forms, scrape text)
