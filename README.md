@@ -13,6 +13,7 @@ Personal dev environment: zsh, Neovim, Ghostty, Git, AI agent configs. Cross-pla
 | `nvim/` | Neovim Lua config (lazy.nvim, native LSP, blink.cmp, telescope, gitsigns, diffview, gruvbox.nvim) |
 | `ghostty/config` | Ghostty terminal config (Fira Code, Gruvbox Dark Hard, split nav on Dvorak home row) |
 | `hammerspoon/init.lua` | macOS window layout (picker on `Opt+Cmd+T`, three-column + one-off placement) — see `docs/window-layout.md` |
+| `hammerspoon/break-timer.lua` | macOS break reminder: an overlay that never takes the focus, its settings at the top of the file. `init.lua` loads it; keys in `docs/keyboard.md`, "The break reminder's keys" |
 | `claude/` | Claude Code global config (`settings.json`, `statusline.sh`, `keybindings.json`), symlinked into `~/.claude/` |
 | `claude/desk-run`, `claude/desk-lib/`, `nvim/lua/desk/` | Desk: a notes file with suggestions staged beside it and reviewed in nvim, scheduled passes that hand a brief to a central session, and a ticket follower — see `docs/desk.md` |
 | `docs/token-use.md` | What the agent set-up does to use fewer tokens: one entry per practice, with the setting or file, why it saves and the trade-off |

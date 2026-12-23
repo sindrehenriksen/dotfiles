@@ -136,6 +136,7 @@ LUA_SUITES=(
 # file's own header says so) — hammerspoon/tests/tab-function-test.lua
 # loads hammerspoon/init.lua against a minimal hs.* stub.
 PLAIN_LUA_SUITES=(
+	hammerspoon/tests/break-timer-test.lua
 	hammerspoon/tests/tab-function-test.lua
 )
 

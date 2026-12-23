@@ -1714,6 +1714,8 @@ end
 --                          nothing with Shift; elsewhere Return
 --   Hold + b, in the desk surface only → its 🔔 on the terminal typed in,
 --                          on or off; elsewhere b
+--   Hold + d/m, while a break reminder shows → postpone or skip it
+--                          (break-timer.lua); otherwise d and m
 --   Hold + other key     → passes through as normal (after TAP_MS commit)
 -- Every bound key is also a vim command, so caps→f is ambiguous: Escape then
 -- find-a-character, or Caps+f for Finder. The two differ only in release order — a
@@ -1776,6 +1778,8 @@ local function desk_return(mods)
 end
 local function desk_mark() DeskKeys.press("bell") end
 local function hold_action(kc)
+  local break_action = BreakTimer and BreakTimer.keys[kc]
+  if break_action then return break_action end
   if kc == return_kc then return DeskKeys.target() and desk_return or nil end
   if kc == mark_kc then return DeskKeys.target() and desk_mark or nil end
   return hold_actions[kc]
@@ -1897,6 +1901,10 @@ caps_tap = hs.eventtap.new({
       acted_on[kc] = true
       return true
     end
+
+    -- Still held after its action, which took the key off the layer (a break
+    -- reminder's): its repeats are not typing.
+    if is_down and acted_on[kc] then return true end
 
     -- Came up while Caps is still down: a chord, not a roll.
     if not is_down and pending_action_kc == kc then
@@ -2225,6 +2233,19 @@ function DeskWindowRestore(tty, pid)
   if not win or not frames_equal(win:frame(), saved.tall) then return false end
   win:setFrame(saved.before)
   return true
+end
+
+-- The break reminder, beside this file's real path (~/.hammerspoon has only
+-- the link to it). Nothing above depends on it, so a failure is said and left.
+local breaks_ok, breaks_err = pcall(function()
+  local dir = hs.fs.pathToAbsolute(hs.configdir .. "/init.lua"):match("^(.*)/")
+  local breaks = dofile(dir .. "/break-timer.lua")
+  breaks.start()
+  BreakTimer = breaks
+end)
+if not breaks_ok then
+  print("break-timer did not load: " .. tostring(breaks_err))
+  hs.alert.show("Break reminder did not load (see the console)")
 end
 
 hs.alert.show("Hammerspoon loaded")

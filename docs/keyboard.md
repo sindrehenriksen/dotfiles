@@ -53,6 +53,15 @@ On Linux `b` is exempted inside Ghostty, where it types Escape-then-b instead of
 
 `r` stays unmapped on Linux rather than pointed at a replacement. Apple Notes has no Linux client, and iCloud web paints the note body into a canvas, so selection and copy are pixels the browser cannot reach. What keeps it in use regardless is iPhone Spotlight: pull down from the home screen, type a note's name, and it is there without opening an app. No third-party notes app does that — Core Spotlight is open to them, but Obsidian, Joplin and Notesnook have never shipped it, and the end-to-end encrypted ones structurally cannot. The trade has been weighed once already; don't re-suggest a replacement without a new argument.
 
+### The break reminder's keys
+
+After 30 minutes of use a small overlay asks for a 20-second break (`hammerspoon/break-timer.lua`, macOS). It counts down while keyboard and mouse are left alone, so there is no key to start it. While it shows, and only then:
+
+- `d`: delay it 2 minutes, as often as wanted.
+- `m`: skip it; the next one comes in 30 minutes.
+
+Both are free on the layer the rest of the time and sit under the right index finger while the left hand holds Caps. Clicking either one on the overlay does the same.
+
 ### Copying out of iCloud Notes
 
 Its keyboard copy cannot be made to work on this layout, and no chord fixes it. Copy is the browser's native one, which Chrome matches on the letter, so it wants the key that types `c`. iCloud's own shortcuts match on physical position instead, and on Dvorak that key sits physically where `I` is, so iCloud reads it as italic and swallows the event first. Going the other way, the physical `C` key types `j`, which Chrome takes as its downloads shortcut. Both routes are blocked, by different layers.
@@ -152,6 +161,7 @@ A change on one machine should be mirrored on the other, unless there is a reaso
 - **Super is on both sides of the space bar on macOS, only the left on Linux.** The right-hand key there has to stay AltGr for the Norwegian letters, and the key that would otherwise take AltGr is a Copilot key that cannot be remapped at all.
 - **`caps`+`b` is exempted inside Ghostty on Linux**, for the reason under the app jump keys above. macOS needs no exemption, since release order tells the roll from the hold.
 - **The Caps layer's desk surface keys are macOS-only.** Hammerspoon asks the desk's window over a unix socket before it moves the window focus; xremap has no way to ask, so on Linux Caps + `h/t/n/s` moves the window focus in the desk as anywhere.
+- **The break reminder and its Caps keys are macOS-only.** It is a Hammerspoon overlay reading Hammerspoon's idle time and microphone state; nothing on Linux draws one yet.
 - **The Caps layer engages by hold time on Linux, by release order on macOS.** Hammerspoon waits to see which key comes up first and replays what it buffered, so a `caps`→`b` roll yields Escape then b with no delay. xremap cannot reorder, so it needs a hold threshold instead, and the layer costs a real wait before it engages.
 
 ## Status

@@ -54,6 +54,11 @@ local sockets = {}
 local socket_files = {}
 local socket_connects = true
 
+-- What ~/.hammerspoon/init.lua resolves to, for the break reminder beside it.
+local here = (arg[0] or ""):match("^(.*)/[^/]+$") or "."
+local init_path = here .. "/../init.lua"
+local break_timer_from = "/nowhere/init.lua"
+
 hs = {
   window = {
     animationDuration = 0,
@@ -99,7 +104,12 @@ hs = {
       end,
     },
   },
-  fs = { attributes = function(path) return socket_files[path] and { mode = "socket" } or nil end },
+  fs = {
+    attributes = function(path) return socket_files[path] and { mode = "socket" } or nil end,
+    pathToAbsolute = function() return break_timer_from end,
+  },
+  configdir = "/nowhere",
+  settings = { get = function() return nil end, set = function() end },
   -- A socket records what was sent; a test answers by calling its reader.
   socket = {
     new = function(reader)
@@ -173,9 +183,6 @@ hs = {
   },
 }
 
-local here = (arg[0] or ""):match("^(.*)/[^/]+$") or "."
-local init_path = here .. "/../init.lua"
-
 local chunk, load_err = loadfile(init_path)
 if not chunk then
   bad("could not load init.lua: " .. tostring(load_err))
@@ -188,6 +195,11 @@ if not loaded_ok then
   os.exit(1)
 end
 ok("init.lua loads under a stubbed hs.* runtime")
+assert_eq("...with the break reminder missing, which stops nothing", nil, BreakTimer)
+break_timer_from = init_path
+tasks_started, timers_started = {}, 0 -- the rest looks at this load alone
+chunk()
+assert_eq("...and with it there", "table", type(BreakTimer))
 
 if type(DeskTab) ~= "table" then
   bad("DeskTab global not defined after loading init.lua")
@@ -1266,6 +1278,36 @@ timers[1].fn()
 tap(F18, false)
 assert_eq("Caps + m is no key of the layer, in the desk too: m reaches it", kc.m, typed[1] and typed[1].kc)
 assert_eq("...asking no desk", 0, #sockets)
+
+-- Caps + d and m while a break reminder shows (break-timer.lua): its keys,
+-- which go with the overlay as soon as one is pressed.
+reset()
+local breaks = {}
+BreakTimer = { keys = { [kc.d] = function() breaks[#breaks + 1] = "postpone"; BreakTimer.keys = {} end } }
+tap(F18, true)
+tap(kc.d, true)
+timers[1].fn()
+assert_eq("a held d's repeats are not typed", true, tap(kc.d, true))
+tap(kc.d, false)
+tap(F18, false)
+assert_eq("Caps + d while a break shows postpones it once", 1, #breaks)
+assert_eq("...typing nothing, no Escape either", 0, #typed)
+reset()
+tap(F18, true)
+tap(kc.d, true)
+timers[1].fn()
+tap(kc.d, false)
+tap(F18, false)
+assert_eq("with none showing d is typed", kc.d, typed[1] and typed[1].kc)
+BreakTimer.keys = { [kc.d] = function() breaks[#breaks + 1] = "postpone" end }
+reset()
+tap(F18, true)
+tap(kc.d, true)
+tap(F18, false)
+tap(kc.d, false)
+assert_eq("a fast Escape, then d is typed as such with a break showing", "escape", typed[1] and typed[1].key)
+assert_eq("...postponing nothing", 1, #breaks)
+BreakTimer = nil
 
 -- Caps + f: Finder.
 reset()
