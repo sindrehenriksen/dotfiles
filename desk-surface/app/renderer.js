@@ -272,12 +272,14 @@ function layout() {
   main.style.setProperty('--tiles-h', `${l.tiles}px`);
   main.classList.toggle('no-cards', !l.cards);
   main.classList.toggle('no-tiles', !l.tiles);
+  main.classList.toggle('one-alert', l.alerts === 1);
 }
 window.addEventListener('resize', layout);
 
 // The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
 // usage per hour, a box per series, over a box for its health and one for the
-// alerts, and the seats' line. A link opens on a plain click.
+// alerts, and the seats' line. A link opens on a plain click. A low window
+// lists one alert and how many more there are (lib/layout.mjs, alerts).
 const tileTime = (t) => {
   const d = new Date(t);
   const today = new Date().toDateString() === d.toDateString();
@@ -295,27 +297,30 @@ function healthLine(h) {
   return `<div class="line"><b>${esc(h.title)}</b>${whole}${parts.join('')}<span class="st">${outLink(h.url, 'open dashboard')}</span></div>`;
 }
 function alertLines(a) {
-  const rows = a.newest.map((x) => {
+  const rows = a.newest.map((x, i) => {
     // Unmarked says there is no reaction, and the line above says unmarked.
     const bits = [x.at ? tileTime(x.at) : null, x.status === a.openLabel ? null : esc(x.status), x.claimedBy ? esc(x.claimedBy) : null].filter(Boolean).join(' · ');
     const hurt = x.endUsersAffected ? '<b class="hurt">end users affected</b> ' : '';
     const title = x.url ? `<a data-href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title);
     // A bot's judgement of what it does, marked as its, on hover.
-    return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="dim">${bits}</span> ${hurt}${title}</div>`;
+    const rest = i === 0 && a.open > 1 ? `<span class="rest dim">+${a.open - 1} more</span>` : '';
+    return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="what"><span class="dim">${bits}</span> ${hurt}${title}</span>${rest}</div>`;
   });
   const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}`;
-  const more = a.open > rows.length && rows.length ? `<span class="dim">newest ${rows.length} below</span>` : '';
+  const more = a.open > rows.length && rows.length ? `<span class="dim newest">newest ${rows.length} below</span>` : '';
   const advisories = a.advisories ? `<span class="dim">${a.advisories} ${a.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
   const summary = a.summary && !a.open ? `<span class="dim">${esc(a.summary)}</span>` : '';
   return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
 }
 // A bar per hour, over the hour it is compared with where the source gives
-// one, both on the one scale.
+// one, both on the one scale. Over them the latest full hour and the sum, each
+// with what it was before; one there is no room for is not shown (style.css).
 function usageChart(s, url) {
-  const max = Math.max(0, ...s.hours.flatMap((x) => [x.count ?? 0, x.earlier ?? 0]));
-  const height = (v) => `height:${v ? Math.max(3, Math.round((v / max) * 100)) : 0}%`;
+  const top = chart.scaleTop(Math.max(0, ...s.hours.flatMap((x) => [x.count ?? 0, x.earlier ?? 0])));
+  const height = (v) => `height:${v ? Math.max(3, Math.round((v / top) * 100)) : 0}%`;
   const n = (v, none = '?') => (v == null ? none : v.toLocaleString());
   const was = s.earlier;
+  const compared = s.hours.some((x) => x.earlier);
   const bars = s.hours
     .map((x) => {
       const said = `${hour(x.hour)}:00 ${n(x.count, 'not known')}${was ? ` · ${was.label} ${n(x.earlier, 'not known')}` : ''}`;
@@ -323,33 +328,48 @@ function usageChart(s, url) {
       return `<i class="${x.count === null ? 'unknown' : ''}" title="${esc(said)}">${before}${x.count ? `<b style="${height(x.count)}"></b>` : ''}</i>`;
     })
     .join('');
-  const last = s.last;
-  const day = last && s.old && new Date(last.hour).toDateString() !== new Date().toDateString() ? `${new Date(last.hour).getDate()}.${new Date(last.hour).getMonth() + 1} ` : '';
-  // Signed and rounded as "+12.3%"; a hover gives the sum it is a change from.
-  const percent = was?.change == null ? null : `${was.change > 0 ? '+' : ''}${was.change.toLocaleString('en-GB', { style: 'percent', maximumFractionDigits: 1 })}`;
-  const change = was ? `<span class="fig change" title="${esc(`${was.label}: ${n(was.total, 'not known')}`)}">${percent ? `${percent} <span class="dim vs">vs ${esc(was.label)}</span>` : '<span class="dim">no comparison</span>'}</span>` : '';
-  const figures = last
-    ? `<span class="fig"><b>${n(last.count)}</b> <span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span></span><span class="fig"><b>${n(s.total)}</b> <span class="dim"><span class="in">in </span>${s.hours.length} h${s.unknown && s.total !== null ? `, ${s.unknown} not known` : ''}</span></span>${change}`
-    : '<span class="dim">no full hour yet</span>';
   const name = url ? `<a data-href="${esc(url)}">${esc(s.name)}</a>` : esc(s.name);
-  const key = was ? ` · <u></u> ${esc(was.label)}` : '';
-  const axis = last ? `<div class="axis dim"><span>${hour(s.hours[0].hour)}:00</span><span>max ${max.toLocaleString()}${key}</span><span>${hour(last.hour)}:00</span></div>` : '';
-  return `<div class="tile chart"><div class="name">${name} <span class="dim">per hour</span></div><div class="figs">${figures}</div><div class="bars${was ? ' two' : ''}">${bars}</div>${axis}</div>`;
+  const head = `<div class="name">${name} <span class="dim">per hour</span></div>`;
+  const last = s.last;
+  if (!last) return `<div class="tile chart">${head}<div class="dim">no full hour yet</div></div>`;
+  const day = s.old && new Date(last.hour).toDateString() !== new Date().toDateString() ? `${new Date(last.hour).getDate()}.${new Date(last.hour).getMonth() + 1} ` : '';
+  const figure = (label, value, before, tip = '') => `<div class="fig"${tip ? ` title="${esc(tip)}"` : ''}><div class="of">${label}</div><div class="val"><b>${n(value)}</b>${before ? `<span class="dim">${before}</span>` : ''}</div></div>`;
+  // "last week 64", in a narrow box "vs 64".
+  const then = compared ? `<span class="when">${esc(was.label)}</span><span class="vs">vs</span> ${n(last.earlier)}` : '';
+  const change = !was ? '' : was.change == null ? 'no comparison' : `${chart.percent(was.change)} vs ${esc(was.label)}`;
+  const figures =
+    figure(`<span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span>`, last.count, then, compared ? `${was.label}: ${n(last.earlier, 'not known')}` : '') +
+    figure(`<span class="dim">last ${s.hours.length} h${s.unknown && s.total !== null ? `, ${s.unknown} not known` : ''}</span>`, s.total, change, was ? `${was.label}: ${n(was.total, 'not known')}` : '');
+  const key = compared ? `<span><u></u> ${esc(was.label)}</span>` : '';
+  return `<div class="tile chart">${head}<div class="figs">${figures}</div><div class="plot"><div class="scale dim"><span>${n(top)}</span><span>${n(top / 2)}</span></div><div class="bars${compared ? ' two' : ''}">${bars}</div><div class="axis dim"><span>${hour(s.hours[0].hour)}:00</span>${key}<span>${hour(last.hour)}:00</span></div></div></div>`;
 }
+let chart = null;
+let tilesNow = null;
+import('../lib/chart.mjs')
+  .then((m) => ((chart = m), drawTiles()))
+  .catch((e) => ($('status').textContent = `chart: ${e.message}`));
 window.desk.on('tiles', (t) => {
+  tilesNow = t;
+  drawTiles();
+});
+function drawTiles() {
+  if (!chart || !tilesNow) return;
+  const t = tilesNow;
   const { note, health, alerts, usage } = t.data ?? {};
   const said = [];
   if (t.error) said.push(`<div class="line"><span class="bad">dashboard: ${esc(t.error)}</span><span class="dim">${esc(t.source)}</span></div>`);
   if (note) said.push(`<div class="line"><span class="some">${esc(note)}</span></div>`);
   const charts = usage?.series.length ? `<div class="charts">${usage.series.map((s) => usageChart(s, usage.url)).join('')}</div>` : '';
-  const boxes = [health ? healthLine(health) : '', alerts ? alertLines(alerts) : ''].filter(Boolean).map((x) => `<div class="tile">${x}</div>`);
+  const boxes = [];
+  if (health) boxes.push(`<div class="tile ${chart.trouble(health) ?? ''}">${healthLine(health)}</div>`);
+  if (alerts) boxes.push(`<div class="tile ${alerts.open ? 'degraded' : ''}">${alertLines(alerts)}</div>`);
   if (said.length) boxes.unshift(`<div class="said">${said.join('')}</div>`);
   const lines = boxes.length ? `<div class="lines">${boxes.join('')}</div>` : '';
   const nothing = t.source ? 'the dashboard has not been read yet' : 'no dashboard source set · dashboardSource in settings.json';
   const box = charts || lines ? charts + lines : `<div class="tile quiet dim">${nothing}</div>`;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
   $('tiles').innerHTML = box + seats;
-});
+}
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');
   if (a) window.desk.openLink(a.dataset.href, 'tile');

@@ -9,6 +9,10 @@
   --askbg: #3a3220;
   --stage: #83a598;
   --stopped: #fb4934;
+  /* The tiles' red text: --stopped is under 4.5:1 on a card and on its badge. */
+  --down: #ff8a7a;
+  --usage: #5fa8d3;
+  --earlier: #46505b;
   --typing: #ebdbb2;
   --font: "Fira Code", Menlo, monospace;
   color-scheme: dark;
@@ -52,40 +56,62 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 .said { flex: 1 0 100%; padding: 0 10px; }
 .lines .tile { flex: 1 1 0; padding: 4px 10px; }
 .tile.quiet { background: none; border: none; }
+.lines .tile.degraded, .lines .tile.down { border-left-width: 3px; padding-left: 8px; }
+.lines .tile.degraded { border-color: var(--ask); }
+.lines .tile.down { border-color: var(--stopped); }
 .tile a { color: var(--fg); cursor: pointer; text-decoration: underline dotted; }
 .tile a.out { color: var(--dim); text-decoration: none; }
 .tile a:hover { color: var(--typing); }
 .charts { container-type: size; flex: 1; min-height: 0; display: flex; gap: 8px; }
-.chart { flex: 1 1 0; gap: 0; }
-.chart .name, .figs, .line, .alert { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.figs { display: flex; align-items: baseline; gap: 14px; margin-bottom: 5px; }
-.fig b { font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.chart { container-type: inline-size; flex: 1 1 0; gap: 0; }
+.chart .name, .line, .alert .what { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The latest hour and the sum, a divider between. What each was before wraps
+   under its number, out of sight, where the cell has no room for all of it. */
+.figs { flex: none; display: grid; grid-template-columns: 1fr 1fr; margin: 2px 0 8px; }
+.fig { min-width: 0; padding-right: 6px; white-space: nowrap; }
+.fig + .fig { border-left: 1px solid var(--line); padding: 0 0 0 10px; }
+.of { font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
+.val { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; height: 21px; line-height: 21px; overflow: hidden; }
+.val b { font-size: 17px; font-variant-numeric: tabular-nums; }
 .line { display: flex; align-items: baseline; gap: 14px; }
 .line > * { flex: none; }
 .line > .dim, .line > .bad { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .line .st { margin-left: auto; }
-.alert { padding-left: 1em; }
+.alert { flex: none; display: flex; gap: 10px; padding-left: 1em; }
+.alert .what { flex: 0 1 auto; min-width: 0; }
+.rest { flex: none; }
+main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { display: none; }
 .health { padding: 0 5px; border-radius: 4px; font-size: 11px; }
 .health.degraded { background: #4a3d1b; color: var(--ask); }
-.health.down { background: #4a1f1f; color: var(--stopped); }
+.health.down { background: #4a1f1f; color: var(--down); }
 .some { color: var(--ask); }
-.hurt { color: var(--stopped); font-weight: 600; }
-.bad { color: var(--stopped); }
-.bars { flex: 1; min-height: 12px; display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+.hurt { color: var(--down); font-weight: 600; }
+.bad { color: var(--down); }
+/* The scale's labels are centred on the lines they name, at the top and
+   halfway, which are drawn behind the bars. */
+.plot { flex: 1; min-height: 12px; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); column-gap: 5px; }
+.scale { display: grid; justify-items: end; font-size: 11px; line-height: 0; font-variant-numeric: tabular-nums; }
+.scale span { grid-area: 1 / 1; align-self: start; }
+.scale span + span { align-self: center; }
+.bars { grid-column: 2; min-height: 0; display: flex; gap: 2px; border-bottom: 1px solid var(--line); background: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat; }
 .bars i { flex: 1; position: relative; }
 .bars i > * { position: absolute; bottom: 0; border-radius: 1px 1px 0 0; }
-.bars u { left: 0; right: 0; background: #46505b; }
-.bars b { left: 0; right: 0; background: #3d6f8f; }
-.bars.two b { left: 20%; right: 20%; background: #4f8db3; }
-.bars i:last-child b { background: var(--typing); }
+.bars u { left: 0; right: 0; background: var(--earlier); }
+.bars b { left: 0; right: 0; background: var(--usage); }
+.bars.two b { left: 20%; right: 20%; }
 .bars u.unknown { top: 0; }
 .bars .unknown { background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 5px); }
-.axis u { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: #46505b; }
-.axis { display: flex; justify-content: space-between; font-size: 11px; }
-/* With several alerts listed in a low window, the bars get the axis' row. */
-@container (max-height: 80px) { .axis { display: none; } .chart { padding-block: 3px; } .figs { margin-bottom: 1px; } }
+.axis u { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: var(--earlier); }
+.axis { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; }
+/* Where little height is left, such as beside alerts in a low window, the bars
+   get the axis' row and the lines, too close to label, go. */
+@container (max-height: 110px) { .axis, .scale { display: none; } .bars { grid-column: 1 / -1; background: none; } .chart { padding-block: 3px; } .figs { margin: 0 0 1px; } }
+/* In a narrow box the sum's change, which says what it is a change from,
+   gets its room before the hour's, whose own is said short. */
+.vs { display: none; }
+@container (max-width: 300px) { .when { display: none; } .vs { display: inline; } .figs { grid-template-columns: minmax(min-content, 1fr) fit-content(72%); } .fig + .fig { padding-left: 7px; } .val { column-gap: 5px; } .val .dim { font-size: 11px; } }
 /* Side by side, a narrow stage's boxes have no room for their words. */
-@container (max-width: 900px) { .lines .tile { flex-basis: 100%; } .vs, .in { display: none; } .figs { gap: 9px; } }
+@container (max-width: 900px) { .lines .tile { flex-basis: 100%; } }
 .seats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px var(--font); }
 .seats .sep { color: var(--line); }
 

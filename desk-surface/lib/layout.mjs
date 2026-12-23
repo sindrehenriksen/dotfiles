@@ -19,7 +19,8 @@
 // under 760 px wide the cards take a narrow column, and under 520 px none,
 // the stage the whole width. The tile area takes 24% of the height under
 // the stage (150 to 290 px), and none in a window under 600 px high, where
-// every row goes to the stage.
+// every row goes to the stage. `alerts` is how many alerts the tile area
+// lists: three, or one where it is under 250 px, so the charts keep theirs.
 //
 // `split` moves the line between the stage and the cards from there, by
 // that many steps of a twentieth of the width they share (Caps + Shift +
@@ -33,14 +34,16 @@ const EDGE = 15; // the margins left and right of a window placed on two thirds 
 const tilesFor = (height) => (height < 600 ? 0 : Math.min(290, Math.max(150, Math.round(height * 0.24))));
 
 export function layout({ width, height, screen, split = 0 }) {
-  if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles: tilesFor(height) };
+  const tiles = tilesFor(height);
+  const alerts = tiles < 250 ? 1 : 3;
+  if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles, alerts };
   const room = width - 3 * PAD;
   const third = (((screen || width) * 2) / 3 - EDGE - 3 * PAD) / 2;
   const cardsMin = width < 760 ? 200 : Math.min(620, Math.max(320, Math.round(width * 0.3)));
   const base = Math.max(0, Math.min(Math.max(third, room / 2), room - cardsMin));
   const moved = base + (Number.isInteger(split) ? split : 0) * (room / 20);
   const stage = Math.round(Math.max(Math.min(base, room * 0.3), Math.min(moved, room - cardsMin)));
-  return { stage, cards: room - stage, tiles: tilesFor(height) };
+  return { stage, cards: room - stage, tiles, alerts };
 }
 
 // The split one step `dir` (1 wider stage, -1 wider cards) from `split` in a
