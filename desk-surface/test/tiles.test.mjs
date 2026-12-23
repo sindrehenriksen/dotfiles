@@ -109,6 +109,37 @@ test('several series, each with its latest full hour and its sum; an hour not kn
   );
 });
 
+test('hours beside earlier ones: the change of the sum only when both are wholly known', () => {
+  const at = (h) => new Date(Date.parse('2026-12-15T00:00:00Z') + h * 3600000).toISOString();
+  const one = (...pairs) => pairs.map(([count, earlier], i) => ({ hour: at(i), count, earlier }));
+  const series = [
+    { name: 'up', hours: one([6, 4], [3, 4]) },
+    { name: 'down', hours: one([0, 5]) },
+    { name: 'from none', hours: one([5, 0]) },
+    { name: 'earlier unknown', hours: one([5, 2], [5, null]) },
+    { name: 'now unknown', hours: one([5, 2], [null, 2]) },
+    { name: 'not a count', hours: one([5, 'x']) },
+  ];
+  const of = (usage) => parse(JSON.stringify({ version: 1, usage }), now).usage.series;
+  assert.deepEqual(
+    of({ earlierLabel: 'last week', series }).map((s) => [s.name, s.earlier.label, s.earlier.total, s.earlier.change]),
+    [
+      ['up', 'last week', 8, 0.125],
+      ['down', 'last week', 5, -1],
+      ['from none', 'last week', 0, null],
+      ['earlier unknown', 'last week', null, null],
+      ['now unknown', 'last week', 4, null],
+      ['not a count', 'last week', null, null],
+    ],
+  );
+  assert.deepEqual(of({ series })[3].hours.map((h) => h.earlier), [2, null]);
+  assert.equal(of({ series })[0].earlier.label, 'earlier');
+  // Without them a series is as it was.
+  const [plain] = of({ hours: [{ hour: at(1), count: 2 }] });
+  assert.equal(plain.earlier, undefined);
+  assert.deepEqual(plain.hours, [{ hour: Date.parse(at(1)), count: 2 }]);
+});
+
 test('health in parts: a level in the source own words, and one read too long ago is marked', () => {
   const parts = [
     { name: 'search', status: 'ok', level: 'operational', at: '2026-12-15T09:36:00Z' },

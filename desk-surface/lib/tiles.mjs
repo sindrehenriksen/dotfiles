@@ -34,13 +34,20 @@
 //       "title": "what is counted", "url": "https://…",
 //       "series": [                       up to six, a chart each
 //         { "name": "questions",
-//           "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } ],
+//           "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234,
+//                        "earlier": 1200 } ] } ],
+//                                         earlier: the count to compare with,
+//                                         such as the same hour a week before
+//       "earlierLabel": "last week",      when that was
 //       "hours": [ … ] } }                in place of series, for one alone,
 //                                         under the usage's title
 //
 // Only http and https links are kept. Hours are those that have ended, the
 // last 24 of them; a later one is the hour still running, left out. A count
-// of null is an hour the source does not know, told apart from none. The
+// of null is an hour the source does not know, told apart from none, and so
+// is an earlier one. The sum's change from the earlier hours' (`change`, a
+// ratio) is given only when every hour of both is known and the earlier sum is
+// not 0; a source that gives no earlier counts has no `earlier`. The
 // oldest alert not done is given as its age (`ago`) at the time of parsing,
 // and what is too old to be taken for now is marked (`old`): a part read over
 // PART_OLD ago, a series whose last hour ended over SERIES_OLD ago.
@@ -99,16 +106,24 @@ function alertsOf(a, now) {
 
 // One series: its last 24 finished hours, the latest of them, and the sum of
 // those known (null when none is).
-function seriesOf(name, hours, now) {
+const counted = (v) => (v == null ? null : Number(v));
+const isCount = (v) => v === null || (Number.isFinite(v) && v >= 0);
+const sum = (xs) => xs.reduce((n, x) => n + x, 0);
+function seriesOf(name, hours, now, earlierLabel) {
   const running = Math.floor(now / HOUR) * HOUR;
   const kept = list(hours)
-    .map((x) => ({ hour: time(x.hour), count: x.count == null ? null : Number(x.count) }))
-    .filter((x) => x.hour != null && (x.count === null || (Number.isFinite(x.count) && x.count >= 0)) && x.hour < running)
+    .map((x) => ({ hour: time(x.hour), count: counted(x.count), ...('earlier' in x ? { earlier: isCount(counted(x.earlier)) ? counted(x.earlier) : null } : {}) }))
+    .filter((x) => x.hour != null && isCount(x.count) && x.hour < running)
     .sort((a, b) => a.hour - b.hour)
     .slice(-24);
   const known = kept.filter((x) => x.count !== null);
   const last = kept.at(-1) ?? null;
-  return { name, hours: kept, last, total: known.length ? known.reduce((n, x) => n + x.count, 0) : null, unknown: kept.length - known.length, old: !!last && now - (last.hour + HOUR) > SERIES_OLD };
+  const out = { name, hours: kept, last, total: known.length ? sum(known.map((x) => x.count)) : null, unknown: kept.length - known.length, old: !!last && now - (last.hour + HOUR) > SERIES_OLD };
+  if (kept.some((x) => 'earlier' in x)) {
+    const total = kept.every((x) => x.earlier != null) ? sum(kept.map((x) => x.earlier)) : null;
+    out.earlier = { label: earlierLabel, total, change: total && !out.unknown ? (out.total - total) / total : null };
+  }
+  return out;
 }
 
 // raw: the source's text. { error } when it cannot be read as the contract.
@@ -144,7 +159,8 @@ export function parse(raw, now = Date.now()) {
   const u = j.usage;
   if (u && typeof u === 'object') {
     const title = text(u.title, 40) ?? 'usage';
-    const series = Array.isArray(u.series) ? list(u.series).filter((x) => text(x.name)).slice(0, 6).map((x) => seriesOf(text(x.name, 40), x.hours, now)) : [seriesOf(title, u.hours, now)];
+    const earlier = text(u.earlierLabel, 20) ?? 'earlier';
+    const series = Array.isArray(u.series) ? list(u.series).filter((x) => text(x.name)).slice(0, 6).map((x) => seriesOf(text(x.name, 40), x.hours, now, earlier)) : [seriesOf(title, u.hours, now, earlier)];
     out.usage = { title, url: link(u.url), series };
   }
   return out;

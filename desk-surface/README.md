@@ -121,7 +121,7 @@ A restore brings back what ran in each terminal: a session that was running, and
 
 ## Tiles
 
-Under the stage, a dashboard's usage per hour, a small chart for each thing counted, over one line for its health and one for the alerts, and under them a line with the Claude seats' usage. A link opens on a plain click. The dashboard comes from `dashboardSource` in `<dir>/settings.json`, which is one of:
+Under the stage, a dashboard's usage per hour, a box with a small chart for each thing counted, over a box for its health and one for the alerts (side by side where the stage is wide enough), and under them a line with the Claude seats' usage. A link opens on a plain click. The dashboard comes from `dashboardSource` in `<dir>/settings.json`, which is one of:
 
 - a file (absolute, or relative to the state dir) or an http(s) URL, read every `dashboardEverySeconds` (60);
 - a command, `{"command": ["/abs/path/program", "arg", …], "everyMinutes": 5}`, which the server runs without a shell while a window is open, never two at once. What it prints goes to `<dir>/dashboard.json`; one that fails, takes over two minutes or prints something else leaves the last answer showing, with why beside it (what it says on stderr is not repeated).
@@ -158,14 +158,15 @@ The source is JSON, every field optional but `version`:
   "usage": {
     "title": "what is counted",
     "url": "https://…",
+    "earlierLabel": "last week",
     "series": [
-      { "name": "questions", "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] }
+      { "name": "questions", "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234, "earlier": 1200 } ] }
     ]
   }
 }
 ```
 
-**Usage**: a chart per series, up to six, each on a scale of its own with its highest hour under it, and over it the latest full hour and the sum of the hours shown. Hours are counted up to the last full one: the one still running is left out, and the last 24 show. A `count` of null is an hour the source does not know, drawn hatched and left out of the sum, where a count of 0 is an hour with none. The latest hour's time is coloured once it ended over three hours ago. For one series alone, `hours` can stand directly in `usage`, under its `title`.
+**Usage**: a chart per series, up to six, each on a scale of its own with its highest hour under it, and over it the latest full hour and the sum of the hours shown. Hours are counted up to the last full one: the one still running is left out, and the last 24 show. A `count` of null is an hour the source does not know, drawn hatched and left out of the sum, where a count of 0 is an hour with none. The latest hour's time is coloured once it ended over three hours ago. An hour can carry an `earlier` count to compare it with, such as the same hour a week before, and `earlierLabel` says when that was ("earlier" when not given): it is a wider grey bar behind the hour's own, on the same scale, hatched where null, and the sum gets its change, "+12.3% vs last week", or "no comparison" when an hour of either is not known or the earlier sum is 0. A hover on a bar gives both counts, and on the change the earlier sum. For one series alone, `hours` can stand directly in `usage`, under its `title`.
 
 **Health**: the `parts`, up to eight, each with its level, coloured only when it is degraded or down; `status` and `summary` stand for the whole where there is one. A part read (`at`) over 15 minutes ago says when and loses its colour, since it no longer says how things are now. `note` has a line of its own, for a source that shows older figures because it could not read new ones.
 

@@ -10,7 +10,7 @@
 // declares the COMPAT that code has (lib/update.mjs, auto), and a window
 // whose page and server declare different ones says so in its update line
 // (lib/update.mjs, mismatch) rather than drawing wrong.
-export const COMPAT = 2;
+export const COMPAT = 3;
 
 // The package versions COMPAT was last set for, which a width change comes
 // with: test/update.test.mjs fails when the lockfile moves one of them
