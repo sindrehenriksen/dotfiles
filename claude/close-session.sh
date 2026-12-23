@@ -5,7 +5,10 @@
 # so it is not reopened after a restart), its process gets SIGTERM, and once
 # it is gone its tab is closed when the tab can be told apart for certain.
 #
-# Usage: close-session.sh <session-id>
+# Usage: close-session.sh [--replace] <session-id>
+#            --replace is for a session a fresh one takes over from under the
+#            same name: it ends one named in `keep_open` too, which every
+#            other close refuses. The other refusals hold.
 #
 # Refused, with nothing done: an id that is not a full session UUID; a
 # session that is not live, or that two processes hold (the reader's
@@ -55,9 +58,14 @@ TAB_HELPER="${DESK_CLOSE_TAB_BIN:-desk-close-tab.sh}"
 GRACE="${CLOSE_SESSION_GRACE_SECS:-5}"
 TAB_TIMEOUT="${CLOSE_SESSION_TAB_TIMEOUT_SECS:-10}"
 
+replace=""
+if [ "${1:-}" = "--replace" ]; then
+	replace=1
+	shift
+fi
 id="${1:-}"
 if [ $# -ne 1 ] || [ -z "$id" ]; then
-	echo "usage: close-session.sh <session-id>" >&2
+	echo "usage: close-session.sh [--replace] <session-id>" >&2
 	exit 2
 fi
 
@@ -87,7 +95,7 @@ if [ -z "$config" ]; then
 	fallback="${DESK_CONFIG_DEFAULT:-${XDG_CONFIG_HOME:-$HOME/.config}/desk/config.json}"
 	[ -e "$fallback" ] && config="$fallback"
 fi
-if [ -n "$config" ] && [ -n "$name" ]; then
+if [ -z "$replace" ] && [ -n "$config" ] && [ -n "$name" ]; then
 	kept="$(jq -r --arg n "$name" '(.keep_open // []) | index($n) != null' "$config" 2> /dev/null)" \
 		|| report failed "could not read keep_open from $config"
 	[ "$kept" != "true" ] || report refused "in keep_open"

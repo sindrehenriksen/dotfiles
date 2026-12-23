@@ -115,8 +115,8 @@ spawn() { # sid [stubborn]
 }
 field() { "$READER" | jq -r --arg id "$1" "select(.id == \$id) | $2"; }
 uuid() { uuidgen | tr '[:upper:]' '[:lower:]'; }
-run_close() { # id -> sets out, rc
-	out="$("$CLOSE" "$1" 2> "$TMP/close.err")"
+run_close() { # [--replace] id -> sets out, rc
+	out="$("$CLOSE" "$@" 2> "$TMP/close.err")"
 	rc=$?
 }
 detail() { cut -f4 <<< "$out"; }
@@ -199,6 +199,11 @@ assert_eq "a session two pid files name is refused" "refused" "$(status)"
 assert_eq "...as held by more than one process" "more than one process holds this session; close one by hand" "$(detail)"
 assert_eq "...and it is still running after all of them" "true" "$(kill -0 "$p5" 2> /dev/null && echo true || echo false)"
 assert_eq "...with no end recorded" "0" "$(jq -s 'map(select(.event == "end")) | length' "$TMP/store/$s5.jsonl")"
+CLAUDE_CODE_SESSION_ID="$s5" run_close --replace "$s5"
+assert_eq "--replace still refuses the session running the command" "refused	this is the session running the command" "$(status)	$(detail)"
+run_close --replace "$s5"
+assert_eq "--replace ends a session in keep_open" "closed" "$(status)"
+assert_eq "...and its process is gone" "true" "$(wait_gone "$p5" && echo true || echo false)"
 
 echo "=== a process that survives SIGTERM ==="
 s6=$(uuid)
