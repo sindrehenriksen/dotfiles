@@ -11,6 +11,12 @@ export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/ripgreprc"
 # variable is only consulted when no `model` key exists — press `s` in the
 # picker to switch for the session alone and leave it that way.
 export ANTHROPIC_DEFAULT_MODEL="opus"
+# What `opus` and `sonnet` mean, for sessions and subagents alike. Claude Code
+# 2.1.354 and later should give 5.6 by itself, but 2.1.357 still gave 5.5 on a
+# Max account. Drop both lines once `claude -p --model opus` gives 5.6 without
+# them, since they also hold the names back from the next version.
+export ANTHROPIC_DEFAULT_OPUS_MODEL="claude-opus-5-6"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="claude-sonnet-5-6"
 # The prompt cache lifetime is left to Claude Code, which keeps a session's
 # cache warm for about an hour. Revisit if its keepalive touches count against
 # usage limits (anthropics/claude-code#102338), or on API-key or cloud-provider
