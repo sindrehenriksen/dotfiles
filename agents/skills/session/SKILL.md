@@ -124,7 +124,12 @@ the owner adds:
   theirs, a result changes what they were told, or they asked. A
   subagent starting or reporting, a check passing, a step landing on
   the way: none of that is a message, and neither is what was built,
-  reviewed or fixed along the way.
+  reviewed or fixed along the way, review comments and their fixes
+  included.
+- Say once what waits on the owner, and don't repeat it in the messages
+  right after. Repeat the whole list when it helps: something on it
+  changed, it has grown, much output has gone by since it was last
+  shown, or the owner asks.
 - When nothing is running any more, say so, with a short close: what
   was done, and what is still open or waiting on them.
 - The owner is asked to check something by hand only when no check an
