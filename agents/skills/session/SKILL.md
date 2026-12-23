@@ -66,7 +66,9 @@ central session, saying which line and what changed.
 directly are in `~/dotfiles/docs/desk.md`, "The session queue"), and
 directly only when the message is urgent or its answer is needed now. A
 message says who it is from, whether it needs a reply and what to do
-with it, with facts and decisions kept apart from suggestions.
+with it, with facts and decisions kept apart from suggestions. Send only
+what the receiver has to act on, or would get wrong without it: a rule
+it will read in a skill or doc when it applies is not passed on.
 
 **Taking over another session's work**, start from its state file,
 handoffs and queue, without waking a cold session just to ask. List it
