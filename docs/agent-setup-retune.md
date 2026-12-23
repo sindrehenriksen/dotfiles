@@ -51,8 +51,7 @@ fewer tokens, one practice at a time, is in [`token-use.md`](token-use.md).
 - the session default: `model` and the per-model `modelSettings` effort in
   `claude/settings.json` (a saved effort does not carry over to a new
   version), and `ANTHROPIC_DEFAULT_MODEL` in `.shellrc`;
-- the tier rule in `execution`, "Model and effort choice", and the line in
-  `session` that names the strong tier;
+- the tier rule in `execution`, "Model and effort choice";
 - the price table in `claude/claude-usage-tally`;
 - each work repo's own copy of the tier rule, and the model ids its CI and
   tests pin. Aliases (`opus`, `sonnet`, `haiku`) move by themselves, pinned

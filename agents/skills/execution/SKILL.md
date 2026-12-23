@@ -76,6 +76,7 @@ Agents see nothing of the conversation. Every delegation prompt includes:
 - What to run (tests, linters) and hard boundaries: the agent commits locally, while pushing, merging and anything else outward-facing stay the main loop's. The standing exception is an agent that has to push in order to deploy or test its change, granted deliberately. Flag new dependencies in the report for sign-off.
 - Environmental gotchas the last agent hit (a stale dev server on a port, a slow gate) — they travel between agents only via the brief.
 - The report format, and keep it terse: files changed, decisions it made itself, test results, identifiers (SHAs, paths). Ask for a short factual report — default reports run long.
+- **A long job leaves its state on disk as it goes.** A research agent writes its deliverable file incrementally, never only at the end, so an agent killed mid-run is resumed by a short message stating what is on disk (checkboxes, `git status`, which tests were red), with no rework.
 - **Whether the agent may sub-delegate, and where.** An agent handed a large scope will parallelise it, and by default it will do so inside the checkout you gave it — which is the collision above. Say explicitly: sub-delegate freely for read-only work, never for concurrent writes to one tree.
 - **The phrasing read, when the deliverable is text people will read**: a deck, a message, a document, UI copy. Name it as a step (the global instructions, "Output Formatting"), and when the text is in another language than the brief, name the reviewer writing in that language ("Reviews" below) as a pass of its own before anything is shown.
 - **Files are written with the Write tool, never a shell heredoc.** A heredoc that writes a file (JSON, a script) can trip the auto-mode safety check and stall an unattended run waiting for approval. Say so in the brief of any parallel or unattended agent that writes files.
@@ -140,6 +141,8 @@ Never review work from the conversation that produced it. Spawn a neutral agent 
 The conversation knows what the neutral agent can't see — where the design felt fragile, which constraints were negotiated, what almost went wrong. Use it for the complementary pass: decide what else to exercise (targeted tests, evals, checks), run it now, and promote what has lasting value into the suite or CI.
 
 **A reviewer that returns nothing has not passed.** Re-run it, and where it dies again say so: a check that cannot run, applied to a review.
+
+**A reviewer's question whether the user read all of a load-bearing text** is answered from the passages they were shown and discussed, not passed up as a request to re-read the document.
 
 **What to run is a function of what the change touched**, and the same mapping picks the design lenses at the start — one rule at both ends, so nobody has to remember which review this deserves.
 
