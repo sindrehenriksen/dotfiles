@@ -17,7 +17,7 @@
 //                            staged (the owner's Left Ctrl and Left Shift
 //                            taps send these through Hammerspoon). With a
 //                            second stage, round the stage and the pinned
-//                            cards, each becoming the second in turn
+//                            cards, the second stage staying
 //   Cmd + Return             the card typed into becomes the second stage,
 //                            its card taking the column; on either stage,
 //                            that ends (lib/desk.mjs, toggleSecond)

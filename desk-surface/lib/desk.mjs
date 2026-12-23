@@ -22,8 +22,8 @@
 //                               it showed; staging anything ends it
 //     second: id | null         the second stage: its card takes the column
 //                               (taking) and Ctrl + Tab goes round the stage
-//                               and the pinned cards, each becoming it in
-//                               turn (step), until it is ended
+//                               and the pinned cards (step), until it is
+//                               ended
 //                               (toggleSecond, an unpin) or its terminal is
 //                               gone; never the staged one; saved
 //     onSecond: bool            of the two stages, the second one had the
@@ -281,22 +281,20 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 // terminal as the window shows them, the stage first and then the cards
 // (cardsInOrder), as a click on its card would; nothing is staged and
 // nothing moves. With a second stage that can take typing, the round is the
-// stage and the pinned cards, each becoming the second stage as the typing
-// reaches it. The one before is kept pinned, so the round comes back to it.
-// From another card, beside the two stages, it goes to the next or previous
-// pinned card by place, never to the stage.
+// stage and the pinned cards, a pinned one opening beside the second stage
+// while it is typed into; the second stage stays the one it is. From an
+// unpinned card it goes to the next or previous pinned card by place, never
+// to the stage.
 export function step(d, dir, skip = []) {
   const second = secondOf(d);
   const two = second != null && !skip.includes(second) ? second : null;
-  const beside = two != null && d.typing != null && d.typing !== two;
+  const loose = two != null && d.typing != null && d.typing !== two && !d.open.includes(d.typing);
   const cards = cardsInOrder(d, skip).filter((id) => two == null || id === two || id === d.typing || d.open.includes(id));
-  const order = [...(!beside && held(d).includes(d.stage) ? [d.stage] : []), ...cards];
+  const order = [...(!loose && held(d).includes(d.stage) ? [d.stage] : []), ...cards];
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
   const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
-  const to = next === d.stage ? null : next;
-  const turned = two != null && to != null && to !== two ? { second: to, open: d.open.includes(two) ? d.open : [...d.open, two] } : {};
-  return { ...d, ...turned, typing: to, moving: false };
+  return { ...d, typing: next === d.stage ? null : next, moving: false };
 }
 
 // The terminal typed in: the card typed into, else the staged one. The

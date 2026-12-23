@@ -298,29 +298,26 @@ test('with a second stage and no other card pinned, Ctrl + Tab goes between the 
   assert.equal(step(d, 1, ['c']).typing, 'b');
 });
 
-test('with a second stage, Ctrl + Tab goes round the stage and the pinned cards, each becoming the second stage', () => {
+test('with a second stage, Ctrl + Tab goes round the stage and the pinned cards, the second stage staying', () => {
   const d = { ...desk(['a', 'b', 'c', 'e', 'f'], 'a'), second: 'c', open: ['f', 'b', 'a'] };
   const round = (from, dir, skip) => {
     const seen = [];
     for (let x = from, i = 0; i < 5; i++) {
       x = apply(x, { type: 'cycle', dir, skip });
-      assert.equal(x.stage, 'a');
-      assert.deepEqual(opens(x), [x.second]);
-      seen.push([x.typing, x.second].join(' '));
+      assert.deepEqual([x.stage, x.second, x.open], ['a', 'c', d.open]);
+      // The one typed into is open beside the second stage, no other.
+      assert.deepEqual(opens(x), ['b', 'c', 'e', 'f'].filter((id) => id === 'c' || id === x.typing));
+      seen.push(x.typing ?? '-');
     }
     return seen;
   };
-  // c was not pinned but for being the second stage; it stays in the round.
-  assert.deepEqual(round(d, 1), ['b b', 'c c', 'f f', ' f', 'b b']);
-  assert.deepEqual(round(d, -1), ['f f', 'c c', 'b b', ' b', 'f f']);
-  assert.deepEqual(round({ ...d, typing: 'c' }, 1, ['f']), [' c', 'b b', 'c c', ' c', 'b b']);
-  // From another card, pinned or not: the next or previous pinned card by place, never the stage.
-  for (const [typing, next, previous] of [['b', 'c', 'f'], ['e', 'f', 'c'], ['f', 'b', 'c']]) {
-    for (const [dir, to] of [[1, next], [-1, previous]]) {
-      const x = step({ ...d, typing }, dir);
-      assert.deepEqual([x.typing, x.second, x.stage], [to, to, 'a']);
-    }
-  }
+  assert.deepEqual(round(d, 1), ['b', 'c', 'f', '-', 'b']);
+  assert.deepEqual(round(d, -1), ['f', 'c', 'b', '-', 'f']);
+  assert.deepEqual(round({ ...d, typing: 'c' }, 1, ['f']), ['-', 'b', 'c', '-', 'b']);
+  // From an unpinned card: the next or previous pinned card by place, never the stage.
+  assert.deepEqual(round({ ...d, typing: 'e' }, 1), ['f', '-', 'b', 'c', 'f']);
+  assert.deepEqual(round({ ...d, typing: 'e' }, -1), ['c', 'b', '-', 'f', 'c']);
+  assert.equal(step({ ...d, open: ['b'], typing: 'e' }, 1).typing, 'b');
   // With only the second stage pinned, both go there.
   for (const dir of [1, -1]) assert.equal(step({ ...d, open: [], typing: 'e' }, dir).typing, 'c');
 });
