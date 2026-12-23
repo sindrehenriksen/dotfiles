@@ -219,7 +219,12 @@ Two things found then about a long-lived subagent's cost:
   cheaper overall, within the estimate's error: 3% cheaper on Opus (46%
   of writes followed a pause), 17–27% dearer on Sonnet, Haiku and Fable
   (9–14%). So it is left off. Re-measure at a re-tune, since the answer
-  turns on how many workers are long-lived. A per-agent `cacheTtl` exists
+  turns on how many workers are long-lived. That estimate missed turns after
+  a tool call longer than five minutes. With them counted, 2026-12-22 came
+  out about 18% cheaper on subagents and four earlier December days 1–10%:
+  81 such calls that day, nearly all waits on CI, against 0 to 5 on the
+  others. The hook that starts a subagent now tells it to hand such a wait
+  back; the setting is decided on a new measurement after that. A per-agent `cacheTtl` exists
   for custom agent types only, not the built-in one or a single call.
 
 ## Where the usage went
@@ -269,10 +274,11 @@ for how fast a subscription limit drains, not as a bill.
   it spans, with no date on disk. The direction holds. Don't rebuild a
   remaining figure from the share: read the meter.
 - **Cold-wake cost**: cache writes on turns that start over five minutes
-  after the agent's last turn ended (a long tool call is not one), as a
-  share of subagent cost. This is what a lapsed cache costs. The what-if
-  beside it reprices subagents on a one-hour cache (writes at the one-hour
-  rate, wakes between 5 and 60 minutes read instead of rewrite): a negative
+  after the agent's last turn ended, as a share of subagent cost, with
+  the writes after a tool call that ran past five minutes on a line of
+  their own. Together they are what a lapsed cache costs. The what-if
+  reprices subagents on a one-hour cache (writes at the one-hour rate,
+  both kinds of pause up to 60 minutes read instead of rewrite): a negative
   difference means `subagentPromptCacheTtl: "1h"` would pay.
 
 Run it when usage is running out too fast, and before changing a tier or a

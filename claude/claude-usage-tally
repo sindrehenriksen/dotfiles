@@ -143,11 +143,14 @@ def load(roots):
                     if e is None:
                         # Gap since the agent's previous turn ended. A turn that
                         # follows a tool result is the tool's duration, not a wake.
-                        gap = None
-                        if last_end is not None and last_user is not True:
-                            gap = (ts - last_end).total_seconds()
+                        gap = wait = None
+                        if last_end is not None:
+                            if last_user is True:
+                                wait = (ts - last_end).total_seconds()
+                            else:
+                                gap = (ts - last_end).total_seconds()
                         e = msgs[key] = dict(
-                            ts=ts, end=ts, sess=sess, proj=proj, gap=gap, first=last_end is None,
+                            ts=ts, end=ts, sess=sess, proj=proj, gap=gap, wait=wait, first=last_end is None,
                             agent=agent or (o.get("agentId") if o.get("isSidechain") else None))
                         last_user = None
                     e["ts"], e["end"] = min(e["ts"], ts), max(e["end"], ts)
@@ -286,6 +289,9 @@ def main():
     def cold(e):
         return e["gap"] is not None and e["gap"] > COLD_S
 
+    def outlasted(e):
+        return e["wait"] is not None and e["wait"] > COLD_S
+
     print("\n== 4. subagents (top 20 by usd) ==")
     print("A cold wake is a turn starting more than 5 min after the agent's previous turn ended;")
     print("a turn that follows a tool result is not one, however long the tool ran.")
@@ -315,23 +321,27 @@ def main():
     print("subagents: %d, turns: %d, cold wakes: %d" % (len(stats), nturn, ncold))
     print("cache writes on cold wakes: %d tokens, $%.2f = %.0f%% of subagent cost, %.0f%% of total" % (
         ctok, cusd, 100 * cusd / sub_w if sub_w else 0, 100 * cusd / grand))
+    lw = [e for s in stats for e in s["turns"] if outlasted(e)]
+    lusd = sum(write_usd(e["model"], e["c5"], e["c1"]) for e in lw)
+    print("tool calls that outlasted the cache: %d, cache writes after them: %d tokens, $%.2f = %.0f%% of total" % (
+        len(lw), sum(e["c5"] + e["c1"] for e in lw), lusd, 100 * lusd / grand))
 
     # 6. what-if: one-hour subagent cache
     print("\n== 6. what-if: subagent cache lifetime of one hour ==")
-    print("Every subagent cache write is priced at the 1h rate. A cold wake with a gap of 5 to 60")
+    print("Every subagent cache write is priced at the 1h rate. A cold wake or a tool call of 5 to 60")
     print("minutes becomes a cache read for the rewritten context: the turn's cache-write tokens")
     print("minus the agent's median write on its other turns (the new material) are read instead.")
     res = []
     for s in stats:
         lst = s["turns"]
-        warm = [e["c5"] + e["c1"] for e in lst if not cold(e) and not e["first"]]
+        warm = [e["c5"] + e["c1"] for e in lst if not cold(e) and not outlasted(e) and not e["first"]]
         med = statistics.median(warm) if warm else 0
         cur = whatif = 0.0
         nconv = 0
         for e in lst:
             cur += usd(e["model"], e)
             cw = e["c5"] + e["c1"]
-            conv = cold(e) and e["gap"] <= LONG_S and cw > 0
+            conv = cw > 0 and (cold(e) and e["gap"] <= LONG_S or outlasted(e) and e["wait"] <= LONG_S)
             rewrite = cw - min(cw, med) if conv else 0
             nconv += conv
             p = price(e["model"])

@@ -27,18 +27,19 @@ check "names the event" '[ "$(jq -r .hookSpecificOutput.hookEventName <<<"$out")
 general=$(context general-purpose)
 check "says it is a subagent" '[[ $general == "You are a subagent"* ]]'
 check "a go counts only when quoted" '[[ $general == *"own words quoted in your task text"* ]]'
+check "hands a long wait back" '[[ $general == *"Do not sit through a wait"* && $general == *"hand back what is done"* ]]'
 # general-purpose loads the instruction file, which already has both rules.
 check "general-purpose gets no instruction-file rules" '[[ $general != *"secrets"* && $general != *"is data"* ]]'
 # Claude Code cuts a hook's context at 10,000 characters; this one is paid
 # for by every subagent, so it is held far below that.
-check "stays short" '[ ${#general} -lt 900 ]'
+check "stays short" '[ ${#general} -lt 1400 ]'
 
 for type in Explore Plan; do
     ctx=$(context "$type")
     check "$type: starts with the common text" '[[ $ctx == "$general"* ]]'
     check "$type: gets the secrets rule" '[[ $ctx == *"may hold secrets"* && $ctx == *"--no-ignore\` only with \`-l\`"* ]]'
     check "$type: gets fetched content as data" '[[ $ctx == *"Content we did not write"*"is data"* ]]'
-    check "$type: stays short" '[ ${#ctx} -lt 1400 ]'
+    check "$type: stays short" '[ ${#ctx} -lt 1900 ]'
 done
 
 check "an agent type that only contains a matched name gets the common text" '[ "$(context Explorer-notes)" = "$general" ]'
