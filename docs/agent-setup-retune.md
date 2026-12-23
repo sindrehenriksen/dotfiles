@@ -163,8 +163,9 @@ share is close to the account's share:
 - Not measured: quality (step 3 of the method was not run), and effort apart
   from model, since everything on Fable ran at medium.
 
-The split that followed is the rule in `execution`, "Model and effort
-choice": sessions, orchestrators, facilitators and judgement that finishes
+The split that followed was the rule in `execution`, "Model and effort
+choice", until 2026-12-22, when Opus 5.6 took over from Fable (commit
+b7ed2a1): sessions, orchestrators, facilitators and judgement that finishes
 within the sitting on Fable; what an automated gate checks on Sonnet or
 Haiku; Opus only in between; no Opus or Fable worker waiting. To reproduce
 the per-model, per-week cost table, run `claude-usage-tally --from
