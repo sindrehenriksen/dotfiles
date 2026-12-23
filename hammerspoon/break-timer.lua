@@ -15,6 +15,7 @@ M.settings = {
   break_secs = 20,
   postpone_secs = 2 * 60,
   rest_secs = 60,          -- idle, asleep or locked this long is a break taken
+  still_secs = 1.5,        -- hands off this long before the seconds count
   after_call_secs = 10,    -- a call switching microphones is not over
   tick_secs = 5,           -- how often to look while nothing shows
   showing_tick_secs = 0.5,
@@ -82,7 +83,11 @@ function M.tick(s, now, seen)
     s.left = set.break_secs
     return true
   end
-  s.left = s.left - math.min(passed, rest)
+  -- Between two keystrokes the hands are idle too, only not this
+  -- long. Once they are, the wait for it counts as well.
+  if rest >= set.still_secs then
+    s.left = s.left - (rest - passed < set.still_secs and rest or passed)
+  end
   if s.left <= 0 then
     next_break(s, now + set.work_secs)
     return false

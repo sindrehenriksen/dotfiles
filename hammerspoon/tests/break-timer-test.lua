@@ -64,7 +64,7 @@ s = due()
 local t0 = WORK
 run(s, t0 + 8, { idle = function(t) return t - t0 end }, 0.5)
 assert_eq("hands off: the seconds count down", BREAK - 8, s.left)
-run(s, t0 + 30, nil, 0.5)
+run(s, t0 + 30, { idle = 0.3 }, 0.5)
 assert_eq("typing: they stand still", BREAK - 8, s.left)
 assert_eq("hands off again: not over before its time", true,
   run(s, t0 + 41.5, { idle = function(t) return t - t0 - 30 end }, 0.5))
