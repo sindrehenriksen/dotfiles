@@ -9,6 +9,8 @@
 # th:<state> is the effort level when thinking is on, "on" when thinking is on but the
 # model has no effort parameter, or "off" when thinking is disabled.
 # !mem: appears only above MEM_WARN_KB — see below.
+# <m>:<rem%> and fs:<share%> are off by default: `touch ~/.config/claude-model-limits`
+# (usage-pace.sh) shows them. Off, neither the reading nor the tally below runs.
 # <m>:<rem%> is what is left of a model's own weekly limit (the strongest model's, on a
 # Max plan), labelled by the model's initial, as f:16%: a separate meter on the
 # provider's side, per account, that Claude Code does not hand the status line, so it
@@ -38,6 +40,8 @@ if [ -n "${CLAUDE_STATUSLINE_SAVE_CMD:-}" ]; then
 fi
 # This script's own directory, through the ~/.claude symlink, for its helpers.
 here=$(dirname "$(realpath "$0" 2>/dev/null || echo "$0")")
+# shellcheck source=usage-pace.sh
+. "$here/usage-pace.sh"
 
 # STATUSLINE_NOW fixes the clock for tests.
 now=${STATUSLINE_NOW:-${EPOCHSECONDS:-$(date +%s)}}
@@ -192,7 +196,9 @@ case $strong in '' | *[!0-9]*) strong="" ;; esac
 case $strong_since in '' | *[!0-9]*) strong_since=0 ;; esac
 # Another window's share is neither shown nor kept.
 [ "$strong_since" != "$week_start" ] && strong=""
-if [ $((now - strong_at)) -ge "$STRONG_TTL" ] || [ "$strong_since" != "$week_start" ]; then
+if ! usage_model_limits_on; then
+    strong=""
+elif [ $((now - strong_at)) -ge "$STRONG_TTL" ] || [ "$strong_since" != "$week_start" ]; then
     strong_tally="${CLAUDE_USAGE_TALLY:-$here/claude-usage-tally}"
     strong_lock="$strong_dir/$strong_key.lock"
     mkdir -p "$strong_dir" 2>/dev/null
@@ -261,8 +267,6 @@ esac
 
 # Pace of a rate-limit window, from usage-pace.sh (shared with desk): "!" when its
 # use is ahead of the share of it elapsed, and the time left until its reset.
-# shellcheck source=usage-pace.sh
-. "$here/usage-pace.sh"
 # window_pace <used%> <reset epoch> <window seconds> <basis...>
 # prints "<mark>|<seconds left>"; empty when the reset time is not usable.
 window_pace() {
@@ -312,20 +316,22 @@ models=""
 model_seat=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 model_seat=${model_seat%/}
 model_seat=${model_seat##*/}
-while IFS='|' read -r m_name m_used m_reset m_seen; do
-    [ -n "$m_name" ] || continue
-    m_age=$((now - m_seen))
-    [ "$m_age" -le "$MODEL_MAX_AGE" ] || continue
-    # shellcheck disable=SC2046 # the basis is words by design
-    IFS='|' read -r m_mark m_left <<<"$(window_pace "$m_used" "$m_reset" 604800 $(usage_week_basis "$model_seat"))"
-    [ -n "$m_left" ] || continue
-    m_seg="${m_mark}$(printf '%s' "${m_name:0:1}" | tr '[:upper:]' '[:lower:]'):$(awk -v u="$m_used" 'BEGIN { printf "%d", 100 - u + 0.5 }')%"
-    [ "$m_age" -ge 3600 ] && m_seg="${m_seg}·$((m_age / 3600))h"
-    models="${models:+$models }$m_seg"
-done < <("$here/model-usage.sh" --no-wait 2>/dev/null | jq -r '
-    (.seen_at | numbers | floor) as $s | (.windows // {}) | to_entries | sort_by(.key)[]
-    | select((.value.used_percentage | type) == "number" and (.value.resets_at | type) == "number")
-    | "\(.key)|\(.value.used_percentage)|\(.value.resets_at | floor)|\($s)"' 2>/dev/null)
+if usage_model_limits_on; then
+    while IFS='|' read -r m_name m_used m_reset m_seen; do
+        [ -n "$m_name" ] || continue
+        m_age=$((now - m_seen))
+        [ "$m_age" -le "$MODEL_MAX_AGE" ] || continue
+        # shellcheck disable=SC2046 # the basis is words by design
+        IFS='|' read -r m_mark m_left <<<"$(window_pace "$m_used" "$m_reset" 604800 $(usage_week_basis "$model_seat"))"
+        [ -n "$m_left" ] || continue
+        m_seg="${m_mark}$(printf '%s' "${m_name:0:1}" | tr '[:upper:]' '[:lower:]'):$(awk -v u="$m_used" 'BEGIN { printf "%d", 100 - u + 0.5 }')%"
+        [ "$m_age" -ge 3600 ] && m_seg="${m_seg}·$((m_age / 3600))h"
+        models="${models:+$models }$m_seg"
+    done < <("$here/model-usage.sh" --no-wait 2>/dev/null | jq -r '
+        (.seen_at | numbers | floor) as $s | (.windows // {}) | to_entries | sort_by(.key)[]
+        | select((.value.used_percentage | type) == "number" and (.value.resets_at | type) == "number")
+        | "\(.key)|\(.value.used_percentage)|\(.value.resets_at | floor)|\($s)"' 2>/dev/null)
+fi
 
 middle=""
 [ -n "$login" ] && middle="$login"

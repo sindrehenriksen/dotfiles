@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, sourceOf, seatName, seatWindows, left, resetLabel, ago, modelWindows, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
+import { parse, sourceOf, seatName, seatWindows, left, resetLabel, ago, modelWindows, seatModels, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
@@ -134,4 +137,21 @@ test("a model's own week, from the reading the status line shows: by name, used,
 test('a model window on the seats line: its initial and share left, ! ahead of pace, its age past an hour', () => {
   assert.equal(modelPart({ name: 'Fable', used: 29, age: 600 }, false), 'f:71%');
   assert.equal(modelPart({ name: 'Fable', used: 100, age: 7300 }, true), '!f:0%·2h');
+});
+
+test("model windows are off unless claude-model-limits exists: off, the reading is not read", (t) => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'tiles-limits-'));
+  t.after(() => fs.rmSync(config, { recursive: true, force: true }));
+  const env = { XDG_CONFIG_HOME: config };
+  const s = now / 1000;
+  const reads = [];
+  const read = (file) => {
+    reads.push(file);
+    return JSON.stringify({ seen_at: s, windows: { Fable: { used_percentage: 29, resets_at: s + 86400 } } });
+  };
+  assert.deepEqual(seatModels('/r.json', now, { env, read }), []);
+  assert.deepEqual(reads, []);
+  fs.writeFileSync(path.join(config, 'claude-model-limits'), '');
+  assert.deepEqual(seatModels('/r.json', now, { env, read }).map((m) => m.name), ['Fable']);
+  assert.deepEqual(reads, ['/r.json']);
 });

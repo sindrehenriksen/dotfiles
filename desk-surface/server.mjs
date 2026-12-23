@@ -1389,8 +1389,9 @@ async function readSource(src) {
 
 // The seats' line: each seat's five-hour and week windows, as the
 // statusline shows them (time left, the week's in the seat's basis, used,
-// "!" ahead of pace by claude/usage-pace.sh), and each model's own week from
-// the reading the statusline shows (f:29%), or null with no usage files.
+// "!" ahead of pace by claude/usage-pace.sh), and, when on
+// (tiles.modelLimitsOn), each model's own week from the reading the statusline
+// shows (f:29%), or null with no usage files.
 async function readSeats(now = Date.now()) {
   let names = [];
   try {
@@ -1404,10 +1405,7 @@ async function readSeats(now = Date.now()) {
   for (const f of names.sort((a, b) => order(a).localeCompare(order(b)))) {
     const seat = f.slice('usage-'.length, -'.json'.length);
     const w = tiles.seatWindows(fs.readFileSync(path.join(seatsDir, f), 'utf8'), now);
-    let models = [];
-    try {
-      models = tiles.modelWindows(fs.readFileSync(path.join(seatsDir, `model-usage-${seat}.json`), 'utf8'), now);
-    } catch {}
+    const models = tiles.seatModels(path.join(seatsDir, `model-usage-${seat}.json`), now);
     if (w && (w.five || w.week)) seats.push({ seat, name: tiles.seatName(seat), ...w, models });
   }
   if (!seats.length) return null;

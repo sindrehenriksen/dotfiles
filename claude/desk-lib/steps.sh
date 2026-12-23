@@ -159,10 +159,12 @@ desk_write_session_queue() {
 # them however long it is since a status line last read them. A reading under
 # fifteen minutes old stands. The read makes no model call; a failed one is
 # logged and keeps the last figures, carried with their age until they are six
-# hours old, then unread (desk_write_usage).
+# hours old, then unread (desk_write_usage). Nothing is read while the models'
+# limits are off (usage_model_limits_on).
 desk_read_model_usage() {
 	local cfg="$1" dirs d err
 	jq -e 'type == "object"' > /dev/null 2>&1 <<< "$cfg" || return 0
+	usage_model_limits_on || return 0
 	dirs="$(jq -r '.config_dirs // [] | .[]' <<< "$cfg")"
 	[ -n "$dirs" ] || dirs="${CLAUDE_CONFIG_DIR:-}"
 	while IFS= read -r d; do
@@ -192,10 +194,17 @@ desk_read_model_usage() {
 # `model_windows_age_hours` the reading's age; both are absent (unread) when the
 # reading is over six hours old, never gave figures, or every window in it has reset
 # since, and `model_windows` is {} when the provider listed no such window.
+# `strong_share`, `model_windows` and their files are left out altogether unless
+# the models' limits are on (usage_model_limits_on; off by default).
 desk_write_usage() {
 	local out="$1" dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude" f seat now seats=() entries=()
 	now="$(desk_now)"
-	for f in "$dir"/usage-*.json "$dir"/model-usage-*.json "$dir"/strong-share-*; do
+	local limits='' files=("$dir"/usage-*.json)
+	if usage_model_limits_on; then
+		limits=1
+		files+=("$dir"/model-usage-*.json "$dir"/strong-share-*)
+	fi
+	for f in "${files[@]}"; do
 		[ -f "$f" ] || continue
 		seat="${f##*/}"
 		seat="${seat#model-usage-}"
@@ -209,7 +218,7 @@ desk_write_usage() {
 		[ -n "$seat" ] || continue
 		local usage='{}' share='' since=''
 		[ -r "$dir/usage-$seat.json" ] && usage="$(jq -c 'if type == "object" then . else {} end' "$dir/usage-$seat.json" 2> /dev/null || echo '{}')"
-		[ -r "$dir/strong-share-$seat" ] && read -r _ share since < "$dir/strong-share-$seat"
+		[ -n "$limits" ] && [ -r "$dir/strong-share-$seat" ] && read -r _ share since < "$dir/strong-share-$seat"
 		case "$share" in '' | *[!0-9]*) share='' ;; esac
 		case "$since" in '' | *[!0-9]*) since=0 ;; esac
 		local pace='{}' w len basis used reset elapsed ahead
@@ -228,7 +237,7 @@ desk_write_usage() {
 				'.[$w] = {elapsed_percent: $e, elapsed_basis: (if $b == "hours" then "working_hours" else "calendar" end), ahead_of_pace: $a}' <<< "$pace")"
 		done
 		local model='' mpace='{}' mname
-		[ -r "$dir/model-usage-$seat.json" ] && model="$(jq -c 'objects' "$dir/model-usage-$seat.json" 2> /dev/null)"
+		[ -n "$limits" ] && [ -r "$dir/model-usage-$seat.json" ] && model="$(jq -c 'objects' "$dir/model-usage-$seat.json" 2> /dev/null)"
 		[ -n "$model" ] || model='{}'
 		basis="$(usage_week_basis "$seat")"
 		while IFS='|' read -r mname used reset; do

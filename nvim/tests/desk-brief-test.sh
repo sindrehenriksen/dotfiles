@@ -342,12 +342,14 @@ assert_eq "a config with no central_session keeps its brief back on purpose, tel
 
 echo
 echo "=== usage_read: the per-model windows are read before usage.json is seeded ==="
+mkdir -p "$ROOT/xdg-limits"
+: > "$ROOT/xdg-limits/claude-model-limits"
 jq 'del(.central_session) | .usage_read = {} | .passes.testpass.brief.input_files += ["usage.json"]' "$cfg" > "$ROOT/cfg-usage.json"
-DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-01)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+XDG_CONFIG_HOME="$ROOT/xdg-limits" DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-01)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
 assert_eq "the pass exits ok" "0" "$?"
 assert_eq "the read ran under the config dir desk runs under, and its figure is seeded" "[72,1796421599]" \
 	"$(jq -c '.[] | select(.seat == "claude-config") | .model_windows.Fable | [.used_percent, .resets_at]' "$ROOT/runs-usage/testpass-2026-12-01/inputs/usage.json" 2> /dev/null)"
-FAKE_USAGE_FAIL=1 DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-02)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+FAKE_USAGE_FAIL=1 XDG_CONFIG_HOME="$ROOT/xdg-limits" DESK_RUNS_ROOT="$ROOT/runs-usage" DESK_CONFIG="$ROOT/cfg-usage.json" DESK_NOW="$(day 2026-12-02)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
 assert_eq "a failed read does not fail the pass" "0 ok" "$? $(jq -r '.result' "$ROOT/runs-usage/testpass-2026-12-02/run.json" 2> /dev/null)"
 assert_eq "and the day-old figure is left out: unread" "false" \
 	"$(jq -c '.[] | select(.seat == "claude-config") | has("model_windows")' "$ROOT/runs-usage/testpass-2026-12-02/inputs/usage.json" 2> /dev/null)"

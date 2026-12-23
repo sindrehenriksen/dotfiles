@@ -20,6 +20,15 @@
 # and hour (usage_reset_label): Tue 10h. The status line, short of room, says the
 # calendar days left.
 
+# Whether the models' own weekly limits are shown: off unless the file
+# ${XDG_CONFIG_HOME:-~/.config}/claude-model-limits exists (machine-local; its
+# content is not read). On, the status line shows f:<left>% or fs:<share>%, the
+# desk's seats line f:<left>%, and desk's usage input carries model_windows and
+# strong_share. desk-surface/lib/tiles.mjs tests for the same file.
+usage_model_limits_on() {
+	[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/claude-model-limits" ]
+}
+
 # A window is ahead of pace when more than this percent of its elapsed share is
 # used: 110 is 10% ahead.
 USAGE_PACE_PERCENT=110

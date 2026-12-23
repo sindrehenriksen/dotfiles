@@ -19,7 +19,9 @@ export XDG_CONFIG_HOME="$ROOT/xdg-config"
 export DESK_CONFIG="$ROOT/config.json"
 export DESK_STATE_DIR="$ROOT/desk-state"
 STATE="$XDG_STATE_HOME/claude"
-mkdir -p "$STATE"
+mkdir -p "$STATE" "$XDG_CONFIG_HOME"
+# The models' own limits are off by default; all but the last cases run with them on.
+: > "$XDG_CONFIG_HOME/claude-model-limits"
 # shellcheck source=/dev/null
 source "$LIB/common.sh"
 # shellcheck source=/dev/null
@@ -123,6 +125,17 @@ mkdir -p "$ROOT/dest"
 CLAUDE_CONFIG_DIR="$ROOT/seat-y" desk_seed_named_file usage.json "$ROOT/dest" '{"usage_read":{}}'
 check "seeding usage.json reads the seat desk runs under first, and carries its figure" \
 	'[ "$(tail -n1 "$ROOT/reads")" = "$ROOT/seat-y" ] && [ "$(jq -c ".[] | select(.seat == \"seat-y\") | .model_windows.Fable | [.used_percent, .resets_at]" "$ROOT/dest/usage.json")" = "[72,$R]" ]'
+
+# Off, as by default: no read, and no share or model window in the input.
+rm "$XDG_CONFIG_HOME/claude-model-limits"
+rm "$ROOT/reads"
+printf '{"seen_at":%d,"windows":{"seven_day":{"used_percentage":30,"resets_at":%d}}}\n' $WED $((WED + 388800)) > "$STATE/usage-a.json"
+echo "$WED 61 $((WED + 388800 - 604800))" > "$STATE/strong-share-a"
+echo "$WED 12" > "$STATE/strong-share-c"
+CLAUDE_CONFIG_DIR="$ROOT/seat-y" desk_seed_named_file usage.json "$ROOT/dest" '{"usage_read":{}}'
+check "off: seeding usage.json starts no usage read" '[ ! -e "$ROOT/reads" ]'
+check "off: no share, no model windows, and no seat from their files alone" \
+	'[ "$(jq -c "[[.[].seat], (map(has(\"strong_share\") or has(\"model_windows\")) | any)]" "$ROOT/dest/usage.json")" = "[[\"a\"],false]" ]'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

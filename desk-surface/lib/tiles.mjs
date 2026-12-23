@@ -31,6 +31,10 @@
 // last 24 of them; a later one is the hour still running, left out. The
 // oldest one not done is given as its age (`ago`) at the time of parsing.
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 export const VERSION = 1;
 const STATUS = new Set(['ok', 'degraded', 'down']);
 const ALERT_STATUS = new Set(['open', 'unmarked', 'looking', 'in progress', 'done', 'live']);
@@ -183,6 +187,22 @@ export function modelWindows(raw, now = Date.now()) {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .filter(([, w]) => Number.isFinite(w?.used_percentage) && Number.isFinite(w?.resets_at) && Math.floor(w.resets_at) > nowS)
     .map(([name, w]) => ({ name, used: Math.round(w.used_percentage), usedRaw: w.used_percentage, resetsAt: Math.floor(w.resets_at), age: nowS - seen }));
+}
+
+// Whether the models' own weekly limits are shown: off unless this file
+// exists, as usage_model_limits_on in claude/usage-pace.sh has it.
+export function modelLimitsOn(env = process.env) {
+  return fs.existsSync(path.join(env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config'), 'claude-model-limits'));
+}
+
+// A seat's model windows from its file: none, the file unread, when off.
+export function seatModels(file, now = Date.now(), { env = process.env, read = fs.readFileSync } = {}) {
+  if (!modelLimitsOn(env)) return [];
+  try {
+    return modelWindows(read(file, 'utf8'), now);
+  } catch {
+    return [];
+  }
 }
 
 // A model window as the seats' line says it: its initial, what is left, and

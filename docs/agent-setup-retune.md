@@ -239,8 +239,9 @@ for how fast a subscription limit drains, not as a bill.
   tier, which has a weekly limit of its own beside the all-models one. That
   limit is a separate meter on the provider's side, per account, which
   Claude Code does not hand the status line; `claude/model-usage.sh` reads
-  it the way `/usage` does (the SDK's `get_usage` request, no model call),
-  and the status line shows what is left of it beside the weekly figure, as
+  it the way `/usage` does (the SDK's `get_usage` request, no model call).
+  The display is off by default; `touch ~/.config/claude-model-limits` turns
+  it on. Then the status line shows what is left of it beside the weekly figure, as
   `f:<left>%` for a model whose name starts with F. Where there is no recent
   reading it shows the share for the current weekly window instead, as
   `fs:<share>%`, from `claude-usage-tally --strong-share --since <epoch>`,

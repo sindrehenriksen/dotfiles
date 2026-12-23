@@ -81,6 +81,10 @@ EOF
 chmod +x "$TMP/usage-claude"
 export MODEL_USAGE_CLAUDE_BIN="$TMP/usage-claude"
 
+# The models' own limits are off by default; the cases for them run with them on.
+mkdir -p "$XDG_CONFIG_HOME"
+: >"$XDG_CONFIG_HOME/claude-model-limits"
+
 INPUT='{"cwd":"/","context_window":{"total_input_tokens":1,"total_output_tokens":1},"rate_limits":{"five_hour":{"used_percentage":99},"seven_day":{"used_percentage":18}},"model":{"display_name":"Claude Fable 5.2"}}'
 render() { bash "$LINE" <<<"$INPUT"; }
 runs() { [ -f "$TMP/runs" ] && wc -l <"$TMP/runs" | tr -d ' ' || echo 0; }
@@ -421,6 +425,17 @@ out=$(seatb)
 check "with no reading for its seat, a render starts one read, and a later render shows it" \
     '[ "$(reads)" = 1 ] && [[ $(cat "$TMP/usage-reads") == "$TMP/seat-b|"* && $out == *" f:28% | "* ]]'
 settle
+
+# Off, as by default: neither figure shows, and neither read is started.
+rm "$XDG_CONFIG_HOME/claude-model-limits"
+reset
+rm -f "$TMP/usage-reads"
+out=$(seatb)
+settle
+check "off: a render starts no usage read and no tally" '[ "$(reads)" = 0 ] && [ "$(runs)" = 0 ]'
+out=$(mline $T0 $((T0 - 600)) 72)
+check "off: a recent reading and a cached share show nothing" '[[ $out == *" 1d:35% | "* && $out != *" f:"* && $out != *"fs:"* ]]'
+: >"$XDG_CONFIG_HOME/claude-model-limits"
 
 # The login countdown. The lookup runs behind a render, so a case renders once to
 # start it, waits for it, and renders again. Each case has a config dir of its own,

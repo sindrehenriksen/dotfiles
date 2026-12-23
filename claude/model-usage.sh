@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Each model's own weekly window, per config dir: the reading the status line
-# shows and desk's usage input carries (docs/desk.md, `usage_read`). The provider
+# shows and desk's usage input carries (docs/desk.md, `usage_read`), both only
+# with ~/.config/claude-model-limits there (usage-pace.sh). The provider
 # meters a separate weekly limit for some models (the strongest, on a Max plan)
 # beside the all-models one, per account, so one reading covers every machine
 # and cloud session on that account. Claude Code hands the status line only
