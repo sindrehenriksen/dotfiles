@@ -276,48 +276,68 @@ function layout() {
 window.addEventListener('resize', layout);
 
 // The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
-// health with its newest alerts, its usage per hour, and the seats' line.
-// A link opens on a plain click.
+// usage per hour, a chart per series, over a line for its health and one for
+// the alerts, and the seats' line. A link opens on a plain click.
 const tileTime = (t) => {
   const d = new Date(t);
   const today = new Date().toDateString() === d.toDateString();
   return (today ? '' : `${d.getDate()}.${d.getMonth() + 1} `) + hhmm(t);
 };
-const dashLink = (url) => (url ? ` <a class="out" data-href="${esc(url)}">open dashboard ↗</a>` : '');
-function healthTile(h) {
-  const alerts = h.newest
-    .map((a) => {
-      // What is done about it first, the title last, where a narrow tile cuts.
-      // Unmarked says there is no reaction, so no "unclaimed" beside it.
-      const bits = [esc(a.status), a.claimedBy ? esc(a.claimedBy) : a.status === 'unmarked' ? null : 'unclaimed'].filter(Boolean).join(' · ');
-      const hurt = a.endUsersAffected ? ' <b class="hurt">end users affected</b>' : '';
-      const title = a.url ? `<a data-href="${esc(a.url)}">${esc(a.title)}</a>` : esc(a.title);
-      // A bot's judgement of what it does, in its words and marked as its.
-      const impact = a.impact ? `<div class="alert impact dim">bot's read: ${esc(a.impact)}</div>` : '';
-      return `<div class="alert ${a.status.replace(' ', '-')}"><span class="dim">${a.at ? tileTime(a.at) : ''} ${bits}</span>${hurt} ${title}</div>${impact}`;
+const outLink = (url, words) => (url ? `<a class="out" data-href="${esc(url)}">${words} ↗</a>` : '');
+const hour = (t) => new Date(t).toTimeString().slice(0, 2);
+const span = (t) => `${hour(t)}–${hour(t + 3600000)}`;
+// What is wrong is coloured; a level read too long ago to hold now is said
+// with its time, and never coloured.
+function healthLine(h) {
+  const badge = (status, words, old) => (status && status !== 'ok' && !old ? `<span class="health ${status}">${esc(words)}</span>` : `<span class="dim">${esc(words)}</span>`);
+  const parts = h.parts.map((p) => `<span class="part">${esc(p.name)} ${badge(p.status, p.level, p.old)}${p.old ? ` <span class="dim">at ${tileTime(p.at)}</span>` : ''}</span>`);
+  const whole = `${h.status ? badge(h.status, h.status) : ''}${h.summary ? `<span class="dim">${esc(h.summary)}</span>` : ''}`;
+  return `<div class="line"><b>${esc(h.title)}</b>${whole}${parts.join('')}<span class="st">${outLink(h.url, 'open dashboard')}</span></div>`;
+}
+function alertLines(a) {
+  const rows = a.newest.map((x) => {
+    // Unmarked says there is no reaction, and the line above says unmarked.
+    const bits = [x.at ? tileTime(x.at) : null, x.status === a.openLabel ? null : esc(x.status), x.claimedBy ? esc(x.claimedBy) : null].filter(Boolean).join(' · ');
+    const hurt = x.endUsersAffected ? '<b class="hurt">end users affected</b> ' : '';
+    const title = x.url ? `<a data-href="${esc(x.url)}">${esc(x.title)}</a>` : esc(x.title);
+    // A bot's judgement of what it does, marked as its, on hover.
+    return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="dim">${bits}</span> ${hurt}${title}</div>`;
+  });
+  const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}`;
+  const more = a.open > rows.length && rows.length ? `<span class="dim">newest ${rows.length} below</span>` : '';
+  const advisories = a.advisories ? `<span class="dim">${a.advisories} ${a.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
+  const summary = a.summary && !a.open ? `<span class="dim">${esc(a.summary)}</span>` : '';
+  return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
+}
+function usageChart(s, url) {
+  const max = Math.max(0, ...s.hours.map((x) => x.count ?? 0));
+  const bars = s.hours
+    .map((x) => {
+      const said = `${hour(x.hour)}:00 ${x.count === null ? 'not known' : x.count.toLocaleString()}`;
+      return x.count === null ? `<i class="unknown" title="${said}"></i>` : `<i class="${x.count ? '' : 'none'}" style="height:${x.count ? Math.max(3, Math.round((x.count / max) * 100)) : 0}%" title="${said}"></i>`;
     })
     .join('');
-  const status = h.status ? `<span class="health ${h.status}">${h.status}</span>` : '';
-  const count = `${h.open} ${esc(h.openLabel ?? 'open')}${h.open && h.oldest ? ` · oldest ${esc(h.oldest)}` : ''}`;
-  const advisories = h.advisories ? `<span class="dim">${h.advisories} ${h.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
-  return `<div class="tile"><div class="h"><b>${esc(h.title)}</b>${status}<span>${count}</span>${advisories}<span class="st">${dashLink(h.url)}</span></div>${h.summary ? `<div class="dim one">${esc(h.summary)}</div>` : ''}${alerts || '<div class="dim">no alerts</div>'}</div>`;
-}
-function usageTile(u) {
-  const max = Math.max(1, ...u.hours.map((x) => x.count));
-  const last = u.hours.at(-1);
-  const hour = (t) => new Date(t).toTimeString().slice(0, 2);
-  const bars = u.hours.map((x) => `<i style="height:${Math.max(2, Math.round((x.count / max) * 100))}%" title="${hour(x.hour)}:00 ${x.count}"></i>`).join('');
-  const lastLine = last ? `${hour(last.hour)}–${hour(last.hour + 3600000)}: <b>${last.count.toLocaleString()}</b>` : 'no full hour yet';
-  return `<div class="tile"><div class="h"><b>${esc(u.title)} per hour</b><span class="dim">${lastLine}</span><span class="st">${dashLink(u.url)}</span></div><div class="bars">${bars}</div>${u.hours.length ? `<div class="axis dim"><span>${hour(u.hours[0].hour)}:00</span><span>${hour(last.hour)}:00</span></div>` : ''}</div>`;
+  const n = (v) => (v === null ? '?' : v.toLocaleString());
+  const last = s.last;
+  const day = last && s.old && new Date(last.hour).toDateString() !== new Date().toDateString() ? `${new Date(last.hour).getDate()}.${new Date(last.hour).getMonth() + 1} ` : '';
+  const figures = last
+    ? `<span class="fig"><b>${n(last.count)}</b> <span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span></span><span class="fig"><b>${n(s.total)}</b> <span class="dim">in ${s.hours.length} h${s.unknown && s.total !== null ? `, ${s.unknown} not known` : ''}</span></span>`
+    : '<span class="dim">no full hour yet</span>';
+  const name = url ? `<a data-href="${esc(url)}">${esc(s.name)}</a>` : esc(s.name);
+  const axis = last ? `<div class="axis dim"><span>${hour(s.hours[0].hour)}:00</span><span>max ${max.toLocaleString()}</span><span>${hour(last.hour)}:00</span></div>` : '';
+  return `<div class="chart"><div class="name">${name} <span class="dim">per hour</span></div><div class="figs">${figures}</div><div class="bars">${bars}</div>${axis}</div>`;
 }
 window.desk.on('tiles', (t) => {
-  const parts = [];
-  if (!t.source) parts.push('<div class="tile quiet dim">no dashboard source set · dashboardSource in settings.json</div>');
-  if (t.data?.health) parts.push(healthTile(t.data.health));
-  if (t.data?.usage) parts.push(usageTile(t.data.usage));
-  if (t.error) parts.push(`<div class="tile quiet"><span class="bad">dashboard: ${esc(t.error)}</span> <span class="dim">${esc(t.source)}</span></div>`);
+  const { note, health, alerts, usage } = t.data ?? {};
+  const said = [];
+  if (t.error) said.push(`<div class="line"><span class="bad">dashboard: ${esc(t.error)}</span><span class="dim">${esc(t.source)}</span></div>`);
+  if (note) said.push(`<div class="line"><span class="some">${esc(note)}</span></div>`);
+  const charts = usage?.series.length ? `<div class="charts">${usage.series.map((s) => usageChart(s, usage.url)).join('')}</div>` : '';
+  const lines = [...said, health ? healthLine(health) : '', alerts ? alertLines(alerts) : ''].join('');
+  const nothing = t.source ? 'the dashboard has not been read yet' : 'no dashboard source set · dashboardSource in settings.json';
+  const box = charts || lines ? `<div class="tile">${charts}${lines}</div>` : `<div class="tile quiet dim">${nothing}</div>`;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
-  $('tiles').innerHTML = `<div class="row">${parts.join('')}</div>${seats}`;
+  $('tiles').innerHTML = box + seats;
 });
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');

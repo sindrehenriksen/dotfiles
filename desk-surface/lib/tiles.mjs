@@ -1,23 +1,30 @@
-// The tile area's data: a dashboard source the owner names (a file, or an
-// http(s) URL), read about once a minute by the server, and the Claude seats'
-// usage, read from the files the statusline writes. Parsing is pure, for the
-// tests; the reading is the server's.
+// The tile area's data: a dashboard source the owner names (a file, an http(s)
+// URL, or a command the server runs), read about once a minute by the server,
+// and the Claude seats' usage, read from the files the statusline writes.
+// Parsing is pure, for the tests; the reading is the server's.
 //
 // The source's JSON (version 1), every field optional unless said:
 //
 //   { "version": 1,                       required
 //     "at": "2026-12-15T09:00:00Z",       when the source made it
+//     "note": "a few words",              what is wrong with the reading, such
+//                                         as a login that has run out
 //     "health": {
 //       "title": "what it is the health of",
 //       "status": "ok" | "degraded" | "down",
 //       "summary": "one line",
 //       "url": "https://…",               the dashboard, for "open dashboard ↗"
+//       "parts": [                        what it is made up of, up to eight
+//         { "name": "search",
+//           "status": "ok" | "degraded" | "down",
+//           "level": "slow answers",      its own word, else the status
+//           "at": "…" } ],                when it was read; said once it is old
 //       "alerts": {
 //         "open": 2,                      how many are not done
 //         "openLabel": "open",            what to call them ("unmarked" from Slack)
 //         "oldestOpenAt": "…",            the oldest of them, shown as its age
 //         "advisories": 1,                notices to read, apart from the alerts
-//         "newest": [                     newest first; the first three show
+//         "newest": [                     newest first; those not done show, up to three
 //           { "at": "…", "title": "…", "claimedBy": "a name" | null,
 //             "status": "open" | "unmarked" | "looking" | "in progress" | "done" | "live",
 //             "endUsersAffected": true,
@@ -25,20 +32,33 @@
 //             "url": "https://…" } ] } },
 //     "usage": {
 //       "title": "what is counted", "url": "https://…",
-//       "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } }
+//       "series": [                       up to six, a chart each
+//         { "name": "questions",
+//           "hours": [ { "hour": "2026-12-15T08:00:00Z", "count": 1234 } ] } ],
+//       "hours": [ … ] } }                in place of series, for one alone,
+//                                         under the usage's title
 //
 // Only http and https links are kept. Hours are those that have ended, the
-// last 24 of them; a later one is the hour still running, left out. The
-// oldest one not done is given as its age (`ago`) at the time of parsing.
+// last 24 of them; a later one is the hour still running, left out. A count
+// of null is an hour the source does not know, told apart from none. The
+// oldest alert not done is given as its age (`ago`) at the time of parsing,
+// and what is too old to be taken for now is marked (`old`): a part read over
+// PART_OLD ago, a series whose last hour ended over SERIES_OLD ago.
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 export const VERSION = 1;
+export const PART_OLD = 15 * 60000;
+export const SERIES_OLD = 3 * 3600000;
+const HOUR = 3600000;
 const STATUS = new Set(['ok', 'degraded', 'down']);
 const ALERT_STATUS = new Set(['open', 'unmarked', 'looking', 'in progress', 'done', 'live']);
 const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+const list = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
 
 const text = (v, max = 160) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
 const time = (v) => {
@@ -55,6 +75,42 @@ export function link(v) {
   }
 }
 
+function alertsOf(a, now) {
+  const newest = list(a.newest)
+    .filter((x) => text(x.title))
+    .map((x) => ({
+      at: time(x.at),
+      title: text(x.title, 120),
+      claimedBy: text(x.claimedBy, 40),
+      status: ALERT_STATUS.has(x.status) ? x.status : 'open',
+      endUsersAffected: x.endUsersAffected === true,
+      impact: text(x.impact),
+      url: link(x.url),
+    }))
+    .filter((x) => x.status !== 'done');
+  return {
+    open: count(a.open) ?? newest.length,
+    openLabel: text(a.openLabel, 20) ?? 'open',
+    oldest: time(a.oldestOpenAt) == null ? null : ago(now - time(a.oldestOpenAt)),
+    advisories: count(a.advisories) ?? 0,
+    newest: newest.slice(0, 3),
+  };
+}
+
+// One series: its last 24 finished hours, the latest of them, and the sum of
+// those known (null when none is).
+function seriesOf(name, hours, now) {
+  const running = Math.floor(now / HOUR) * HOUR;
+  const kept = list(hours)
+    .map((x) => ({ hour: time(x.hour), count: x.count == null ? null : Number(x.count) }))
+    .filter((x) => x.hour != null && (x.count === null || (Number.isFinite(x.count) && x.count >= 0)) && x.hour < running)
+    .sort((a, b) => a.hour - b.hour)
+    .slice(-24);
+  const known = kept.filter((x) => x.count !== null);
+  const last = kept.at(-1) ?? null;
+  return { name, hours: kept, last, total: known.length ? known.reduce((n, x) => n + x.count, 0) : null, unknown: kept.length - known.length, old: !!last && now - (last.hour + HOUR) > SERIES_OLD };
+}
+
 // raw: the source's text. { error } when it cannot be read as the contract.
 export function parse(raw, now = Date.now()) {
   let j;
@@ -66,53 +122,79 @@ export function parse(raw, now = Date.now()) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: 'not a JSON object' };
   if (j.version !== VERSION) return { error: `version ${JSON.stringify(j.version ?? null)}, not ${VERSION}` };
   const out = { at: time(j.at) };
+  if (text(j.note)) out.note = text(j.note);
   const h = j.health;
   if (h && typeof h === 'object') {
-    const a = h.alerts && typeof h.alerts === 'object' ? h.alerts : {};
-    const newest = (Array.isArray(a.newest) ? a.newest : [])
-      .filter((x) => x && typeof x === 'object' && text(x.title))
-      .slice(0, 3)
-      .map((x) => ({
-        at: time(x.at),
-        title: text(x.title, 120),
-        claimedBy: text(x.claimedBy, 40),
-        status: ALERT_STATUS.has(x.status) ? x.status : 'open',
-        endUsersAffected: x.endUsersAffected === true,
-        impact: text(x.impact),
-        url: link(x.url),
-      }));
     out.health = {
       title: text(h.title, 40) ?? 'health',
       status: STATUS.has(h.status) ? h.status : null,
       summary: text(h.summary),
       url: link(h.url),
-      open: count(a.open) ?? newest.filter((x) => x.status !== 'done').length,
-      openLabel: text(a.openLabel, 20) ?? 'open',
-      oldest: time(a.oldestOpenAt) == null ? null : ago(now - time(a.oldestOpenAt)),
-      advisories: count(a.advisories) ?? 0,
-      newest,
+      parts: list(h.parts)
+        .filter((x) => text(x.name))
+        .slice(0, 8)
+        .map((x) => {
+          const status = STATUS.has(x.status) ? x.status : null;
+          const at = time(x.at);
+          return { name: text(x.name, 40), status, level: text(x.level, 40) ?? status ?? 'unknown', at, old: at != null && now - at > PART_OLD };
+        }),
     };
+    if (h.alerts && typeof h.alerts === 'object') out.alerts = alertsOf(h.alerts, now);
   }
   const u = j.usage;
   if (u && typeof u === 'object') {
-    const running = Math.floor(now / 3600000) * 3600000;
-    const hours = (Array.isArray(u.hours) ? u.hours : [])
-      .map((x) => ({ hour: time(x?.hour), count: Number(x?.count) }))
-      .filter((x) => x.hour != null && Number.isFinite(x.count) && x.count >= 0 && x.hour < running)
-      .sort((a, b) => a.hour - b.hour)
-      .slice(-24);
-    out.usage = { title: text(u.title, 40) ?? 'usage', url: link(u.url), hours };
+    const title = text(u.title, 40) ?? 'usage';
+    const series = Array.isArray(u.series) ? list(u.series).filter((x) => text(x.name)).slice(0, 6).map((x) => seriesOf(text(x.name, 40), x.hours, now)) : [seriesOf(title, u.hours, now)];
+    out.usage = { title, url: link(u.url), series };
   }
   return out;
 }
 
-// Where the dashboard comes from: { file } or { url }, or { error } for a
-// setting that is neither; null when none is set.
+// What the tiles show of the two reads: the dashboard source's, and the
+// alerts read apart from it (claude/desk-alerts, in the same contract), which
+// stand in for the source's own alerts and for nothing else.
+export function merge(source, slack) {
+  if (!slack) return source;
+  const { title, summary, url } = slack.health ?? {};
+  return { ...source, alerts: { ...(slack.alerts ?? alertsOf({}, 0)), title, summary, url } };
+}
+
+// Where the dashboard comes from: { file }, { url } or { command, everyMs },
+// or { error } for a setting that is none of them; null when none is set. A
+// command is a program by its absolute path and its arguments, run without a
+// shell.
 export function sourceOf(setting, dir) {
   if (setting == null || setting === '') return null;
-  if (typeof setting !== 'string') return { error: 'dashboardSource is not a string' };
+  if (typeof setting === 'object') {
+    const c = setting.command;
+    if (!Array.isArray(c) || !c.length || !c.every((x) => typeof x === 'string') || !c[0].startsWith('/')) return { error: 'dashboardSource: command is not a list starting with an absolute path' };
+    return { command: c, everyMs: Math.max(1, Number(setting.everyMinutes) || 5) * 60000 };
+  }
+  if (typeof setting !== 'string') return { error: 'dashboardSource is not a string or a command' };
   if (/^[a-z][a-z0-9+.-]*:/i.test(setting)) return link(setting) ? { url: setting } : { error: 'dashboardSource: only http and https URLs' };
   return { file: setting.startsWith('/') ? setting : `${dir}/${setting}` };
+}
+
+// Runs a command source and puts what it prints in `file`, for the next read,
+// whole or not at all: one that fails, or prints something else than the
+// contract, leaves the last answer standing. Resolves to why it failed, null
+// when it did not. What it said on stderr is not repeated.
+export async function runSource(command, file, timeout = 120000) {
+  let stdout;
+  try {
+    ({ stdout } = await promisify(execFile)(command[0], command.slice(1), { timeout, encoding: 'utf8', maxBuffer: 1 << 20 }));
+  } catch (e) {
+    return e.killed ? `the command took over ${Math.round(timeout / 1000)} s` : typeof e.code === 'number' ? `the command failed (exit ${e.code})` : `the command could not run (${e.code ?? e.signal})`;
+  }
+  const { error } = parse(stdout);
+  if (error) return `the command's answer: ${error}`;
+  try {
+    await fs.promises.writeFile(`${file}.new`, stdout, { mode: 0o600 });
+    await fs.promises.rename(`${file}.new`, file);
+  } catch (e) {
+    return `${path.basename(file)}: ${e.code}`;
+  }
+  return null;
 }
 
 // A seat's name as the owner says it: w1 for .claude-work, w2 for

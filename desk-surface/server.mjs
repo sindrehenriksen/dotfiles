@@ -1346,10 +1346,11 @@ function adoptSession(rec, sid) {
 // autoRestartIdleMinutes (60), editorRestartQuietMinutes (5),
 // staleCheckSeconds (60), autoUpdate (true),
 // autoUpdateQuietMinutes (5), dashboardSource (a file, relative to the
-// state dir or absolute, or an http(s) URL; none by default),
-// dashboardEverySeconds (60), alerts (the alerts tile from Slack, read
-// by claude/desk-alerts, which says what it takes; none by default) }. Read
-// on each use, so a change applies without a restart.
+// state dir or absolute, an http(s) URL, or { command, everyMinutes (5) },
+// lib/tiles.mjs, sourceOf; none by default), dashboardEverySeconds (60),
+// alerts (the alerts tile from Slack, read by claude/desk-alerts, which says
+// what it takes; none by default) }. Read on each use, so a change applies
+// without a restart.
 function settings() {
   let s = {};
   try {
@@ -1371,7 +1372,8 @@ function settings() {
 
 // The tile area (lib/tiles.mjs): the dashboard source, read every
 // dashboardEverySeconds, and the seats' usage, read as often. The window
-// gets it with a cards poll when it has changed (tilesSeen).
+// gets it with a cards poll when it has changed (tilesSeen). A command
+// source is read from the file its last run left (runDashboard).
 let tileState = { version: 0, source: null, data: null, error: null, readAt: null, seats: null };
 let tilesRunning = false;
 let tilesReadAt = 0;
@@ -1379,6 +1381,7 @@ const seatsDir = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(),
 const paceScript = path.join(here, '..', 'claude', 'usage-pace.sh');
 
 async function readSource(src) {
+  if (src.command) return fs.promises.readFile(dashboardFile, 'utf8');
   if (src.file) return fs.promises.readFile(src.file, 'utf8');
   const r = await fetch(src.url, { signal: AbortSignal.timeout(10000), redirect: 'follow' });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -1460,23 +1463,26 @@ async function readTiles(force = false) {
         if (parsed.error) error = parsed.error;
         else data = parsed;
       } catch (e) {
-        error = e.message;
+        // A command that has not answered yet is no error.
+        if (!(src.command && e.code === 'ENOENT')) error = e.message;
       }
+      // What it last answered stays, beside why there is nothing newer.
+      if (src.command && dashboardError) error = dashboardError;
     }
-    // The alerts' health stands in for the dashboard's.
+    // The alerts from Slack go beside the dashboard's health.
     if (set.alerts) {
-      let health = { title: 'alerts', status: null, summary: 'not read yet', url: null, open: 0, openLabel: 'unmarked', oldest: null, advisories: 0, newest: [] };
+      let slack = { health: { title: 'alerts', summary: 'not read yet', url: null } };
       try {
         const a = tiles.parse(await fs.promises.readFile(alertsFile, 'utf8'));
         if (a.error) throw new Error(a.error);
-        if (a.health) health = a.health;
+        if (a.health) slack = a;
       } catch (e) {
-        if (e.code !== 'ENOENT') health = { ...health, summary: `alerts.json: ${e.message}` };
+        if (e.code !== 'ENOENT') slack.health.summary = `alerts.json: ${e.message}`;
       }
-      data = { ...(data ?? {}), health };
+      data = tiles.merge(data, slack);
     }
     const seats = await readSeats().catch((e) => (log('seats-failed', { error: e.message }), null));
-    const next = { source: src ? (src.url ?? src.file ?? set.dashboard) : set.alerts ? 'alerts' : null, data, error, seats };
+    const next = { source: src ? (src.url ?? src.file ?? src.command?.join(' ') ?? 'dashboardSource') : set.alerts ? 'alerts' : null, data, error, seats };
     const { version, readAt, ...was } = tileState;
     if (JSON.stringify(next) !== JSON.stringify(was)) {
       if (next.error !== was.error) log('tiles', { source: next.source, error: next.error ?? undefined });
@@ -1485,6 +1491,28 @@ async function readTiles(force = false) {
   } finally {
     tilesRunning = false;
   }
+}
+
+// A command source's runs: every everyMinutes while a window is open, never
+// two at once, at once for a command just set.
+const dashboardFile = path.join(dir, 'dashboard.json');
+let dashboardError = null;
+let dashboardRunning = false;
+let dashboardRan = { at: 0, command: null };
+async function runDashboard() {
+  const src = tiles.sourceOf(settings().dashboard, dir);
+  if (!src?.command || dashboardRunning || !windowUp()) return;
+  const command = JSON.stringify(src.command);
+  if (command === dashboardRan.command && Date.now() - dashboardRan.at < src.everyMs) return;
+  dashboardRunning = true;
+  dashboardRan = { at: Date.now(), command };
+  try {
+    dashboardError = await tiles.runSource(src.command, dashboardFile);
+    log('dashboard', { ms: Date.now() - dashboardRan.at, error: dashboardError ?? undefined });
+  } finally {
+    dashboardRunning = false;
+  }
+  await readTiles(true);
 }
 
 // The alerts tile's reads (claude/desk-alerts): every alerts.everyMinutes
@@ -2366,4 +2394,5 @@ setInterval(async () => {
 setInterval(() => !exiting && readTiles().catch((e) => logError('tiles-error', e)), 5000);
 readTiles(true).catch((e) => logError('tiles-error', e));
 setInterval(() => !exiting && readAlerts(), 30000);
+setInterval(() => !exiting && runDashboard().catch((e) => logError('tiles-error', e)), 5000);
 setInterval(() => !exiting && autoUpdate().catch((e) => logError('auto-update-error', e)), AUTO_UPDATE_EVERY_MS);

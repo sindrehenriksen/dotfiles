@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, sourceOf, seatName, seatWindows, left, resetLabel, ago, modelWindows, seatModels, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
+import { parse, merge, sourceOf, runSource, seatName, seatWindows, left, resetLabel, ago, modelWindows, seatModels, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
-test('a source of the contract: health with its newest three alerts, usage by finished hour', () => {
+test('a source of the contract: health, its newest three alerts not done, usage by finished hour', () => {
   const raw = JSON.stringify({
     version: 1,
     at: '2026-12-15T09:39:00Z',
@@ -22,6 +22,7 @@ test('a source of the contract: health with its newest three alerts, usage by fi
         newest: [
           { at: '2026-12-15T09:15:00Z', title: 'Slow answers', claimedBy: 'Kari', status: 'in progress', endUsersAffected: true, url: 'javascript:alert(1)' },
           { at: '2026-12-15T06:00:00Z', title: 'Index refresh failed', status: 'weird', impact: '  the nightly index is a day old  ' },
+          { title: 'Over', status: 'done' },
           { title: 'Third', status: 'looking' },
           { title: 'Fourth' },
         ],
@@ -40,9 +41,9 @@ test('a source of the contract: health with its newest three alerts, usage by fi
   const t = parse(raw, now);
   assert.equal(t.at, Date.parse('2026-12-15T09:39:00Z'));
   assert.equal(t.health.status, 'degraded');
-  assert.equal(t.health.open, 2);
+  assert.equal(t.alerts.open, 2);
   assert.deepEqual(
-    t.health.newest.map((a) => [a.title, a.claimedBy, a.status, a.endUsersAffected, a.impact, a.url]),
+    t.alerts.newest.map((a) => [a.title, a.claimedBy, a.status, a.endUsersAffected, a.impact, a.url]),
     [
       ['Slow answers', 'Kari', 'in progress', true, null, null],
       ['Index refresh failed', null, 'open', false, 'the nightly index is a day old', null],
@@ -50,7 +51,7 @@ test('a source of the contract: health with its newest three alerts, usage by fi
     ],
   );
   // The hour still running (09:00) is left out; the rest in order.
-  assert.deepEqual(t.usage.hours.map((h) => h.count), [30, 40]);
+  assert.deepEqual(t.usage.series.map((s) => [s.name, s.hours.map((h) => h.count), s.last.count, s.total]), [['questions', [30, 40], 40, 70]]);
 });
 
 test('what is not the contract is said, not shown', () => {
@@ -62,7 +63,7 @@ test('what is not the contract is said, not shown', () => {
 
 test('with no open count, the alerts not done are counted; names and links are capped and checked', () => {
   const t = parse(JSON.stringify({ version: 1, health: { url: 'ftp://x', alerts: { newest: [{ title: 'a' }, { title: 'b', status: 'done' }] } } }), now);
-  assert.equal(t.health.open, 1);
+  assert.equal(t.alerts.open, 1);
   assert.equal(t.health.url, null);
   assert.equal(t.health.title, 'health');
 });
@@ -70,10 +71,96 @@ test('with no open count, the alerts not done are counted; names and links are c
 test('the count says what it counts, and the oldest of them as an age; advisories apart', () => {
   const alerts = { open: 2, openLabel: 'unmarked', oldestOpenAt: '2026-12-08T08:00:00Z', advisories: 3, newest: [{ title: 'a', status: 'unmarked' }] };
   const t = parse(JSON.stringify({ version: 1, health: { alerts } }), now);
-  assert.deepEqual([t.health.open, t.health.openLabel, t.health.oldest, t.health.advisories, t.health.newest[0].status], [2, 'unmarked', '7 d', 3, 'unmarked']);
+  assert.deepEqual([t.alerts.open, t.alerts.openLabel, t.alerts.oldest, t.alerts.advisories, t.alerts.newest[0].status], [2, 'unmarked', '7 d', 3, 'unmarked']);
   const plain = parse(JSON.stringify({ version: 1, health: { alerts: { advisories: -1 } } }), now);
-  assert.deepEqual([plain.health.openLabel, plain.health.oldest, plain.health.advisories], ['open', null, 0]);
+  assert.deepEqual([plain.alerts.openLabel, plain.alerts.oldest, plain.alerts.advisories], ['open', null, 0]);
   assert.deepEqual([ago(30 * 60000), ago(5 * 3600000 + 1), ago(36 * 3600000), ago(-5)], ['30 min', '5 h', '1 d', '0 min']);
+});
+
+test('several series, each with its latest full hour and its sum; an hour not known is not none', () => {
+  const at = (h) => new Date(Date.parse('2026-12-15T00:00:00Z') + h * 3600000).toISOString();
+  const hours = Array.from({ length: 30 }, (_, i) => ({ hour: at(i - 21), count: 1 }));
+  const t = parse(
+    JSON.stringify({
+      version: 1,
+      usage: {
+        series: [
+          { name: 'a', hours },
+          { name: 'b', hours: [{ hour: at(7), count: 4 }, { hour: at(8), count: null }] },
+          { name: 'c', hours: [{ hour: at(3), count: 0 }] },
+          { name: 'd', hours: [{ hour: at(8), count: null }] },
+          { hours },
+          { name: 'e' },
+        ],
+      },
+    }),
+    now,
+  );
+  assert.deepEqual(
+    t.usage.series.map((s) => [s.name, s.hours.length, s.last?.count, s.total, s.unknown, s.old]),
+    [
+      ['a', 24, 1, 24, 0, false],
+      ['b', 2, null, 4, 1, false],
+      // Its last hour ended over three hours ago.
+      ['c', 1, 0, 0, 0, true],
+      ['d', 1, null, null, 1, false],
+      ['e', 0, undefined, null, 0, false],
+    ],
+  );
+});
+
+test('health in parts: a level in the source own words, and one read too long ago is marked', () => {
+  const parts = [
+    { name: 'search', status: 'ok', level: 'operational', at: '2026-12-15T09:36:00Z' },
+    { name: 'index', status: 'down', at: '2026-12-15T09:20:00Z' },
+    { name: 'mail', status: 'purple', level: 'no data' },
+    { status: 'ok' },
+  ];
+  const t = parse(JSON.stringify({ version: 1, note: ' login has run out ', health: { parts } }), now);
+  assert.equal(t.note, 'login has run out');
+  assert.deepEqual(
+    t.health.parts.map((p) => [p.name, p.status, p.level, p.old]),
+    [
+      ['search', 'ok', 'operational', false],
+      ['index', 'down', 'down', true],
+      ['mail', null, 'no data', false],
+    ],
+  );
+  assert.equal(t.alerts, undefined);
+});
+
+test('alerts read apart stand in for the source own, beside its health and usage', () => {
+  const source = parse(JSON.stringify({ version: 1, health: { status: 'ok', alerts: { open: 9 } }, usage: { hours: [] } }), now);
+  const slack = parse(JSON.stringify({ version: 1, health: { title: 'alerts', summary: '4 this week', url: 'https://example.com/a', alerts: { open: 1, openLabel: 'unmarked' } } }), now);
+  const t = merge(source, slack);
+  assert.equal(t.health.status, 'ok');
+  assert.ok(t.usage);
+  assert.deepEqual([t.alerts.title, t.alerts.open, t.alerts.summary, t.alerts.url], ['alerts', 1, '4 this week', 'https://example.com/a']);
+  assert.equal(merge(source, null), source);
+  // Not read yet, and no dashboard source at all.
+  const none = merge(null, { health: { title: 'alerts', summary: 'not read yet', url: null } });
+  assert.deepEqual([none.health, none.alerts.open, none.alerts.newest, none.alerts.summary], [undefined, 0, [], 'not read yet']);
+});
+
+test('a command source: its answer kept whole, the last one left when it fails', async () => {
+  assert.deepEqual(sourceOf({ command: ['/bin/x', '--y'] }, '/s'), { command: ['/bin/x', '--y'], everyMs: 300000 });
+  assert.equal(sourceOf({ command: ['/bin/x'], everyMinutes: 2 }, '/s').everyMs, 120000);
+  for (const bad of [{}, { command: 'x' }, { command: [] }, { command: ['x'] }, { command: ['/x', 1] }]) assert.match(sourceOf(bad, '/s').error, /absolute path/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiles-source-'));
+  try {
+    const file = path.join(dir, 'dashboard.json');
+    const sh = (script, timeout) => runSource(['/bin/sh', '-c', script], file, timeout);
+    assert.equal(await sh(`echo '{"version":1,"note":"first"}'`), null);
+    assert.equal(parse(fs.readFileSync(file, 'utf8')).note, 'first');
+    assert.equal(await sh('echo secret >&2; exit 3'), 'the command failed (exit 3)');
+    assert.match(await sh('echo hello'), /answer: not JSON/);
+    assert.equal(await sh('sleep 5', 100), 'the command took over 0 s');
+    assert.equal(await runSource(['/no/such/thing'], file), 'the command could not run (ENOENT)');
+    assert.equal(parse(fs.readFileSync(file, 'utf8')).note, 'first');
+    assert.deepEqual(fs.readdirSync(dir), ['dashboard.json']);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 });
 
 test('the source setting: a file in the state dir or absolute, an http(s) URL, or nothing', () => {

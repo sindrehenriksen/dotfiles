@@ -17,8 +17,8 @@
 // A narrower window keeps the stage at its third and gives the cards what
 // is left, down to a card column of 30% of the window (320 to 620 px);
 // under 760 px wide the cards take a narrow column, and under 520 px none,
-// the stage the whole width. The tile area takes 18% of the height under
-// the stage (140 to 220 px), and none in a window under 600 px high, where
+// the stage the whole width. The tile area takes 22% of the height under
+// the stage (150 to 260 px), and none in a window under 600 px high, where
 // every row goes to the stage.
 //
 // `split` moves the line between the stage and the cards from there, by
@@ -30,7 +30,7 @@
 const PAD = 10; // main's padding left and right, and the gap between
 const EDGE = 15; // the margins left and right of a window placed on two thirds of a screen
 
-const tilesFor = (height) => (height < 600 ? 0 : Math.min(220, Math.max(140, Math.round(height * 0.18))));
+const tilesFor = (height) => (height < 600 ? 0 : Math.min(260, Math.max(150, Math.round(height * 0.22))));
 
 export function layout({ width, height, screen, split = 0 }) {
   if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles: tilesFor(height) };

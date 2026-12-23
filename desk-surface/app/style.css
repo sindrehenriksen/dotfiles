@@ -44,27 +44,37 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #all-list .ar.on { background: #2f353d; color: var(--fg); }
 #all-list .ar.on mark { background: #e0b050; color: #000; }
 
-/* The tile area: the dashboard's tiles side by side, the seats' line under. */
+/* The tile area: the usage charts side by side over the lines for health and
+   alerts, which keep their height, and the seats' line under. */
 #tiles { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-#tiles .row { flex: 1; min-height: 0; display: flex; gap: 6px; }
-.tile { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.tile.quiet { flex: 1 1 auto; background: none; border: none; }
-.tile .one, .alert { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile { flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.tile.quiet { background: none; border: none; }
 .tile a { color: var(--fg); cursor: pointer; text-decoration: underline dotted; }
 .tile a.out { color: var(--dim); text-decoration: none; }
 .tile a:hover { color: var(--typing); }
+.charts { container-type: size; flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 24px; padding-bottom: 4px; }
+.chart { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.chart .name, .figs, .tile .line, .alert { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.figs { display: flex; align-items: baseline; gap: 14px; margin-bottom: 5px; }
+.fig b { font-size: 17px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.tile .line { display: flex; align-items: baseline; gap: 14px; }
+.tile .line > * { flex: none; }
+.tile .line > .dim, .tile .line > .bad { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tile .line .st { margin-left: auto; }
+.alert { padding-left: 1em; }
 .health { padding: 0 5px; border-radius: 4px; font-size: 11px; }
-.health.ok { background: #24412c; }
 .health.degraded { background: #4a3d1b; color: var(--ask); }
 .health.down { background: #4a1f1f; color: var(--stopped); }
-.alert.done { opacity: 0.6; }
-.alert.impact { padding-left: 2em; }
+.some { color: var(--ask); }
 .hurt { color: var(--stopped); font-weight: 600; }
 .bad { color: var(--stopped); }
-.bars { flex: 1; min-height: 20px; display: flex; align-items: flex-end; gap: 2px; }
+.bars { flex: 1; min-height: 12px; display: flex; align-items: flex-end; gap: 2px; border-bottom: 1px solid var(--line); }
 .bars i { flex: 1; background: #3d6f8f; border-radius: 1px 1px 0 0; }
 .bars i:last-child { background: var(--typing); }
+.bars i.unknown { align-self: stretch; background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 5px); }
 .axis { display: flex; justify-content: space-between; font-size: 11px; }
+/* With several alerts listed in a low window, the bars get the axis' row. */
+@container (max-height: 80px) { .axis { display: none; } }
 .seats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px var(--font); }
 .seats .sep { color: var(--line); }
 
