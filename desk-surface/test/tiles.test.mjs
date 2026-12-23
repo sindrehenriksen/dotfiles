@@ -273,3 +273,9 @@ test("model windows are off unless claude-model-limits exists: off, the reading 
   assert.deepEqual(seatModels('/r.json', now, { env, read }).map((m) => m.name), ['Fable']);
   assert.deepEqual(reads, ['/r.json']);
 });
+
+test('an alert that affects end users is listed ahead of newer ones', () => {
+  const newest = ['a', 'b', 'c', 'd'].map((title) => ({ title, status: 'open', endUsersAffected: title === 'd' }));
+  const t = parse(JSON.stringify({ version: 1, health: { alerts: { newest } } }));
+  assert.deepEqual(t.alerts.newest.map((x) => x.title), ['d', 'a', 'b']);
+});

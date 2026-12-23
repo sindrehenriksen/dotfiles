@@ -24,7 +24,8 @@
 //         "openLabel": "open",            what to call them ("unmarked" from Slack)
 //         "oldestOpenAt": "…",            the oldest of them, shown as its age
 //         "advisories": 1,                notices to read, apart from the alerts
-//         "newest": [                     newest first; those not done show, up to three
+//         "newest": [                     newest first; those not done show, up to three,
+//                                         any that affect end users ahead
 //           { "at": "…", "title": "…", "claimedBy": "a name" | null,
 //             "status": "open" | "unmarked" | "looking" | "in progress" | "done" | "live",
 //             "endUsersAffected": true,
@@ -100,7 +101,8 @@ function alertsOf(a, now) {
     openLabel: text(a.openLabel, 20) ?? 'open',
     oldest: time(a.oldestOpenAt) == null ? null : ago(now - time(a.oldestOpenAt)),
     advisories: count(a.advisories) ?? 0,
-    newest: newest.slice(0, 3),
+    // Those that reach end users first: a low window shows only one.
+    newest: newest.sort((x, y) => y.endUsersAffected - x.endUsersAffected).slice(0, 3),
   };
 }
 

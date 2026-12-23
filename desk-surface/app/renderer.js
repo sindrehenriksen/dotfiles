@@ -307,7 +307,7 @@ function alertLines(a) {
     return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="what"><span class="dim">${bits}</span> ${hurt}${title}</span>${rest}</div>`;
   });
   const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}`;
-  const more = a.open > rows.length && rows.length ? `<span class="dim newest">newest ${rows.length} below</span>` : '';
+  const more = a.open > rows.length && rows.length ? `<span class="dim newest">${rows.length} shown</span>` : '';
   const advisories = a.advisories ? `<span class="dim">${a.advisories} ${a.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
   const summary = a.summary && !a.open ? `<span class="dim">${esc(a.summary)}</span>` : '';
   return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;

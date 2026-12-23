@@ -67,7 +67,7 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 .chart .name, .line, .alert .what { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The latest hour and the sum, a divider between. What each was before wraps
    under its number, out of sight, where the cell has no room for all of it. */
-.figs { flex: none; display: grid; grid-template-columns: 1fr 1fr; margin: 2px 0 8px; }
+.figs { flex: none; display: grid; grid-template-columns: 1fr 1fr; margin: 4px 0 8px; }
 .fig { min-width: 0; padding-right: 6px; white-space: nowrap; }
 .fig + .fig { border-left: 1px solid var(--line); padding: 0 0 0 10px; }
 .of { font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
