@@ -67,8 +67,7 @@ desk_brief_prepare() {
 	local queued
 	queued="$(_desk_brief_queued_file "$run")"
 	[ -z "$queued" ] || rm -f "$queued"
-	rm -rf
- "$run/inputs" "$run/instructions"
+	rm -rf "$run/inputs" "$run/instructions"
 	rm -f "$run/brief.pending" "$run/brief.sent" "$run/brief-message.txt" "$run/judgement.json" "$run/judgement.draft.json" "$run/notes-diff.md"
 	mkdir -p "$run/inputs" "$run/instructions"
 

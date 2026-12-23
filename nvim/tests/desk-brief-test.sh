@@ -531,8 +531,10 @@ assert_eq "nothing was sent, and the run counts as sent" "$before no yes" \
 	"$(sent_n) $([ -e "$Q/brief.pending" ] && echo yes || echo no) $([ -e "$Q/brief.sent" ] && echo yes || echo no)"
 queue_run 2026-11-10
 assert_eq "a later slot queues nothing more" "1" "$(waiting | wc -l | tr -d ' ')"
+touch "$Q/inputs/left-from-before.md"
 queue_run 2026-11-10 --rerun
 assert_eq "a rerun replaces the waiting one" "1" "$(waiting | wc -l | tr -d ' ')"
+assert_true "and starts from clean inputs" "$([ ! -e "$Q/inputs/left-from-before.md" ] && [ -f "$Q/run.json" ] && echo true || echo false)"
 mkdir -p "$ROOT/runs-queue/byhand-2026-11-10"
 touch -t 202611101200 "$Q/run.json"
 echo '{"window_end": "2026-11-10T20:00:00Z"}' > "$ROOT/runs-queue/byhand-2026-11-10/judgement.json"
