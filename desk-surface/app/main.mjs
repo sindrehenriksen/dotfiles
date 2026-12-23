@@ -1091,7 +1091,7 @@ ipcMain.on('card-sizes', (_e, m) => {
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
-  // A card's chevron: open or close it, or pin the card typed into.
+  // A card's pin: open or close it, or pin the card typed into.
   if (kind === 'fold') {
     update(desk.apply(d, { type: 'fold', place }));
     log('fold', { place, open: desk.isOpen(d, desk.idAt(d, place)) });

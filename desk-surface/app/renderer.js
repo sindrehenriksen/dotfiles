@@ -1072,20 +1072,19 @@ function draftStart(text) {
   return (lines[0] ?? '') + (lines.length > 1 ? ' …' : '');
 }
 
-// A card's chevron, at the end of its head (lib/desk.mjs, toggleOpen): an
-// open card closes, a closed one opens, the typing staying where it is, and
-// the card typed into is pinned or unpinned, as Opt + N does there. Solid (▼) is pinned open,
-// hollow (▽) the card typed into while unpinned, open only while the
-// typing is in it. Shown while the pointer is over the card, and always on
-// a pinned card and the card typed into. A pinned card shows its head alone
-// while another takes the column (lib/desk.mjs, taking), still marked
-// pinned. The second stage's is pinned by being it, and a click ends it.
+// A card's pin, at the end of its head (lib/desk.mjs, toggleOpen): a click
+// pins the card, which opens it, or unpins it, which closes it unless the
+// typing is in it. Filled is pinned, an outline not. Shown while the pointer
+// is over the card, and always on a pinned card and the card typed into. A
+// pinned card shows its head alone while another takes the column
+// (lib/desk.mjs, taking), still marked pinned. The second stage's is pinned
+// by being it, and a click ends it.
+const PIN_SVG = '<svg viewBox="0 0 16 16"><path d="M4.5 1.5h7v1.4l-1.2.9v3.4l2.2 2.1v1.5h-9V9.3l2.2-2.1V3.8l-1.2-.9z"/><path d="M8 10.8v4.4"/></svg>';
 function foldMark(place, open, chosen, typing, second) {
   const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
   const folded = chosen && !open && !typing;
-  const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card has the column: click to unpin' : open ? 'open: click to close' : 'closed: click to open';
-  const mark = typing && !chosen ? '▽' : open || chosen ? '▼' : '▶';
-  return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${mark}</span>`;
+  const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card has the column: click to unpin' : chosen ? 'pinned: click to unpin and close' : open ? 'open: click to close' : 'closed: click to pin it open';
+  return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${PIN_SVG}</span>`;
 }
 
 // A pin, an unpin or a close by its key (lib/desk.mjs, pinNote), said in

@@ -152,7 +152,7 @@ test('a card opens and closes by its slot, and stays open with its session throu
   assert.deepEqual(d.open, []);
 });
 
-test('the staged terminal has no pin: the chevron and Caps + Return leave it as it is, and say so', () => {
+test('the staged terminal has no pin: the pin and Caps + Return leave it as it is, and say so', () => {
   const d = desk(['a', 'b', 'c'], 'a');
   const folded = apply(d, { type: 'fold', place: 1 });
   assert.deepEqual([folded.open, folded.stage, folded.typing], [[], 'a', null]);
@@ -205,7 +205,7 @@ test('Opt + N types into that terminal, its card open while typed into; on the s
   assert.equal(apply(d, { type: 'open', place: 7 }).said, 'nothing in place 7');
 });
 
-test('a chevron opens a card not typed into, pinned, or closes it, the typing staying where it is', () => {
+test('a pin opens a card not typed into, pinned, or closes it, the typing staying where it is', () => {
   let d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b' };
   d = apply(d, { type: 'fold', place: 3 });
   assert.deepEqual([d.open, d.typing, d.pinNote], [['c'], 'b', { id: 'c', what: 'pinned' }]);
@@ -288,16 +288,41 @@ test('Cmd + Return on the stage takes the card typed into last, the typing stayi
   assert.match(ended.said, /not running/);
 });
 
-test('with a second stage, Ctrl + Tab only goes back and forth; from another card, to a stage', () => {
-  let d = { ...desk(['a', 'b', 'c', 'e'], 'a'), second: 'c' };
+test('with a second stage and no other card pinned, Ctrl + Tab goes between the stages', () => {
+  const d = { ...desk(['a', 'b', 'c', 'e'], 'a'), second: 'c' };
   for (const dir of [1, -1]) {
     assert.equal(step(d, dir).typing, 'c');
     assert.equal(step({ ...d, typing: 'c' }, dir).typing, null);
   }
-  assert.equal(step({ ...d, typing: 'e' }, 1).typing, 'c');
-  assert.equal(step({ ...d, typing: 'e' }, -1).typing, null);
   // One that cannot take typing leaves Ctrl + Tab the other cards.
   assert.equal(step(d, 1, ['c']).typing, 'b');
+});
+
+test('with a second stage, Ctrl + Tab goes round the stage and the pinned cards, each becoming the second stage', () => {
+  const d = { ...desk(['a', 'b', 'c', 'e', 'f'], 'a'), second: 'c', open: ['f', 'b', 'a'] };
+  const round = (from, dir, skip) => {
+    const seen = [];
+    for (let x = from, i = 0; i < 5; i++) {
+      x = apply(x, { type: 'cycle', dir, skip });
+      assert.equal(x.stage, 'a');
+      assert.deepEqual(opens(x), [x.second]);
+      seen.push([x.typing, x.second].join(' '));
+    }
+    return seen;
+  };
+  // c was not pinned but for being the second stage; it stays in the round.
+  assert.deepEqual(round(d, 1), ['b b', 'c c', 'f f', ' f', 'b b']);
+  assert.deepEqual(round(d, -1), ['f f', 'c c', 'b b', ' b', 'f f']);
+  assert.deepEqual(round({ ...d, typing: 'c' }, 1, ['f']), [' c', 'b b', 'c c', ' c', 'b b']);
+  // From another card, pinned or not: the next or previous pinned card by place, never the stage.
+  for (const [typing, next, previous] of [['b', 'c', 'f'], ['e', 'f', 'c'], ['f', 'b', 'c']]) {
+    for (const [dir, to] of [[1, next], [-1, previous]]) {
+      const x = step({ ...d, typing }, dir);
+      assert.deepEqual([x.typing, x.second, x.stage], [to, to, 'a']);
+    }
+  }
+  // With only the second stage pinned, both go there.
+  for (const dir of [1, -1]) assert.equal(step({ ...d, open: [], typing: 'e' }, dir).typing, 'c');
 });
 
 test('a card typed into opens beside the second stage, and closes once the typing leaves', () => {
@@ -306,7 +331,7 @@ test('a card typed into opens beside the second stage, and closes once the typin
   d = apply(d, { type: 'open', place: 4 });
   assert.deepEqual([d.second, d.typing, opens(d)], ['c', 'e', ['c', 'e']]);
   assert.equal(alone(d, 'c'), false);
-  assert.deepEqual(opens(apply(d, { type: 'cycle', dir: 1 })), ['c']);
+  assert.deepEqual(opens(apply(d, { type: 'untype' })), ['c']);
   // Pinned meanwhile, it says it opens later; Cmd + Return there makes it the second stage.
   const pinned = apply(d, { type: 'pin' });
   assert.deepEqual([pinned.open, pinned.second, pinned.pinNote.what], [['e'], 'c', 'pinned-folded']);
@@ -321,7 +346,7 @@ test('unpinning the second stage ends it, and its card closes once the typing is
     assert.deepEqual([off.second, off.open, off.typing, off.pinNote], [null, ['b'], 'c', { id: 'c', what: 'unpinned' }], a.type);
     assert.deepEqual(opens(apply(off, { type: 'untype' })), ['b']);
   }
-  // From the stage, by Caps + Return or its chevron: closed at once.
+  // From the stage, by Caps + Return or its pin: closed at once.
   const away = { ...d, typing: null, back: 'b' };
   for (const a of [{ type: 'pin' }, { type: 'fold', place: 3 }]) {
     const off = apply(away, a);
@@ -402,7 +427,7 @@ test('a card with the whole column is not sized; beside another it is', () => {
   assert.equal(apply({ ...d, typing: 'b' }, { type: 'height', dir: 1 }).heights.b, 1);
 });
 
-test('a pinned card folded by the review is still pinned: the chevron closes it, and it opens again once the review ends', () => {
+test('a pinned card folded by the review is still pinned: the pin closes it, and it opens again once the review ends', () => {
   let d = { ...desk(['a', 'b', 'n'], 'a'), open: ['b'], typing: 'n', reviewing: ['n'] };
   assert.equal(isOpen(d, 'b'), false);
   assert.equal(isOpen({ ...d, reviewing: [] }, 'b'), true);

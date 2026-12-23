@@ -14,15 +14,16 @@
 //     stage: id | null
 //     moving: bool              a move waits for the place to go to
 //     open:  [id, ...]          cards the owner pinned open (Opt + N, the
-//                               chevron, Caps + Return, a message sent
+//                               pin, Caps + Return, a message sent
 //                               from the card, a new terminal): kept open
 //                               until unpinned; saved
 //     typing: id | null         the card typed into: its terminal takes the
 //                               typing while the stage keeps showing what
 //                               it showed; staging anything ends it
 //     second: id | null         the second stage: its card takes the column
-//                               (taking) and Ctrl + Tab goes back and forth
-//                               between it and the stage, until it is ended
+//                               (taking) and Ctrl + Tab goes round the stage
+//                               and the pinned cards, each becoming it in
+//                               turn (step), until it is ended
 //                               (toggleSecond, an unpin) or its terminal is
 //                               gone; never the staged one; saved
 //     onSecond: bool            of the two stages, the second one had the
@@ -279,20 +280,23 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
 // terminal as the window shows them, the stage first and then the cards
 // (cardsInOrder), as a click on its card would; nothing is staged and
-// nothing moves. With a second stage that can take typing, only back and
-// forth between the two; from any other card, on to the second one or
-// back to the stage.
+// nothing moves. With a second stage that can take typing, the round is the
+// stage and the pinned cards, each becoming the second stage as the typing
+// reaches it. The one before is kept pinned, so the round comes back to it.
+// From another card, beside the two stages, it goes to the next or previous
+// pinned card by place, never to the stage.
 export function step(d, dir, skip = []) {
-  const two = secondOf(d);
-  if (two != null && !skip.includes(two)) {
-    const to = d.typing == null ? two : d.typing === two || dir < 0 ? null : two;
-    return { ...d, typing: to, moving: false };
-  }
-  const order = [...(held(d).includes(d.stage) ? [d.stage] : []), ...cardsInOrder(d, skip)];
+  const second = secondOf(d);
+  const two = second != null && !skip.includes(second) ? second : null;
+  const beside = two != null && d.typing != null && d.typing !== two;
+  const cards = cardsInOrder(d, skip).filter((id) => two == null || id === two || id === d.typing || d.open.includes(id));
+  const order = [...(!beside && held(d).includes(d.stage) ? [d.stage] : []), ...cards];
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
   const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
-  return { ...d, typing: next === d.stage ? null : next, moving: false };
+  const to = next === d.stage ? null : next;
+  const turned = two != null && to != null && to !== two ? { second: to, open: d.open.includes(two) ? d.open : [...d.open, two] } : {};
+  return { ...d, ...turned, typing: to, moving: false };
 }
 
 // The terminal typed in: the card typed into, else the staged one. The
@@ -409,7 +413,7 @@ export function toggleSecond(d, { last = null, skip = [] } = {}) {
   if (id == null) return { ...d, said: 'Cmd + Return makes a card typed into a second stage; type into one first' };
   const place = placeOfId(d, id);
   if (skip.includes(id)) return { ...d, said: `place ${place} is not running: no second stage` };
-  return { ...d, second: id, said: `second stage: place ${place} · Ctrl + Tab goes back and forth · Cmd + Return ends it` };
+  return { ...d, second: id, said: `second stage: place ${place} · Ctrl + (Shift +) Tab goes round the stage and the pinned cards · Cmd + Return ends it` };
 }
 
 // The second stage unpinned: it ends, and its card is no longer pinned, so
@@ -423,7 +427,7 @@ function unpinSecond(d) {
 // takes the column once the typing leaves this one, that it opens after.
 const pinWord = (d, id) => (isOpen({ ...d, typing: null }, id) ? 'pinned' : 'pinned-folded');
 
-// A card's chevron: the card at `place` opens, pinned, or closes, which
+// A card's pin: the card at `place` opens, pinned, or closes, which
 // drops a height given it. On the card typed into, which is open while
 // typed into, it pins or unpins (togglePin): closing that card would send
 // the typing elsewhere, out of the terminal being worked in. The staged
