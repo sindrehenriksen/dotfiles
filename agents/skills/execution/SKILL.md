@@ -178,7 +178,7 @@ Where that lands today is reasoning from the provider's own scores (read 2026-12
 - **Opus 5.6** is the strong tier: sessions, orchestrators and facilitators, an algorithm that still has to be worked out, and the judgement subagents nothing mechanical checks (a review, a critic or audience read, a design, a debugging that has to find the cause).
 - **Fable 5.2** is not used: it scores below Opus 5.6 at twice the price.
 
-**Effort is medium by default**, on Sonnet and Opus alike. A well-specified job gets `effort: "medium"` on the Agent call (forks ignore it); judgement-heavy or open work keeps at least the session's level. Step up to high for deep design, gnarly debugging, an adversarial or security review, or work that comes back thin; Opus gains little from it on coding, more on broader work. When a review sends the same work back twice, step Opus up to high, then to max. A persisted setting tops out at xhigh, so `max` is a per-session choice.
+**Effort is medium by default**, on Sonnet and Opus alike. A well-specified job gets `effort: "medium"` on the Agent call (forks ignore it); judgement-heavy or open work keeps at least the session's level. Step up to high for deep design, gnarly debugging, an adversarial or security review, or work that comes back thin; Opus gains little from it on coding, more on broader work. When a review sends the same work back twice, move it from Sonnet to Opus, or step Opus up to high, then to max. A persisted setting tops out at xhigh, so `max` is a per-session choice.
 
 No worker waits: at a wait it hands back and a Haiku or Sonnet watcher takes it, and one paused past its prompt cache is replaced by a fresh worker briefed from disk.
 
