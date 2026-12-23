@@ -30,6 +30,13 @@ report the list with what each did. Tap everything that
 looks tappable, and read every string as someone who was not in the
 room.
 
+**Walk it as someone in particular.** Take a role the product has, with
+a task and what they already know (someone booking their first
+appointment, on their phone), and do the task start to finish. Where
+roles see different things, walk each. This is a cheap first pass, and
+it doesn't replace a person: for a new surface or a changed flow,
+suggest who could be asked to walk through it, and what to watch for.
+
 **Judge the whole screen, not the lines that changed.** Look at each
 screen the change lands on, in every state it can reach. A screen that
 took a line from each of several rounds can be right line by line and
