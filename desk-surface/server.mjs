@@ -151,7 +151,26 @@ fs.mkdirSync(ordersDir, { mode: 0o700 });
 const draftsDir = path.join(dir, 'drafts');
 // Those no record waits on, left by a server that died before it could.
 for (const id of fs.existsSync(draftsDir) ? fs.readdirSync(draftsDir) : []) if (!records[id]?.kept && !records[id]?.whole) drafts.drop(path.join(draftsDir, id));
-const saveRecords = () => restore.save(dir, records);
+const restoreFile = path.join(dir, 'restore.json');
+const savedNow = () => fs.statSync(restoreFile, { throwIfNoEntry: false })?.mtimeMs ?? null;
+let savedAt = savedNow();
+let unsaved = false;
+// Returns whether the records are on disk. A failed write (a full disk) is
+// logged and tried again with the next save or tick, and never ends the
+// server. A server on its way out leaves the file alone once the next one
+// has written it.
+function saveRecords(opts) {
+  try {
+    if (exiting === true && savedNow() !== savedAt) return false;
+    restore.save(dir, records, opts);
+    savedAt = savedNow();
+    unsaved = false;
+  } catch (e) {
+    unsaved = true;
+    logError('records-not-saved', e);
+  }
+  return !unsaved;
+}
 // A sign of life, so that what a later server finds stopped says when it
 // last ran: before the machine started, or since (lib/comeback.mjs).
 const aliveFile = path.join(dir, 'alive.json');
@@ -160,7 +179,13 @@ let lastAlive = null;
 try {
   lastAlive = JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at ?? null;
 } catch {}
-const writeAlive = () => fs.writeFileSync(aliveFile, JSON.stringify({ at: Date.now() }) + '\n', { mode: 0o600 });
+function writeAlive(fields = {}) {
+  try {
+    restore.writeWhole(aliveFile, JSON.stringify({ at: Date.now(), ...fields }) + '\n');
+  } catch (e) {
+    logError('alive-not-saved', e);
+  }
+}
 const bootedAt = () => Date.now() - os.uptime() * 1000;
 const notesFile = editors.notesFile(dir);
 const hooksDir = path.join(dir, 'hooks');
@@ -945,7 +970,7 @@ async function tick() {
     rec.unsentAt = Date.now();
     changed = true;
   }
-  if (changed) saveRecords();
+  if (changed || unsaved) saveRecords();
 }
 
 // Which terminals run an editor on a file (lib/editor.mjs): a shell's
@@ -1259,7 +1284,11 @@ function accountBatch() {
 // Keeps the window's line of what a restore brought back and what it lost.
 function tell(results, before) {
   account = { at: Date.now(), line: restore.account(results, before) };
-  fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
+  try {
+    restore.writeWhole(accountFile, JSON.stringify(account) + '\n');
+  } catch (e) {
+    logError('account-not-saved', e);
+  }
   return account;
 }
 
@@ -2253,11 +2282,9 @@ async function exitGracefully(why) {
   exiting = true;
   log('server-exit', { pid: process.pid, why });
   // The window starts a new server as soon as this one stops answering, so
-  // the records are saved before that, and again after the wait only if
-  // the new server has not written them since.
+  // the records are saved before that; from then on only while the new
+  // server has not written them (saveRecords).
   saveRecords();
-  const file = path.join(dir, 'restore.json');
-  const savedAt = fs.statSync(file).mtimeMs;
   control?.close();
   const busy = [...sessions.values()].map((s) => s.queue);
   const wait = async () => {
@@ -2266,7 +2293,7 @@ async function exitGracefully(why) {
     await Promise.all(inflight.values());
   };
   await Promise.race([wait(), sleep(restarts.EXIT_WAIT_MS)]);
-  if (fs.statSync(file).mtimeMs === savedAt) saveRecords();
+  saveRecords();
   h.socket.end();
   setTimeout(() => process.exit(0), 50);
 }

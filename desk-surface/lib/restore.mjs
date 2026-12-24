@@ -66,14 +66,21 @@ export function load(dir) {
   }
 }
 
-// Written whole and renamed into place, so a kill mid-write leaves the
-// previous version, never half a file.
-export function save(dir, sessions) {
-  const file = path.join(dir, 'restore.json');
+// Written whole and renamed into place, so a kill mid-write or a full disk
+// leaves the previous version, never half a file. `sync` waits until it is
+// on the disk itself, for what must outlive the machine going down.
+export function writeWhole(file, text, { sync = false } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ sessions }, null, 1) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, { mode: 0o600, flush: sync });
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 }
+
+export const save = (dir, sessions, opts) => writeWhole(path.join(dir, 'restore.json'), JSON.stringify({ sessions }, null, 1) + '\n', opts);
 
 // A record of a Claude Code session; one from before kinds were kept is one.
 export const isClaude = (rec) => (rec?.kind ?? 'claude') === 'claude';
