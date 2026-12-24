@@ -1254,7 +1254,10 @@ ipcMain.on('drop', (_e, m) => {
 });
 
 ipcMain.on('note', (_e, { event, fields }) => {
-  const kept = pageNote(event, fields);
+  // 'picture-odd' has 'card-shown''s fields. Said here rather than in
+  // lib/log.mjs, which is the holder's code too: a change to it asks for a
+  // restart of every session.
+  const kept = pageNote(event === 'picture-odd' ? 'card-shown' : event, fields);
   if (kept) log(event, kept);
 });
 

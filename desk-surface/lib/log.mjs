@@ -61,7 +61,6 @@ const NOTE_FIELDS = {
   wheel: ['events', 'ticks', 'deltaY', 'maxDeltaY', 'wheelDeltaY', 'deltaMode', 'rows', 'as', 'on', 'cell', 'dpr'],
   'card-blank': ['id', 'why', 'size', 'want', 'buffer', 'baseY', 'viewportY', 'cursorY', 'text', 'drawn', 'rowEls', 'paused', 'sync', 'hold', 'fresh', 'termH', 'viewH', 'shown'],
   'card-shown': ['id', 'why'],
-  'picture-odd': ['id', 'why'],
 };
 const NOTE_WORDS = new Set(['as', 'on', 'id', 'why', 'size', 'want', 'buffer']);
 const noteValue = (k, v) => typeof v === 'number' || typeof v === 'boolean' || (NOTE_WORDS.has(k) && typeof v === 'string' && /^[\w.-]{1,40}$/.test(v));
