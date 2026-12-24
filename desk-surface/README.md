@@ -301,7 +301,7 @@ The source is JSON, every field optional but `version`:
 
 A trial. Cmd + o covers the terminals with the work under way, by topic, wherever its parts live: a session, GitHub, Jira, Slack, mail. A topic has one state: for the owner if any part is, else moving, else waiting, else live. What is for the owner shows whole; the other parts share a line, and a click on the topic's name or on "+3 more" shows each whole. Topics stand under their product, or all together by deadline. In both, those for the owner lead, the soonest deadline first.
 
-Nothing typed, pasted or dropped reaches a terminal while it is up. The window's other keys show the terminals again and then do what they always do. The exceptions are Ctrl + &, which only toggles the key strip, and Caps + h/t/n/s, which moves to the next window. A click on a part opens its link, or stages its session when it has none. The top line counts topics, and the parts that have stopped. It names every session that is asking something now; its topics have the same "?".
+Nothing typed, pasted or dropped reaches a terminal while it is up. The window's other keys show the terminals again and then do what they always do. The exceptions are Ctrl + &, which only toggles the key strip, and Caps + h/t/n/s, which moves to the next window. A click on a part opens its link, or stages its session when it has none. The top line counts parts by state, those that have stopped apart from the moving. It names every session that is asking something now; its topics have the same "?".
 
 The rows come from a file that a session keeps, `overview` in `<dir>/settings.json` (absolute, or relative to `<dir>`). While the view is up, a change shows within a second.
 

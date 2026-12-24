@@ -67,6 +67,16 @@ test('a heading says its state, and a card with one part marks it once', () => {
   assert.equal(h.match(/<i class="waiting"/g).length, 2, 'in the top line and on the part');
 });
 
+test('the top line counts the parts the page shows', () => {
+  const h = html([
+    { state: 'you', title: 'a', topic: 'T' },
+    { state: 'you', title: 'b', topic: 'T' },
+    { state: 'live', title: 'c', topic: 'T' },
+  ]);
+  assert.match(h, /<b>2<\/b> for you/);
+  assert.match(h, /<b>1<\/b> went live/);
+});
+
 test('dates are given as dates, since the page may be opened much later', () => {
   const h = html([
     { state: 'you', title: 'a', due: '2026-12-15T18:00' },

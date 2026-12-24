@@ -186,12 +186,13 @@ export function runs(name, cards) {
 // Whether a row the file calls moving has no session running to move it.
 export const isStill = (r, cards) => r.state === 'moving' && !!r.session && runs(r.session, cards).running === false;
 
-// Topics by state, a wholly stopped one in none of them; `stopped` counts
-// parts, wherever they are.
+// The topics' parts by state, those that stopped in `stopped` and not among
+// the moving.
 export function counts(all) {
   const n = { you: 0, moving: 0, waiting: 0, live: 0, stopped: 0 };
   for (const t of all) {
-    if (!t.still) n[t.state]++;
+    for (const r of [...t.yours, ...t.rest]) n[r.state]++;
+    n.moving -= t.stopped;
     n.stopped += t.stopped;
   }
   return n;
@@ -255,18 +256,16 @@ export const cantUse = (count) => `${count} ${count === 1 ? 'thing' : 'things'} 
 
 export const liveLabel = (at, now, day = dayWords) => `went live ${day(at, now)}`;
 
-// The topics counted by state for the top line, each { state, n, words }.
-// `at` is when the rows were true.
-export function tally(all, rows, at, now, day) {
+// The top line's counts, each { state, n, words }. `at` is when the rows were
+// true.
+export function tally(all, at, now, day) {
   const c = counts(all);
   const list = [
     { state: 'you', n: c.you, words: 'for you' },
     { state: 'moving', n: c.moving, words: 'moving' },
     { state: 'waiting', n: c.waiting, words: 'waiting for something else' },
   ];
-  // Most of what is live is part of a topic with more to do: "0 live" would
-  // say that nothing is.
-  if (rows.some((r) => r.state === 'live')) list.push({ state: 'live', n: c.live || null, words: liveLabel(at, now, day) });
+  if (c.live) list.push({ state: 'live', n: c.live, words: liveLabel(at, now, day) });
   return list;
 }
 

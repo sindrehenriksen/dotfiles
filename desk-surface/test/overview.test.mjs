@@ -253,7 +253,7 @@ test('a stopped part leads the rest whatever else has a deadline, which stays th
   assert.equal(t.due.at, new Date(2026, 11, 16, 23, 59, 59).getTime());
 });
 
-test('the stopped are counted by part, in a topic for the owner too', () => {
+test('the stopped are counted apart, in a topic for the owner too', () => {
   const cards = [card('rig')];
   const all = of(
     [
@@ -283,11 +283,11 @@ test('a session that asks marks each topic it has a part in, once', () => {
   assert.deepEqual(all.map((t) => t.asking), [['rig'], []]);
 });
 
-test('the states are counted by topic, a stopped one not among the moving', () => {
+test('the states are counted by part, a stopped one not among the moving', () => {
   const cards = [card('rig')];
   assert.deepEqual(counts(of(rows, cards)), { you: 3, moving: 0, waiting: 2, live: 1, stopped: 1 });
   assert.equal(counts(of(rows)).moving, 1);
-  assert.deepEqual(counts(of([{ state: 'you', title: 'a', topic: 'T' }, { state: 'live', title: 'b', topic: 't' }])), { you: 1, moving: 0, waiting: 0, live: 0, stopped: 0 });
+  assert.deepEqual(counts(of([{ state: 'you', title: 'a', topic: 'T' }, { state: 'live', title: 'b', topic: 't' }, { state: 'you', title: 'c', topic: 'T' }])), { you: 2, moving: 0, waiting: 0, live: 1, stopped: 0 });
 });
 
 test('only http and https links open', () => {

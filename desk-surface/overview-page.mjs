@@ -75,8 +75,8 @@ function head(data, now) {
 // time (`mtime`).
 export function page(data, now = Date.now()) {
   const all = lib.topics(data.rows, []);
-  const counts = lib.tally(all, data.rows, lib.freshness(data, now).at, now, lib.dateWords)
-    .map((c) => `<li class="${c.state}">${mark(c.state)}${c.n == null ? '' : `<b>${c.n}</b> `}${esc(c.words)}</li>`)
+  const counts = lib.tally(all, lib.freshness(data, now).at, now, lib.dateWords)
+    .map((c) => `<li class="${c.state}">${mark(c.state)}<b>${c.n}</b> ${esc(c.words)}</li>`)
     .join('');
   const problems = data.problems.length ? `<details class="problems"><summary>${esc(lib.cantUse(data.problems.length))}</summary><ul>${data.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>` : '';
   const groups = lib.arrange(all, lib.GROUPINGS[0].by).map((g) => `<h2>${esc(g.name)}</h2>${g.topics.map((t) => topic(t, now)).join('\n')}`);

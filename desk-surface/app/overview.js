@@ -109,8 +109,8 @@
     const all = lib.topics(data.rows, list);
     const c = lib.counts(all);
     // The counts are also the key to the marks.
-    const count = (state, n, words, more = '') => `<span class="${state}"><i class="${state}"></i>${n == null ? '' : `<b>${n}</b> `}${esc(words)}${more}</span>`;
-    const counts = lib.tally(all, data.rows, age.at, now).map(({ state, n, words }) =>
+    const count = (state, n, words, more = '') => `<span class="${state}"><i class="${state}"></i><b>${n}</b> ${esc(words)}${more}</span>`;
+    const counts = lib.tally(all, age.at, now).map(({ state, n, words }) =>
       state === 'moving'
         ? count(state, n, age.old ? `${words} then` : words, c.stopped ? `<span class="still">, ${lib.stoppedWords(c.stopped)}</span>` : '')
         : count(state, n, words),
