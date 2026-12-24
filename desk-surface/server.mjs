@@ -1424,6 +1424,7 @@ const draftLost = (rec) => (rec.unsent ? drafts.lost(rec.unsent, drafts.find(rec
 const TAKE_MS = 2500;
 const ORDER_MS = 5000;
 const LATE_MS = 15000;
+const REDRAWN_MS = 3000;
 async function draftOrder(s, what, text = '') {
   const order = path.join(ordersDir, s.id);
   const end = (ext) => `${order}${ext}`;
@@ -1446,8 +1447,9 @@ async function draftOrder(s, what, text = '') {
     }
   }
   log('draft-order', { id: s.id, what, ms: Date.now() - t, taken: got != null });
-  // The box is drawn again once the editor has ended.
-  for (let i = 0; i < 40; i++) {
+  // The box is drawn again once the editor has ended, on a loaded machine a
+  // while after; a quiet pty is read at once, so the wait is here.
+  for (const until = Date.now() + REDRAWN_MS; Date.now() < until; await sleep(50)) {
     const c = claude.classify(await settle(s, 60, 200));
     if (c.box || c.cut) break;
   }
