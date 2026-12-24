@@ -237,6 +237,85 @@ out=$(jq -n --arg t "$C/projects/p/$sid.jsonl" --arg s "$sid" --arg cwd "$R" '{s
 check "agents: lists only the one still out from this process" '[[ $out == *"have not reported back (1;"* && $out == *"  run  agent run"* && $out != *"agent done"* && $out != *"agent old"* ]]'
 rm "$C/sessions/$$.json"
 
+# The central session's extra block: which other sessions are live and what
+# suggestions wait, for the session the desk config names (or one that took
+# over from it), and nothing for any other.
+unset DESK_CONFIG
+export CLAUDE_SESSION_ALIASES="$R/aliases.json"
+mkdir -p "$R/central/bin"
+CB="$R/central/bin"
+NOW=$(date +%s)
+{
+    for spec in "alpha:busy:120" "beta:idle:7200" "me:busy:5" "gamma:idle:400000"; do
+        IFS=: read -r n s a <<<"$spec"
+        jq -nc --arg n "$n" --arg s "$s" --argjson t "$((NOW - a))" '{id:("id-"+$n),name:$n,status:$s,live:true,last_activity:$t}'
+    done
+    jq -nc '{id:"id-ended",name:"ended",status:"ended",live:false,last_activity:1}'
+} >"$R/central/sessions.ndjson"
+printf '#!/bin/sh\ncat "%s/central/sessions.ndjson"\n' "$R" >"$CB/session-status.sh"
+printf '#!/bin/sh\nprintf "s1\\tnotes.md\\tfirst headline\\ns2\\tnotes.md\\tsecond headline (deferred)\\n"\n' >"$CB/desk-propose"
+chmod +x "$CB"/*
+printf '{"central_session":"id-me"}\n' >"$R/central/config.json"
+printf '{"central_session":"id-old"}\n' >"$R/central/config-old.json"
+printf '{"central_session":"id-other"}\n' >"$R/central/config-other.json"
+printf '{"aliases":{"id-old":{"id":"id-mid","kind":"renewed"},"id-mid":{"id":"id-me","kind":"moved"}}}\n' >"$R/aliases.json"
+cstate() { # <session id> [env assignments...]
+    local sid=$1
+    shift
+    jq -n --arg s "$sid" --arg cwd "$R" '{session_id:$s,cwd:$cwd}' | env HOME="$R" PATH="$CB:$PATH" "$@" "$STATE"
+}
+
+plain=$(cstate id-me DESK_CONFIG="$R/central/none.json")
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: the session the config names gets the block" '[[ $out == *"Other live sessions (3):"* && $out == *"Notes suggestions waiting (2):"* ]]'
+check "central: sessions are one line each, newest first, with status and time since activity" '[[ $out == *$'"'"'\n  alpha  busy, last active 2m ago\n  beta  idle, last active 2h ago\n  gamma  idle, last active 4d ago'"'"'* ]]'
+check "central: leaves out itself and sessions that have ended" '[[ $out != *"  me  "* && $out != *"ended"* ]]'
+check "central: the suggestions are headlines, without ids or files" '[[ $out == *$'"'"'\n  first headline\n  second headline (deferred)'"'"'* && $out != *"s1"* && $out != *"notes.md"* ]]'
+out2=$(cstate id-x DESK_CONFIG="$R/central/config.json")
+check "central: another session sees nothing of it, no line more than without a config" '[[ $out2 != *"Other live sessions"* && $out2 != *"Notes suggestions"* && $(wc -l <<<"$out2") = $(wc -l <<<"$plain") ]]'
+out=$(cstate id-me DESK_CONFIG="$R/central/config-other.json")
+check "central: a config naming another session gives nothing" '[[ $out != *"Other live sessions"* ]]'
+out=$(cstate id-me DESK_CONFIG="$R/central/config-old.json")
+check "central: a session that took over from the one named counts" '[[ $out == *"Other live sessions (3):"* ]]'
+out=$(cstate id-mid DESK_CONFIG="$R/central/config-old.json")
+check "central: only the end of the alias chain counts" '[[ $out != *"Other live sessions"* ]]'
+out=$(cstate id-me DESK_CONFIG_DEFAULT="$R/central/config.json")
+check "central: with no DESK_CONFIG, the default path is read" '[[ $out == *"Other live sessions (3):"* ]]'
+out=$(cstate id-me DESK_CONFIG="$R/central/missing.json")
+check "central: an unreadable config gives nothing" '[[ $out != *"Other live sessions"* && $out == *"Worktrees"* ]]'
+
+{
+    for i in $(seq 1 15); do jq -nc --arg n "s$i" --argjson t "$((NOW - i * 60))" '{id:("id-"+$n),name:$n,status:"idle",live:true,last_activity:$t}'; done
+} >"$R/central/sessions.ndjson"
+seq 1 12 | sed 's/.*/s&\tf.md\theadline &/' >"$R/central/propose.txt"
+printf '#!/bin/sh\ncat "%s/central/propose.txt"\n' "$R" >"$CB/desk-propose"
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: long lists are cut, with how many more" '[[ $out == *"Other live sessions (15):"* && $out == *"  s10  idle"* && $out != *"  s11  idle"* && $out == *"  and 5 more (session-status.sh lists them)"* && $out == *"Notes suggestions waiting (12):"* && $out == *"  headline 8"* && $out != *"headline 9"* && $out == *"  and 4 more (desk-propose --list shows them)"* ]]'
+
+printf '#!/bin/sh\necho oops >&2\nexit 4\n' >"$CB/session-status.sh"
+printf '#!/bin/sh\nexit 0\n' >"$CB/desk-propose"
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: a failing part is one line saying it is unread, and the other part still prints" '[[ $out == *$'"'"'\nOther live sessions: not read (session-status.sh failed, exit 4: oops).\n'"'"'* && $out == *$'"'"'\nNotes suggestions waiting: none.'"'"'* ]]'
+printf '#!/bin/sh\nexit 0\n' >"$CB/session-status.sh"
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: a listing with nothing in it is unread, not zero sessions" '[[ $out == *$'"'"'\nOther live sessions: not read (session-status.sh printed nothing).\n'"'"'* ]]'
+printf '#!/bin/sh\necho '"'"'{"id":"0123456789ab","name":"","status":"idle","live":true}'"'"'\n' >"$CB/session-status.sh"
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: a session with no name goes by the start of its id" '[[ $out == *$'"'"'\n  01234567  idle'"'"'* ]]'
+printf '#!/bin/sh\necho not json\n' >"$CB/session-status.sh"
+printf '#!/bin/sh\necho no good >&2\nexit 2\n' >"$CB/desk-propose"
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json")
+check "central: output that cannot be read is unread too, a failing desk-propose likewise" '[[ $out == *$'"'"'\nOther live sessions: not read (unexpected output from session-status.sh).\n'"'"'* && $out == *$'"'"'\nNotes suggestions waiting: not read (desk-propose --list failed, exit 2: no good).'"'"'* ]]'
+
+printf '#!/bin/sh\necho "$$" >"%s/central/slow.pid"\nexec sleep 30\n' "$R" >"$CB/session-status.sh"
+printf '#!/bin/sh\nprintf "s1\\tnotes.md\\tfirst headline\\n"\n' >"$CB/desk-propose"
+start=$SECONDS
+out=$(cstate id-me DESK_CONFIG="$R/central/config.json" COMPACT_STATE_TIMEOUT=1)
+took=$((SECONDS - start))
+check "central: a part that times out is named as unread, the other part prints, and the hook is held to its limit" '[[ $out == *$'"'"'\nOther live sessions: not read in 1s.\n'"'"'* && $out == *"Notes suggestions waiting (1):"* && $took -le 3 ]]'
+sleep 0.2
+check "central: the timed-out part is killed" '! kill -0 "$(cat "$R/central/slow.pid")" 2>/dev/null'
+
 out=$(jq -n --arg cwd "$R/repo" --arg t "$T" '{hook_event_name:"SessionStart",source:"compact",cwd:$cwd,transcript_path:$t}' | HOME=$R CLAUDE_CONFIG_DIR="$R/no-skills" "$HOOK" session-start)
 check "session-start: opens by saying the session was compacted" '[ "$(head -1 <<<"$out")" = "This session was just compacted: the conversation above is a summary of it, not the conversation itself. For a specific the summary lacks, the full pre-compaction conversation is in its transcript, $T; search it with rg or jq rather than guess, and do not read the whole file into context." ]'
 check "session-start: appends the state block" '[[ $out == *"Current state, read from disk at"* && $out == *"Worktrees ("* ]]'

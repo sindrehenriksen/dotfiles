@@ -22,6 +22,15 @@
 #           stops. An agent is listed when its last launch or resume has no
 #           notification after it and happened in the current process (a
 #           process that exits takes its agents with it and records nothing).
+#   central The central session (the desk config's `central_session`, or the
+#           session that took over from it by an alias) also gets the other
+#           live sessions, one line each from session-status.sh with status
+#           and time since last activity, and the notes suggestions still
+#           waiting, their headlines from `desk-propose --list`. Each list is
+#           cut at a few lines with how many more there are. The config is
+#           $DESK_CONFIG, else the default path desk itself uses; any other
+#           session, or one with no config, sees none of this. A part that
+#           fails or times out is one line saying it is unread.
 #   COMPACT_STATE_COMMANDS
 #           A colon-separated list of executables (a leading `~/` expands),
 #           a workspace's own additions, mirroring COMPACT_HANDOFF_LAYERS.
@@ -243,6 +252,82 @@ process_started_at() {
     done
 }
 
+# Whether the session is the desk config's central session: the id it names,
+# or the one its alias chain (session-aliases.sh) ends at, which is how a
+# session that took over from it counts. The config is $DESK_CONFIG, else
+# the default path desk resolves (desk_resolve_config in desk-lib/common.sh).
+is_central() {
+    local session=$1 config central end lib
+    [ -n "$session" ] || return 1
+    config=${DESK_CONFIG:-}
+    [ -n "$config" ] || config=${DESK_CONFIG_DEFAULT:-${XDG_CONFIG_HOME:-$HOME/.config}/desk/config.json}
+    [ -r "$config" ] || return 1
+    central=$(jq -r '.central_session // empty' "$config" 2>/dev/null)
+    [ -n "$central" ] || return 1
+    [ "$central" = "$session" ] && return 0
+    lib="$(dirname "${BASH_SOURCE[0]}")/../desk-lib/session-aliases.sh"
+    [ -r "$lib" ] || return 1
+    # shellcheck source=../desk-lib/session-aliases.sh
+    source "$lib" || return 1
+    end=$(session_aliases_map | jq -r --arg c "$central" '.[$c] // empty' 2>/dev/null)
+    [ "$end" = "$session" ]
+}
+
+CENTRAL_SESSIONS_SHOWN=10
+CENTRAL_NOTES_SHOWN=8
+
+# The other live sessions, newest activity first. Prints one line when they
+# cannot be read.
+sessions_block() {
+    local session=$1 out err rc text
+    err="$JOBS/sessions.stderr"
+    out=$(session-status.sh 2>"$err") && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "Other live sessions: not read (session-status.sh failed, exit $rc$(head -1 "$err" | cut -c1-200 | sed 's/^./: &/'))."
+        return
+    fi
+    # The restored session is in every healthy listing, so nothing is a failure.
+    if [ -z "$out" ]; then
+        echo "Other live sessions: not read (session-status.sh printed nothing)."
+        return
+    fi
+    text=$(jq -rs --arg self "$session" --argjson now "$(date +%s)" --argjson max "$CENTRAL_SESSIONS_SHOWN" '
+        def ago: ($now - .) as $s
+            | if $s < 3600 then "\([$s / 60 | floor, 0] | max)m" elif $s < 172800 then "\($s / 3600 | floor)h" else "\($s / 86400 | floor)d" end;
+        [.[] | select(.live == true and .id != $self)] | sort_by(-(.last_activity // 0)) as $live
+        | "Other live sessions (\($live | length)):",
+          ($live[:$max][] | "  \(if (.name // "") == "" then .id[:8] else .name end)  \(.status // "unknown")"
+              + (if .last_activity then ", last active \(.last_activity | ago) ago" else "" end)),
+          (if ($live | length) > $max then "  and \($live | length - $max) more (session-status.sh lists them)" else empty end)
+    ' <<<"$out" 2>/dev/null) && [ -n "$text" ] || {
+        echo "Other live sessions: not read (unexpected output from session-status.sh)."
+        return
+    }
+    echo "$text"
+}
+
+# The notes suggestions still waiting, as headlines: `desk-propose --list`
+# prints id, file and headline per line, applying desk's own rules for what
+# still waits.
+notes_block() {
+    local out err rc n
+    err="$JOBS/notes.stderr"
+    out=$(desk-propose --list 2>"$err") && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "Notes suggestions waiting: not read (desk-propose --list failed, exit $rc$(head -1 "$err" | cut -c1-200 | sed 's/^./: &/'))."
+        return
+    fi
+    if [ -z "$out" ]; then
+        echo "Notes suggestions waiting: none."
+        return
+    fi
+    n=$(wc -l <<<"$out" | tr -d ' ')
+    echo "Notes suggestions waiting ($n):"
+    head -n "$CENTRAL_NOTES_SHOWN" <<<"$out" | awk -F'\t' '{ print "  " $3 }'
+    [ "$n" -gt "$CENTRAL_NOTES_SHOWN" ] && echo "  and $((n - CENTRAL_NOTES_SHOWN)) more (desk-propose --list shows them)"
+    return 0
+}
+
 agents_block() {
     local session=$1 transcript=$2
     if [ -z "$session" ]; then
@@ -371,14 +456,25 @@ main() {
 
     spawn agents agents_block "$session" "$transcript"
 
+    local central=0
+    if is_central "$session"; then
+        central=1
+        spawn sessions sessions_block "$session"
+        spawn notes notes_block
+    fi
+
     echo "Current state, read from disk at $(date +%H:%M) just now. Where the summary says otherwise, this is the one that is true:"
     git_block "$cwd" "$transcript"
 
-    reap "$DEADLINE" agents ${names[@]+"${names[@]}"}
+    reap "$DEADLINE" agents ${names[@]+"${names[@]}"} $([ "$central" -eq 1 ] && echo sessions notes)
     if [ -e "$JOBS/agents.rc" ]; then
         cat "$JOBS/agents.out"
     else
         echo "Background agents: not read in ${TIMEOUT}s."
+    fi
+    if [ "$central" -eq 1 ]; then
+        if [ -e "$JOBS/sessions.rc" ]; then cat "$JOBS/sessions.out"; else echo "Other live sessions: not read in ${TIMEOUT}s."; fi
+        if [ -e "$JOBS/notes.rc" ]; then cat "$JOBS/notes.out"; else echo "Notes suggestions waiting: not read in ${TIMEOUT}s."; fi
     fi
     local rc err
     for i in ${names[@]+"${!names[@]}"}; do
