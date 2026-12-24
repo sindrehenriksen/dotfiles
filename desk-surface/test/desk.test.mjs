@@ -555,7 +555,7 @@ test('a bell marks a card off the stage until it is staged, and a closed slot ta
 test('a mark goes once its card is seen: typed into, or open while the window is focused', () => {
   let d = rang(desk(['a', 'b', 'c', 'e'], 'a'), ['b', 'c', 'e']);
   assert.deepEqual(d.rung, ['b', 'c', 'e']);
-  // Switched to by a click, Caps + h/t/n/s or Opt + N, all of which type into it.
+  // Typed into, as by a click in its terminal, Caps + h/t/n/s or Opt + N.
   d = unmark(apply(d, { type: 'type', place: 2 }), { focused: true });
   assert.deepEqual(d.rung, ['c', 'e']);
   // Pinned open, it is seen while the window is focused, not while it is away.
@@ -612,7 +612,7 @@ test('a session is staged by id only when it holds a place', () => {
   assert.equal(stageId(d, 'zz'), d);
 });
 
-test('a clicked card takes the typing and the stage keeps its session; clicking the stage gives it back', () => {
+test('a card typed into takes the typing and the stage keeps its session; clicking the stage gives it back', () => {
   let d = desk(['a', 'b', 'notes'], 'a');
   d = apply(d, { type: 'type', place: 2 });
   assert.equal(d.typing, 'b');
@@ -625,7 +625,7 @@ test('a clicked card takes the typing and the stage keeps its session; clicking 
   assert.equal(apply(d, { type: 'type', place: 7 }).typing, null);
 });
 
-test('a click on the card typed into keeps the typing there, as a click on the stage keeps it on the stage', () => {
+test('typing into the card typed into again keeps the typing there, as a click on the stage keeps it on the stage', () => {
   // Place 1 staged, the card typed into below its entry, and the cards under
   // that, which took its room when a click in its screen used to end the
   // typing.

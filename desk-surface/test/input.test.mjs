@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget, isMouseReport } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget, cardClick, strayPress, isMouseReport } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -119,4 +119,27 @@ test('a click acts on the card its press started on; the second of a double clic
 test('a mouse report in any encoding is one; typing, keys and pastes are not', () => {
   for (const r of ['\x1b[<0;10;5M', '\x1b[<0;10;5m', '\x1b[<32;11;5M', '\x1b[32;10;5M', '\x1b[M #%']) assert.ok(isMouseReport(r), JSON.stringify(r));
   for (const r of ['a', '\r', '\x1b[A', '\x1b[<0;10;5Mrm -rf ~\r', '\x1b[200~text\x1b[201~', '']) assert.ok(!isMouseReport(r), JSON.stringify(r));
+});
+
+test('a click on a card puts it on the stage, but for its pin and the terminal an open card shows', () => {
+  const at = (x) => cardClick({ pin: false, head: false, open: false, ...x });
+  assert.equal(at({}), 'stage');
+  assert.equal(at({ head: true }), 'stage');
+  assert.equal(at({ open: true, head: true }), 'stage');
+  assert.equal(at({ open: true }), 'type');
+  assert.equal(at({ pin: true, head: true }), 'fold');
+  assert.equal(at({ pin: true, head: true, open: true }), 'fold');
+});
+
+test('the second press of a double click reaches nothing once the first has moved the cards', () => {
+  const at = (last, id = 'a', detail = 2) => strayPress({ detail, last, id });
+  assert.equal(at({ id: 'a', kind: 'stage' }), true);
+  assert.equal(at({ id: 'a', kind: 'stage' }, 'b'), true);
+  assert.equal(at({ id: 'a', kind: 'fold' }, 'b', 3), true);
+  // Typed into a card's terminal, the same card is pressed again to select there.
+  assert.equal(at({ id: 'a', kind: 'type' }), false);
+  assert.equal(at({ id: 'a', kind: 'type' }, 'b'), true);
+  // A first press, or one after a press that clicked nothing.
+  assert.equal(at({ id: 'a', kind: 'stage' }, 'a', 1), false);
+  assert.equal(at(null), false);
 });

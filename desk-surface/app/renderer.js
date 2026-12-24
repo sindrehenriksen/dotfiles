@@ -4,7 +4,7 @@
 // decides nothing: the desk (places, stage, open cards, the card typed into)
 // comes from the main process, and keys the window binds never reach this
 // page. Typing goes to the page terminal it is for, the staged one or the
-// one whose card was clicked, which encodes it for what runs there.
+// card typed into, which encodes it for what runs there.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -118,8 +118,9 @@ function termFor(id) {
   if (window.UnicodeGraphemesAddon) term.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   withLigatures(term);
   if (window.WebLinksAddon) term.loadAddon(new WebLinksAddon.WebLinksAddon((e, uri) => openLink(e, uri, 'text')));
-  // What the wheel sends goes its own way (wheel). A click on a card not
-  // typed into only types into it: its mouse reports go nowhere.
+  // What the wheel sends goes its own way (wheel). A click in a card's
+  // terminal while it is not typed into only types into it: its mouse
+  // reports go nowhere.
   term.onData((data) => {
     if (wheeling === id) return window.desk.wheelInput(id, data);
     if (id !== d.stage && id !== d.typing && input?.isMouseReport(data)) return;
@@ -555,8 +556,9 @@ function closeFind(refocus = true) {
 // Cmd + Shift + s: one box that searches every terminal's buffer as the
 // page holds it (a shell's scrollback, the screen of a program on the
 // alternate screen, as Cmd + F does), the matches grouped by terminal in
-// place order. Choosing one types into that terminal, as a click on its
-// card does, and opens Cmd + F there on that match, scrolled to it.
+// place order. Choosing one types into that terminal where it is (on the
+// stage when it is the staged one), and opens Cmd + F there on that match,
+// scrolled to it.
 let everywhere = null;
 let searchLib = null;
 import('../lib/search.mjs')
@@ -623,9 +625,9 @@ function markAll() {
   for (const el of $('all-list').querySelectorAll('.ar')) el.classList.toggle('on', Number(el.dataset.i) === everywhere?.at);
   $('all-list').querySelector('.ar.on')?.scrollIntoView({ block: 'nearest' });
 }
-// Types into the chosen match's terminal, as a click on its card does (on
-// the stage when it is the staged one); its find opens once the typing is
-// there (pendingFind, the desk's next word).
+// Types into the chosen match's terminal where it is (on the stage when it
+// is the staged one); its find opens once the typing is there (pendingFind,
+// the desk's next word).
 let pendingFind = null;
 function chooseAll(i) {
   const r = everywhere?.results[i];
@@ -813,7 +815,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
   const entries = [
     `Ctrl + ${kbd(strip.symbol)}: hide`,
     `Ctrl + ${N}: stage`,
-    `click a card: type there`,
+    `click a card: to the stage`,
     `${esc(stageKey)}: to the stage, again: back`,
     `Ctrl + (Shift +) Tab: next / previous`,
     `${esc(secondKey)}: second stage on / off`,
@@ -871,7 +873,7 @@ function droppedNote(id) {
   const x = d.drops?.[id];
   if (!x) return '';
   const what = [x.files && `${x.files} file${x.files > 1 ? 's' : ''}`, x.texts && 'text'].filter(Boolean).join(' and ');
-  return `<div class="t dropped"><span class="k">dropped in:</span> ${esc(what)} · click to type there</div>`;
+  return `<div class="t dropped"><span class="k">dropped in:</span> ${esc(what)} · click to go there</div>`;
 }
 
 // What a waiting move needs, and what the last step did, in words. Said in
@@ -1507,23 +1509,35 @@ function putCards(items) {
   return changed;
 }
 
-// A click on a card types into its terminal, and a click on the stage comes
-// back; one on the card typed into keeps the typing there (lib/desk.mjs,
-// type). A drag (a selection, in the card's text or its terminal) is no
-// click.
+// A click on a card puts its terminal on the stage, as Ctrl + its place
+// does, but in the terminal an open card shows, where it types
+// (lib/input.mjs, cardClick); a click on the stage comes back from a card. A drag (a
+// selection, in the card's text or its terminal) is no click.
 // It acts on the card the press started on (lib/input.mjs, clickTarget),
 // taken at the release rather than from the browser's click: a click
-// changes which card is typed into and the column's heights with it, so
+// changes what is staged or typed into and the column's heights with it, so
 // another card can slide under the pointer before the next press; and the
 // column is drawn anew whenever a card's text changes, which can replace
 // the element pressed before it is released.
 let pressed = null;
+// What the last click sent did: { id, kind }.
+let acted = null;
+// Ahead of the cards' terminals, which a stray press must not reach.
 $('places').addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return void (pressed = null);
   const el = e.target.closest('.card');
-  pressed = el && e.button === 0 ? { id: idAt(Number(el.dataset.place)), fold: !!e.target.closest('[data-fold]'), x: e.clientX, y: e.clientY } : null;
+  const id = el ? idAt(Number(el.dataset.place)) : null;
+  if (e.detail === 1) acted = null;
+  else if (input?.strayPress({ detail: e.detail, last: acted, id })) {
+    e.preventDefault();
+    e.stopPropagation();
+    return void (pressed = null);
+  }
+  const head = !!el && e.clientY <= (el.querySelector('.h')?.getBoundingClientRect().bottom ?? 0);
+  pressed = el ? { id, head, pin: !!e.target.closest('[data-fold]'), open: !!el.querySelector('.live'), x: e.clientX, y: e.clientY } : null;
   // A card's terminal takes its own presses, as the stage's does.
-  if (e.button === 0 && !e.target.closest('.term')) startSelect(e);
-});
+  if (!e.target.closest('.term')) startSelect(e);
+}, true);
 
 // Text in a card's own lines (its head, its last message) is selected by
 // hand; its terminal selects as the stage's does. The browser's own selection
@@ -1638,15 +1652,13 @@ $('places').addEventListener('mouseup', (e) => {
   pressed = null;
   const dragged = was && Math.abs(e.clientX - was.x) + Math.abs(e.clientY - was.y) >= 4;
   if (window.getSelection().toString() || dragged) return focusTyping();
-  const at = input ? input.clickTarget({ down: was, detail: e.detail }) : was;
-  const i = at ? d.slots.indexOf(at.id) : -1;
+  if (!input) return;
+  const down = input.clickTarget({ down: was, detail: e.detail });
+  const i = down ? d.slots.indexOf(down.id) : -1;
   if (i < 0) return;
-  const place = placeAt(i);
-  if (at.fold) {
-    window.desk.click(place, 'fold');
-    return focusTyping();
-  }
-  window.desk.click(place, 'type');
+  const kind = input.cardClick(down);
+  acted = { id: down.id, kind };
+  window.desk.click(placeAt(i), kind);
   focusTyping();
 });
 $('stage-wrap').addEventListener('mousedown', () => {

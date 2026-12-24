@@ -284,7 +284,7 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 
 // Ctrl+Tab and Ctrl+Shift+Tab: the typing goes to the next or previous
 // terminal as the window shows them, the stage first and then the cards
-// (cardsInOrder), as a click on its card would; nothing is staged and
+// (cardsInOrder), each typed into where it is; nothing is staged and
 // nothing moves. With a second stage that can take typing, the round is the
 // stage and the pinned cards, a pinned one opening beside the second stage
 // while it is typed into; the second stage stays the one it is. From an
@@ -349,10 +349,10 @@ export function cancel(d) {
 }
 
 // Typing into a card: its terminal takes what is typed, the stage shows
-// what it showed. A click anywhere on the card typed into keeps the typing
-// there, as a click on the stage keeps it on the stage; a click on the
-// stage or on the staged terminal's own card (the stage's) ends it, and so
-// does anything that stages a terminal.
+// what it showed. A click in the terminal of the card typed into keeps the
+// typing there, as a click on the stage keeps it on the stage; a click on
+// the stage or on the staged terminal's own card (the stage's) ends it,
+// and so does anything that stages a terminal.
 export function type(d, place) {
   const id = idAt(d, place);
   if (id == null || id === d.stage) return { ...d, typing: null };
@@ -479,9 +479,9 @@ function togglePin(d, id) {
   return { ...next, pinNote: { id, what: pinWord(next, id) } };
 }
 
-// Opt + N: the typing goes to place N's terminal, as a click on its card
-// does (type): its card opens while typed into, and the staged one takes
-// it on the stage. On the card already typed into, it pins or unpins.
+// Opt + N: the typing goes to place N's terminal where it is (type): its
+// card opens while typed into, and the staged one takes it on the stage. On
+// the card already typed into, it pins or unpins.
 export function goTo(d, place) {
   const id = idAt(d, place);
   if (id == null) return { ...d, said: `nothing in place ${place}` };

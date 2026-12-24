@@ -1,7 +1,7 @@
 // The window's own keys, read from Electron's `before-input-event` input
 // (`code` is KeyboardEvent.code: the physical key, whatever the layout makes
 // it type). Every other press goes on to the terminal on the stage,
-// or to the one whose card was clicked (lib/desk.mjs, typing).
+// or to the card typed into (lib/desk.mjs, typing).
 //
 // Places follow where the digits live on Programmer Dvorak, pressed without
 // Shift: place N is the key whose shifted character is N. Read off
@@ -31,10 +31,10 @@
 //                            layout picker, a combo enters the mode and one
 //                            plain key acts and leaves it. Esc cancels; any
 //                            other key cancels and does what it always does
-//   Opt + place key          type into that place's terminal, as a click
-//                            on its card does (the staged one on the
-//                            stage); on the card typed into, pin or unpin
-//                            it (lib/desk.mjs, goTo; action `open`).
+//   Opt + place key          type into that place's terminal where it is
+//                            (the staged one on the stage); on the card
+//                            typed into, pin or unpin it (lib/desk.mjs,
+//                            goTo; action `open`).
 //                            Taken here before the page, so from a
 //                            terminal too, and never typed into it
 //   Ctrl + & (Digit1)        show or hide the key strip

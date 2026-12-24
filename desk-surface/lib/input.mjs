@@ -1,7 +1,7 @@
 // What the page's terminals send where xterm.js, left to itself, does not do
 // what Ghostty does with the same gesture: Shift + Return in a Claude Code
 // session, how far a wheel or a trackpad scrolls, and what a drop types;
-// and which card a click in the card column is for.
+// and what a click in the card column does.
 // Pure, for the tests; the page loads it as a module (app/renderer.js), and
 // lib/update.mjs counts it as the page's code.
 
@@ -137,3 +137,21 @@ export function clickTarget({ down, detail = 1 }) {
   if (!down || detail > 1) return null;
   return down;
 }
+
+// What that click does (app/renderer.js): 'fold' on the card's pin; 'type',
+// into its terminal where it is, for a click below the head of a card showing
+// it (`open`); 'stage', as Ctrl + its place does, for any other: a closed
+// card, a stopped one, which has no terminal to show and which that brings
+// back, an open card's head. `head`: the press was on the head or above it.
+export function cardClick({ pin, head, open }) {
+  if (pin) return 'fold';
+  return open && !head ? 'type' : 'stage';
+}
+
+// Whether a press is a double click's second whose first click moved the
+// cards, so it may be over another one: such a press selects nothing and
+// reaches no terminal. `last`: what the first did, { id, kind }; `id`: the
+// card under the pointer now. Only typing into a card's terminal leaves that
+// card to be pressed again, as a double click that selects a word there does.
+export const strayPress = ({ detail, last, id }) => detail > 1 && !!last && (last.kind !== 'type' || last.id !== id);
+

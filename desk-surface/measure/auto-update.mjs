@@ -15,7 +15,7 @@
 //
 //   node measure/auto-update.mjs [--out runs/<name>]
 //
-// The window is clicked and typed into through its own input path
+// The window is typed into through its own input path
 // (main.mjs, --press), so the card typed into is the window's own state.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,9 +48,10 @@ const notesBefore = fs.readFileSync(notesFile, 'utf8');
 fs.mkdirSync(state, { recursive: true });
 const settings = (s) => fs.writeFileSync(path.join(state, 'settings.json'), JSON.stringify(s));
 settings({ autoRestart: false, autoUpdate: false });
-// Where the window was, as a move by hand saves it.
+// Where the window was, as a move by hand saves it; the notes in place 0,
+// for Opt + its key to type into their card.
 const BOUNDS = { x: 40, y: 50, width: 1200, height: 800 };
-fs.writeFileSync(path.join(state, 'desk.json'), JSON.stringify({ win: { bounds: BOUNDS, display: null } }));
+fs.writeFileSync(path.join(state, 'desk.json'), JSON.stringify({ v: 4, slots: [...ids, ...Array(9 - ids.length).fill(null), 'notes'], win: { bounds: BOUNDS, display: null } }));
 
 const { client, startServer } = await import(path.join(copy, 'lib', 'client.mjs'));
 const cli = (...args) => {
@@ -108,11 +109,11 @@ const shownBounds = () => events().filter((e) => e.event === 'window-shown').map
 const DRAFT = { s1: 'a draft on the stage', s2: 'a draft on a card' };
 for (const id of ids) await h.keys(id, DRAFT[id]);
 await h.until('notes', (_s, screen) => screen.lines.some((l) => l.includes('harbour office')), 30000);
-// The stage: s1. The notes' card is clicked and typed into, left in insert
+// The stage: s1. The notes' card is typed into, left in insert
 // mode mid-line, as the owner would leave a thought half written.
 const EDIT = 'unsaved thought from the check';
 const shot = path.join(root, 'shot-a.png');
-const args = [path.join(copy, 'app', 'main.mjs'), '--dir', state, '--shot', shot, '--placement', '--stage', 's1', '--wait', '5000', '--gap', '400', '--after', '70000', '--press', `Click:1010:640,Text:Go${EDIT}`];
+const args = [path.join(copy, 'app', 'main.mjs'), '--dir', state, '--shot', shot, '--placement', '--stage', 's1', '--wait', '5000', '--gap', '400', '--after', '70000', '--press', `Opt+Digit7,Text:Go${EDIT}`];
 win = spawn(path.join(copy, 'node_modules', '.bin', 'electron'), args, { stdio: ['ignore', 'pipe', 'pipe'] });
 let winOut = '';
 win.stdout.on('data', (d) => (winOut += d));
@@ -200,7 +201,7 @@ for (const pid of windowPids()) {
 }
 await sleep(1000);
 const shotB = path.join(root, 'shot-b.png');
-win = spawn(path.join(copy, 'node_modules', '.bin', 'electron'), [path.join(copy, 'app', 'main.mjs'), '--dir', state, '--shot', shotB, '--placement', '--stage', 's1', '--wait', '5000', '--after', '400000', '--press', 'Click:1010:640'], { stdio: 'ignore' });
+win = spawn(path.join(copy, 'node_modules', '.bin', 'electron'), [path.join(copy, 'app', 'main.mjs'), '--dir', state, '--shot', shotB, '--placement', '--stage', 's1', '--wait', '5000', '--after', '400000', '--press', 'Opt+Digit7'], { stdio: 'ignore' });
 const tB = Date.now();
 await waitFor(() => since(tB, 'stage').find((e) => e.typing === 'notes'), 30000);
 settings({ autoRestart: false, autoUpdate: true, autoUpdateQuietMinutes: 0.5 });

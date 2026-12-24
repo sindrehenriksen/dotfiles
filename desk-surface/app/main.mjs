@@ -611,11 +611,11 @@ function nowhere(c) {
   say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · click here to bring it back`);
 }
 
-// One of the window's keys, pressed (onInput) or sent by Hammerspoon
-// (capsKey, `via`).
+// One of the window's keys, pressed (onInput), sent by Hammerspoon (capsKey,
+// `via`) or done with the mouse in the card column.
 function act(a, via) {
-  // Opt + N types into that terminal as a click on its card does, and
-  // refuses one that cannot take typing as the click does (typeInto).
+  // Opt + N types into that terminal where it is, and refuses one that
+  // cannot take typing (typeInto).
   if (a.type === 'open' && desk.idAt(d, a.place) != null && desk.idAt(d, a.place) !== d.typing) {
     log('key', { action: 'open', place: a.place, via, stage: d.stage });
     return typeInto(a.place);
@@ -1135,6 +1135,9 @@ ipcMain.on('room', (_e, m) => {
 });
 
 ipcMain.on('click', (_e, { place, kind, at }) => {
+  // A card's click: Ctrl + its place, which brings a stopped one back, or
+  // into the terminal an open card shows.
+  if (kind === 'stage') act({ type: 'focus', place }, 'click');
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
   // The line over the stopped terminals, for all, or the stage, for its own.
@@ -1162,8 +1165,8 @@ ipcMain.on('click', (_e, { place, kind, at }) => {
   }
 });
 
-// A click on a card: its session takes the typing, or gives it back when it
-// had it. One without a pty to type into says so instead.
+// Typing into the card of `place` where it is: its session takes the typing,
+// and one without a pty to type into says so instead.
 function typeInto(place) {
   const id = desk.idAt(d, place);
   const c = lastCards.find((x) => x.id === id);
@@ -1195,8 +1198,8 @@ ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
 // A drop from the page (app/renderer.js): what Ghostty would type, already
 // encoded for the session dropped on, typed into it. On a card neither
 // staged nor typed into, its card says so and the typing stays where it
-// was: a drop from another app leaves the window unfocused, and the click
-// that comes next then types into that card rather than ending it. Logged
+// was: a drop from another app leaves the window unfocused, so what was
+// dropped waits in the card until a click stages it or types into it. Logged
 // by how many files, or characters of text, and where, never what.
 ipcMain.on('drop', (_e, m) => {
   usedAt = Date.now();
@@ -1279,7 +1282,7 @@ function createWindow() {
     backgroundColor: '#15181d',
     title: 'Desk',
     // The click that brings the window forward from another app also does
-    // what it does in the window (types into the card or the stage clicked),
+    // what it does in the window (the card or the stage clicked),
     // rather than only bringing it forward, which macOS does by default.
     acceptFirstMouse: true,
     webPreferences: {
