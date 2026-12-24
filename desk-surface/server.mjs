@@ -783,6 +783,18 @@ async function shellCard(s) {
   };
 }
 
+// Sessions being started, by restore.sessionKey, with their terminal's id:
+// taken in spawnSession in the same tick as its last look for a process on
+// them, and given up once the record says the terminal runs them, or the
+// start failed.
+const claims = new Map();
+// The other terminal here that has a session, or null (comeback.deskHas).
+function deskHas(key, id = null) {
+  const live = [...sessions.values()].filter((s) => !s.exited && s.kind === 'claude').map((s) => s.id);
+  return comeback.deskHas({ key, id, records, live: [...live, ...restarting], claims });
+}
+const placeOf = (id) => `the desk's terminal ${records[id]?.slot ?? restore.nameOf(records[id]) ?? id}`;
+
 // Which program a stopped session is running in, when a process still holds
 // it: { host } (null when it is none known), else null. Read at most every
 // few seconds, for the cards' polls.
@@ -790,6 +802,8 @@ const ELSEWHERE_MS = 3000;
 const elsewhereSeen = new Map();
 function elsewhereOf(rec, { fresh = false } = {}) {
   if (!restore.isClaude(rec) || !rec.seat) return null;
+  const twin = deskHas(restore.sessionKey(rec), rec.id);
+  if (twin) return { host: placeOf(twin) };
   const seen = elsewhereSeen.get(rec.id);
   if (!fresh && seen && Date.now() - seen.at < ELSEWHERE_MS) return seen.in;
   const pids = claude.runningOn(rec.seat, rec.sessionId);
@@ -1026,6 +1040,7 @@ async function checkEditors() {
 }
 
 function startedRecord(id, launch, meta) {
+  for (const [key, of] of claims) if (of === id) claims.delete(key);
   const kind = launch.kind === 'shell' || launch.kind === 'editor' ? launch.kind : 'claude';
   const sessionId = claude.sessionIdOf(launch.args || []);
   if (kind === 'claude' && !sessionId) return;
@@ -1084,9 +1099,24 @@ function exitReason(rec, exited) {
 // the editor that hands a draft over, which the owner's `claude` wrapper
 // passes on to a claude typed there; its hook file is emptied. A Claude Code session the desk starts gets the
 // plugin directly. The record keeps the launch as given.
+//
+// Every start goes through here, so this is where two on one transcript are
+// kept apart: the look and the claim are one tick, and the caller's
+// startedRecord ends the claim. One whose spawn got no answer keeps it, since
+// it may be running.
 async function spawnSession(launch) {
   let { args = [], env = process.env } = launch;
   const isClaude = launch.kind !== 'shell' && launch.kind !== 'editor' && !!claude.sessionIdOf(args);
+  if (exiting && !restarting.has(launch.id)) throw new Error('the desk is stopping');
+  const sid = isClaude ? claude.sessionIdOf(args) : null;
+  const key = restore.keyOf(env.CLAUDE_CONFIG_DIR, sid);
+  if (key) {
+    const other = claims.get(key) ?? deskHas(key, launch.id);
+    if (other) throw new Error(`session ${sid} is in ${placeOf(other)}; close it there first`);
+    const pids = claude.runningOn(env.CLAUDE_CONFIG_DIR, sid);
+    if (pids.length) throw new Error(`session ${sid} is still running (pid ${pids.join(', ')}); end it there first`);
+    claims.set(key, launch.id);
+  }
   fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
   env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir, DESK_SURFACE_EDITOR: editorScript };
   // One that is claude itself has no wrapper to set its editor.
@@ -1095,6 +1125,7 @@ async function spawnSession(launch) {
   const startingAt = Date.now();
   const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
   if (!r.ok) {
+    if (key) claims.delete(key);
     log('session-start-failed', { id: launch.id, error: r.error });
     throw new Error(r.error);
   }
@@ -1133,6 +1164,7 @@ async function restoreOne(rec, { waitMs = 60000, onAsks = null, hold = false } =
   const out = { id: rec.id, unsent: text };
   const live = sessions.get(rec.id);
   if (live && !live.exited) return { ...out, skipped: 'running' };
+  const wasClosed = rec.closed;
   // A session whose holder just went takes a few seconds to exit (started
   // through the shell, Claude Code outlives the shell the holder ran), so a
   // process on its transcript gets ten seconds to go; one still there runs
@@ -1143,6 +1175,9 @@ async function restoreOne(rec, { waitMs = 60000, onAsks = null, hold = false } =
     await new Promise((r) => setTimeout(r, 250));
     running = onIt();
   }
+  if (rec.closed !== wasClosed) return { ...out, refused: 'closed meanwhile' };
+  const twin = deskHas(restore.sessionKey(rec), rec.id);
+  if (twin) return { ...out, refused: `its session is in ${placeOf(twin)}` };
   if (running.length) return { ...out, refused: `still running as pid ${running.join(', ')}` };
   let real;
   try {
