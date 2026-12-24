@@ -534,7 +534,8 @@ function placeTerms() {
   focusTyping();
 }
 
-const focusTyping = () => (everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+// While the overview is up the focus is its own (app/overview.js).
+const focusTyping = () => (window.overviewFocus?.() ? null : everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
 
 // Cmd + F: find in the terminal typed into, the staged one or a card's,
 // the bar over the top right of that terminal. Enter finds the next match,
@@ -1621,17 +1622,25 @@ function putCards(items) {
 let pressed = null;
 // What the last click sent did: { id, kind }.
 let acted = null;
-// Ahead of the cards' terminals, which a stray press must not reach.
+// Ahead of everything a stray press must not reach: the cards, and the
+// terminals the overview was over.
+addEventListener(
+  'mousedown',
+  (e) => {
+    if (e.button !== 0) return;
+    if (e.detail === 1) return void (acted = null);
+    const el = e.target.closest?.('.card');
+    if (!input?.strayPress({ detail: e.detail, last: acted, id: el ? idAt(Number(el.dataset.place)) : null })) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pressed = null;
+  },
+  true,
+);
 $('places').addEventListener('mousedown', (e) => {
   if (e.button !== 0) return void (pressed = null);
   const el = e.target.closest('.card');
   const id = el ? idAt(Number(el.dataset.place)) : null;
-  if (e.detail === 1) acted = null;
-  else if (input?.strayPress({ detail: e.detail, last: acted, id })) {
-    e.preventDefault();
-    e.stopPropagation();
-    return void (pressed = null);
-  }
   const head = !!el && e.clientY <= (el.querySelector('.h')?.getBoundingClientRect().bottom ?? 0);
   pressed = el ? { id, head, pin: !!e.target.closest('[data-fold]'), open: !!el.querySelector('.live'), x: e.clientX, y: e.clientY } : null;
   // A press on a head is a click or a move of the card: it selects nothing,

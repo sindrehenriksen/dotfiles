@@ -139,6 +139,9 @@ test('the second press of a double click reaches nothing once the first has move
   // Typed into a card's terminal, the same card is pressed again to select there.
   assert.equal(at({ id: 'a', kind: 'type' }), false);
   assert.equal(at({ id: 'a', kind: 'type' }, 'b'), true);
+  // A session staged from the overview, which is gone: whatever is there now.
+  assert.equal(at({ id: 'a', kind: 'view' }), true);
+  assert.equal(at({ id: 'a', kind: 'view' }, null), true);
   // A first press, or one after a press that clicked nothing.
   assert.equal(at({ id: 'a', kind: 'stage' }, 'a', 1), false);
   assert.equal(at(null), false);

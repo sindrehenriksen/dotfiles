@@ -49,6 +49,8 @@
 //   Cmd + u, then h, then h  restart the holder too (update --holder), which
 //                            restarts every session; the second h confirms,
 //                            and with a session mid-turn a third is asked
+//   Cmd + o                  the overview over the stage and the cards, or back
+//                            (lib/overview-file.mjs)
 //   Cmd + t                  a new terminal, in the typed-in terminal's
 //                            folder, in the next free place; starts nothing
 //   Cmd + w, then Cmd + w    close the terminal typed in, ending what runs
@@ -96,6 +98,8 @@ export const HOLDER_KEY = 'h';
 // The close arms on the first press and acts on the same chord again.
 export const NEW_KEY = 't';
 export const CLOSE_KEY = 'w';
+// The overview, and back from it.
+export const OVERVIEW_KEY = 'o';
 // The pin key is a Caps chord, which comes from Hammerspoon rather than as a
 // press (app/main.mjs, capsKey). Named here for the strip and the stage's
 // head.
@@ -139,6 +143,7 @@ function bound(input, moving, armed) {
   if (cmd && ARM_KEYS[letter(input)]) return { type: 'arm', what: ARM_KEYS[letter(input)] };
   if (cmd && letter(input) === CLOSE_KEY) return { type: 'arm', what: 'close' };
   if (cmd && letter(input) === NEW_KEY) return { type: 'new' };
+  if (cmd && letter(input) === OVERVIEW_KEY) return { type: 'overview' };
   if (cmd && code === SECOND_KEY.code) return { type: 'second' };
   if (meta && shift && !ctrl && !opt && code === STAGE_KEY.code) return { type: 'swap' };
   if (isMoveKey(input)) return { type: 'move' };

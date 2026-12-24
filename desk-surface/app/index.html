@@ -7,6 +7,7 @@
 <title>Desk</title>
 <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="overview.css">
 </head>
 <body>
 <main>
@@ -16,6 +17,7 @@
   </section>
   <section id="tiles"></section>
   <aside id="places"></aside>
+  <section id="overview" aria-label="Overview" tabindex="-1" hidden></section>
 </main>
 <div id="account" hidden></div>
 <div id="tip" hidden></div>
@@ -27,11 +29,13 @@
   <div id="strip"></div>
   <div id="strip-off" hidden></div>
   <div id="status"></div>
+  <button id="overview-key" hidden>Overview <span class="k">Cmd + o</span></button>
 </footer>
 <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
 <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
 <script src="../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"></script>
 <script src="renderer.js"></script>
+<script src="overview.js"></script>
 </body>
 </html>

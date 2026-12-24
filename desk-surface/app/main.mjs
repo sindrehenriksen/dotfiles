@@ -29,7 +29,8 @@
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
 // click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
 // pointer moved there, Drag:x:y:x2:y2 a drag (:hold, not released), DblDrag:x:y:x2:y2 one by words), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
-// move, Drop:x:y:path|path files dropped there, Caps:key a Caps chord as
+// move, Drop:x:y:path|path files dropped there, Hold:Code:N a key held down
+// through N repeats, Caps:key a Caps chord as
 // Hammerspoon sends it (Caps:review) (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
 // (clipboardCheck); --copy copies as Cmd + c does, into a clipboard of its
@@ -56,6 +57,7 @@ import { logger, logFile, pageNote } from '../lib/log.mjs';
 import { hourCycle } from '../lib/clock.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
+import { overview } from '../lib/overview-file.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -115,7 +117,10 @@ if (!single) app.exit(0);
 app.on('second-instance', (_e, _argv, _cwd, extra) => {
   const a = extra?.argv ?? [];
   const i = a.indexOf('--stage');
-  if (i >= 0 && a[i + 1]) update(desk.stageId(d, a[i + 1]));
+  if (i >= 0 && a[i + 1]) {
+    view.close();
+    update(desk.stageId(d, a[i + 1]));
+  }
   front('second start');
 });
 
@@ -160,6 +165,7 @@ async function checkCode() {
   const set = readJson(path.join(dir, 'settings.json'));
   autoRestart = set?.autoRestart !== false;
   autoUpdate = set?.autoUpdate !== false;
+  view.check();
   const ping = server && (await server.request({ op: 'ping' }).catch(() => null));
   if (ping?.ok) {
     // A desk run from another checkout is `cli.mjs update`'s to explain.
@@ -306,6 +312,18 @@ function windowMoved() {
 
 const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.send(channel, msg);
 
+// The overview, over the stage and the cards (lib/overview-file.mjs). What
+// they show is seen again once it goes, as when the window is focused.
+const view = overview({ dir, toPage, log, keep: !(shot && opt.live), closed: () => update(d) });
+ipcMain.on('overview', (_e, m) => {
+  if (m?.do === 'focused') view.focused();
+  if (m?.do === 'close') view.close();
+  if (m?.do === 'toggle') act({ type: 'overview' }, 'click');
+  if (m?.do === 'group') view.group(m.by);
+  // A session's name: what Ctrl + its place does.
+  if (m?.do === 'stage' && d.slots.includes(m.id)) act({ type: 'focus', place: desk.placeOfId(d, m.id) }, 'overview');
+});
+
 // The screen the window is on, for the page's layout (app/layout.js); a
 // screenshot run's --screen WxH stands in for it.
 let screenSent = null;
@@ -410,7 +428,8 @@ let bellCounts = null;
 let stageUnseen = false;
 let shownBadge = '';
 
-const isFocused = () => !!win && !win.isDestroyed() && win.isFocused();
+// Whether what the stage and the open cards show is seen.
+const isFocused = () => !!win && !win.isDestroyed() && win.isFocused() && !view.up;
 
 function onBells(ids) {
   const focused = isFocused();
@@ -579,7 +598,7 @@ function onInput(event, input) {
     updateLine();
   }
   const a = action(input, { moving: d.moving, armed: d.armed });
-  if (a && !a.pass) event.preventDefault();
+  if (a ? !a.pass : view.key(input)) event.preventDefault();
   // The page never sees an Esc taken here, and may have a drag to end.
   if (a?.type === 'cancel' && !a.pass) toPage('esc');
   if (a && a.type !== 'none') act(a);
@@ -616,6 +635,13 @@ function nowhere(c) {
 // One of the window's keys, pressed (onInput), sent by Hammerspoon (capsKey,
 // `via`) or done with the mouse in the card column.
 function act(a, via) {
+  if (a.type === 'overview') {
+    if (d.moving || d.armed) update(desk.apply(d, { type: 'cancel' }));
+    log('key', { action: 'overview', via });
+    return view.toggle();
+  }
+  // Any other key acts on terminals: they are shown again first.
+  if (a.type !== 'strip') view.close();
   // Opt + N types into that terminal where it is, and refuses one that
   // cannot take typing (typeInto).
   if (a.type === 'open' && desk.idAt(d, a.place) != null && desk.idAt(d, a.place) !== d.typing) {
@@ -677,6 +703,7 @@ function reviewing(cards) {
 // column. The editor says whether anything waits (lib/editor.mjs,
 // reviewVar): with nothing, the card says so and the notes stay open.
 function reviewKey() {
+  view.close();
   front('review');
   const id = notesEditor(lastCards);
   log('review-key', { to: id });
@@ -747,6 +774,8 @@ function capsKey(m) {
     return { ok: true, done: true };
   }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
+    // The overview is one pane: past it lies the next window.
+    if (view.up) return { ok: true, edge: true };
     const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown() });
     log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
@@ -962,6 +991,7 @@ function runUpdate({ holder = false } = {}) {
 function onAsk(a) {
   log('window-ask', { kind: a.kind, id: a.id });
   if (a.kind === 'show') {
+    view.close();
     update(desk.stageId(d, a.id));
     front('show');
   } else if (a.kind === 'front') front('asked');
@@ -1058,6 +1088,7 @@ ipcMain.on('input', (_e, { id, data }) => {
   if (isReport(data)) return;
   const focus = FOCUS.test(data);
   const mouse = isMouseReport(data);
+  if (view.shown && !focus) return dropped(id, data, 'the overview is up');
   if (!focus && !mouse && ahead.hold(data)) return;
   const target = id === d.stage || id === d.typing;
   if (!target && !focus && !(justLeft(id) && !mouse)) {
@@ -1327,6 +1358,7 @@ function createWindow() {
     sendScreen();
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
+    view.loaded();
     shownLine = null;
     updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a
@@ -1436,6 +1468,21 @@ async function press(spec) {
     const deltaY = -Number(dy);
     const precise = p === 'p';
     win.webContents.sendInputEvent({ type: 'mouseWheel', x: Number(x), y: Number(y), deltaX: 0, deltaY, wheelTicksY: precise ? deltaY / 40 : Math.sign(deltaY), hasPreciseScrollingDeltas: precise, canScroll: true });
+    return;
+  }
+  // Hold:Code:N, a key held down: its press, N repeats 30 ms apart as macOS
+  // sends them, and its release; Enter and Space with the character each
+  // press types, without which no button is pressed.
+  if (spec.startsWith('Hold:')) {
+    const [, code, n] = spec.split(':');
+    const keyCode = KEY_OF_CODE[code] ?? code;
+    const char = { Enter: '\r', Space: ' ' }[code];
+    for (let i = 0; i <= Number(n); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 30));
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers: i ? ['isAutoRepeat'] : [] });
+      if (char) win.webContents.sendInputEvent({ type: 'char', keyCode: char, modifiers: i ? ['isAutoRepeat'] : [] });
+    }
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode });
     return;
   }
   if (spec.startsWith('Text:')) {

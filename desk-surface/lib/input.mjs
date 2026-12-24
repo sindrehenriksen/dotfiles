@@ -148,10 +148,11 @@ export function cardClick({ pin, head, open }) {
   return open && !head ? 'type' : 'stage';
 }
 
-// Whether a press is a double click's second whose first click moved the
-// cards, so it may be over another one: such a press selects nothing and
-// reaches no terminal. `last`: what the first did, { id, kind }; `id`: the
-// card under the pointer now. Only typing into a card's terminal leaves that
+// Whether a press is a double click's second whose first click moved what
+// is under the pointer (the cards, or the overview gone from over them), so
+// it may be over something else: such a press selects nothing and reaches no
+// terminal. `last`: what the first did, { id, kind }; `id`: the card under
+// the pointer now. Only typing into a card's terminal leaves that
 // card to be pressed again, as a double click that selects a word there does.
 export const strayPress = ({ detail, last, id }) => detail > 1 && !!last && (last.kind !== 'type' || last.id !== id);
 
