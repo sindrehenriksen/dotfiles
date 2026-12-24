@@ -13,13 +13,17 @@
 // (editor); the draft of a session that never sent a message; a turn, a
 // permission prompt, a question, a queued message and a background subagent,
 // each refused until agreed to, then restarted over, the transcript going
-// on; and the same draft after a lost holder.
+// on; the previews of pasted pictures over a restart with Cmd + r in a window
+// (previews); and the same draft after a lost holder.
 //
 //   node measure/draft-restart.mjs [--out runs/<name>] [--only images,loss,...]
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { client, startServer } from '../lib/client.mjs';
+import { connect } from '../lib/ndjson.mjs';
 import { claudeArgsOf } from '../lib/launch.mjs';
 import { imageDir } from '../lib/draft.mjs';
 import { logFile } from '../lib/log.mjs';
@@ -372,6 +376,69 @@ const parts = {
     await sleep(1500);
     const said = await lastMessage('d1');
     check('images: the model sees them', /green\W+red\W+blue/i.test(said), said);
+  },
+  // The previews of pasted pictures (terminalImages, lib/images.mjs), over a
+  // draft with images: a terminal opened with them off has them after Cmd +
+  // r, r in a window with the setting on, and not after one with it off; its
+  // shell keeps what the last restart set. Cmd + c in the search field is
+  // that field's. The pictures are handed from one server to the next.
+  async previews() {
+    await session('p1');
+    await imageDraft('p1');
+    await type('p1', NEWLINE);
+    await paste('p1', green);
+    const full = await box('p1');
+    // While it runs, a resume whose folder lost its trust meanwhile (any
+    // claude started on this machine sweeps it) is let in, through
+    // the holder, since the server drops keys during a restart.
+    const window = async (name, ...more) => {
+      let up = true;
+      const holder = await connect(path.join(stateDir, 'holder.sock'));
+      const trusting = (async () => {
+        while (up) {
+          const { state } = await h.read('p1', false);
+          if (state.trust) await holder.request({ op: 'write', id: 'p1', data: state.trust.selected === 'yes' ? '\r' : '\x1b[B' });
+          await sleep(400);
+        }
+      })();
+      const { stdout } = await promisify(execFile)(path.join(ROOT, 'node_modules', '.bin', 'electron'), [path.join(ROOT, 'app', 'main.mjs'), '--dir', stateDir, '--shot', path.join(ev.dir, name), '--size', '1500x900', '--screen', '1500x900', '--wait', '5000', '--frame-times', '500', ...more], { timeout: 240000 }).finally(() => (up = false));
+      await trusting;
+      holder.close();
+      return JSON.parse(stdout.trim().split('\n').at(-1));
+    };
+    const shown = ({ frames }) => ({ pictures: frames.pictures, missing: frames.missing });
+    const lastRestart = () => fs.readFileSync(logFile(stateDir), 'utf8').split('\n').filter((l) => /"event":"restart"/.test(l) && /"p1"/.test(l)).map((l) => JSON.parse(l)).at(-1);
+    const none = await window('previews-off.png');
+    check('previews: none with the setting off', !none.frames.pictures, shown(none));
+    for (const on of [true, false, true]) {
+      settings({ terminalImages: on });
+      const was = lastRestart()?.t;
+      const w = await window(`previews-restarted-${on ? 'on' : 'off'}.png`, '--press', 'Cmd+KeyR,KeyR', '--gap', '5000', '--after', '30000');
+      const said = lastRestart();
+      const after = await box('p1');
+      check(`previews: Cmd + r, r with the setting ${on ? 'on' : 'off'} restarts it, the draft back`, said?.t !== was && said?.outcome === 'restarted' && flat(after) === flat(full) && attachedAre('p1', after, [green, red, blue, green]), said?.why ?? after);
+      check(`previews: ${on ? 'shown' : 'none'} after it`, on ? w.frames.pictures > 0 && !w.frames.missing : !w.frames.pictures, shown(w));
+    }
+    const find = await window('previews-find.png', '--press', 'Cmd+KeyF,Text:ferry', '--copy');
+    check('previews: Cmd + c in the search field is not the match', find.copy.focus === 'INPUT' && find.copy.text === '', find.copy);
+    await c.call({ op: 'exit' }).catch(() => {});
+    c.close();
+    await sleep(1500);
+    const saved = path.join(stateDir, 'pictures.json');
+    check('previews: kept for the next server, for this user only', (fs.statSync(saved, { throwIfNoEntry: false })?.mode & 0o777) === 0o600);
+    await startServer(stateDir);
+    c = await client(stateDir);
+    h = harness(c);
+    check('previews: and gone once it has them', !fs.existsSync(saved));
+    await h.keys('p1', '\x15');
+    for (let i = 0; i < 60 && (await box('p1')) !== ''; i++) await h.keys('p1', '\x15').then(() => sleep(60));
+    await submit('p1', '/exit');
+    await sleep(5000);
+    await h.keys('p1', 'clear; echo "force $CLAUDE_CODE_FORCE_TERMINAL_IMAGES, thumbnails $CLAUDE_CODE_IMAGE_THUMBNAILS"\r');
+    await sleep(1500);
+    const { lines } = (await h.read('p1')).screen;
+    check('previews: the shell keeps the setting', lines.includes('force 1, thumbnails 1'), lines.filter(Boolean).slice(0, 6));
+    settings();
   },
   async paste() {
     await session('d2');

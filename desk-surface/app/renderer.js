@@ -86,6 +86,90 @@ import('../lib/input.mjs')
   .then((m) => (input = m))
   .catch((e) => ($('status').textContent = `input: ${e.message}`));
 
+// Pasted pictures (lib/images.mjs), read off each terminal's output and
+// drawn over the cells Claude Code keeps for them. Always read, whatever the
+// setting says: it decides whether a session sends them, and one started
+// while it was on goes on doing so.
+let images = null;
+const imagesLoaded = import('../lib/images.mjs')
+  .then((m) => (images = m))
+  .catch((e) => ($('status').textContent = `images: ${e.message}`));
+const oddSaid = new Set();
+function write(id, data, done) {
+  const t = terms.get(id);
+  if (!t) return;
+  if (images) {
+    t.pictures ??= images.reader();
+    // Applied once xterm.js has parsed the chunk, with the cells it names.
+    t.term.write(data, () => {
+      t.pictures.feed(data);
+      if (!t.hasPictures && (t.pictures.pictures.size || data.includes(images.PLACEHOLDER))) t.hasPictures = true;
+      for (const k in t.pictures.odd) odd(id, k);
+      done?.();
+    });
+  } else t.term.write(data, done);
+}
+// Said once each: what a new Claude Code sends that is not understood.
+function odd(id, kind) {
+  if (oddSaid.has(kind)) return;
+  oddSaid.add(kind);
+  window.desk.note('picture-odd', { id, why: kind });
+}
+// The cells' own glyphs, a box from a fallback font wider than its cell,
+// would show past the picture. xterm.js makes a row's elements anew on each
+// render, for a find's matches without a render event, hence an observer:
+// it runs before the frame is painted.
+function hideCells(term) {
+  const rows = term.element.querySelector('.xterm-rows');
+  if (!rows) return;
+  const hide = (el) => el.textContent.includes(images.PLACEHOLDER) && (el.style.visibility = 'hidden');
+  for (const el of rows.querySelectorAll('span')) hide(el);
+  new MutationObserver((list) => {
+    for (const m of list) for (const el of m.addedNodes) if (el.nodeName === 'SPAN') hide(el);
+  }).observe(rows, { childList: true, subtree: true });
+}
+// After each render, so a picture moves in the same frame as its cells.
+function drawImages(id) {
+  const t = terms.get(id);
+  if (!t?.hasPictures || !images) return;
+  const { term } = t;
+  const buf = term.buffer.active;
+  const cell = cellSize(term);
+  const null_ = buf.getNullCell();
+  const lineAt = (y) => buf.getLine(buf.viewportY + y);
+  const found = images.placements(
+    term.cols,
+    term.rows,
+    (y) => !!lineAt(y)?.translateToString().includes(images.PLACEHOLDER),
+    (x, y) => {
+      const c = lineAt(y).getCell(x, null_);
+      return { chars: c.getChars(), color: c.isFgDefault() ? 0 : c.getFgColor() };
+    },
+  );
+  if (!t.layer) hideCells(term);
+  t.layer ??= term.element.querySelector('.xterm-screen').appendChild(Object.assign(document.createElement('div'), { className: 'pictures' }));
+  while (t.layer.children.length > found.length) t.layer.lastChild.remove();
+  found.forEach((p, i) => {
+    const pic = t.pictures?.pictures.get(p.id);
+    let box = t.layer.children[i];
+    if (!box) {
+      box = document.createElement('div');
+      box.appendChild(new Image());
+      t.layer.appendChild(box);
+    }
+    // A replay passes through screens whose pictures have been deleted since.
+    const lost = !pic && !t.replaying;
+    box.classList.toggle('missing', lost);
+    if (lost) odd(id, 'cells-alone');
+    const px = (n) => `${n}px`;
+    Object.assign(box.style, { left: px(p.x * cell.width), top: px(p.y * cell.height), width: px(p.w * cell.width), height: px(p.h * cell.height) });
+    const img = box.firstChild;
+    if (!pic) return img.removeAttribute('src');
+    if (img.src !== pic.url) img.src = pic.url;
+    Object.assign(img.style, { left: px(-p.col * cell.width), top: px(-p.row * cell.height), width: px(pic.cols * cell.width), height: px(pic.rows * cell.height) });
+  });
+}
+
 window.desk.on('look', (l) => {
   look = l;
   const root = document.documentElement.style;
@@ -145,7 +229,7 @@ function termFor(id) {
   term.onSelectionChange(() => {
     if (!term.hasSelection()) return;
     selectedTerm = id;
-    if (look?.copyOnSelect && finding?.id !== id) window.desk.copy(term.getSelection());
+    if (look?.copyOnSelect && finding?.id !== id) window.desk.copy(plain(term.getSelection()));
   });
   let search = null;
   if (window.SearchAddon) {
@@ -153,6 +237,7 @@ function termFor(id) {
     term.loadAddon(search);
     search.onDidChangeResults((r) => finding?.id === id && found(r));
   }
+  term.onRender(() => drawImages(id));
   t = { term, el, search, fresh: false };
   terms.set(id, t);
   if (id === d.stage || id === d.typing) show();
@@ -571,7 +656,8 @@ function rowsOf(term) {
   const rows = [];
   for (let y = 0; y < buf.length; y++) {
     const line = buf.getLine(y);
-    rows.push({ text: line?.translateToString(true) ?? '', wrapped: !!line?.isWrapped });
+    // A blank for each picture cell, which keeps a match's column.
+    rows.push({ text: plain(line?.translateToString(true) ?? ''), wrapped: !!line?.isWrapped });
   }
   return rows;
 }
@@ -704,27 +790,39 @@ addEventListener(
   true,
 );
 
-window.desk.on('pty', (m) => {
+window.desk.on('pty', async (m) => {
+  await imagesLoaded;
   if (m.ev === 'ring') {
-    const { term } = termFor(m.id);
+    const t = termFor(m.id);
+    const { term } = t;
     term.reset();
+    if (images) {
+      t.pictures ??= images.reader();
+      t.pictures.reset();
+      // What a trimmed ring no longer holds, from the server, before the
+      // cells the replay draws.
+      t.pictures.add(m.pictures ?? []);
+    }
     // Replayed at the sizes it was written at, each stretch at its own,
     // where the server knows them (lib/stage.mjs, ringSizes), else at the
     // pty's size now; then brought to the size it is shown at.
     const parts = m.sizes?.length ? m.sizes : [{ at: 0, cols: m.cols, rows: m.rows }];
+    t.replaying = true;
     const next = (i) => {
       if (i >= parts.length) {
+        t.replaying = false;
+        drawImages(m.id);
         const z = sizeOf(m.id);
         if (z) term.resize(z.cols, z.rows);
         if (m.id === d.stage && m.id !== onStage) show();
         return;
       }
       term.resize(parts[i].cols, parts[i].rows);
-      term.write(m.data.slice(i ? parts[i].at : 0, parts[i + 1]?.at ?? m.data.length), () => next(i + 1));
+      write(m.id, m.data.slice(i ? parts[i].at : 0, parts[i + 1]?.at ?? m.data.length), () => next(i + 1));
     };
     next(0);
   } else if (m.ev === 'data') {
-    terms.get(m.id)?.term.write(m.data);
+    write(m.id, m.data);
   }
 });
 
@@ -1682,15 +1780,19 @@ let selectedTerm = null;
 function otherSelection() {
   const t = terms.get(selectedTerm);
   if (!t || selectedTerm === (d.typing ?? d.stage) || !t.term.hasSelection()) return '';
-  return t.term.getSelection();
+  return plain(t.term.getSelection());
 }
+const plain = (text) => images?.withoutCells(text) ?? text;
 // Cmd + c with text selected in a card copies it, ahead of the terminal
 // taking the typing, whose own copy would put its own (empty) selection on
-// the clipboard.
+// the clipboard, or picture cells as they are.
 document.addEventListener(
   'copy',
   (e) => {
-    const text = selectedText() || otherSelection();
+    // A search field's own copy, not the match it has selected.
+    if (e.target.closest?.('input')) return;
+    const own = terms.get(d.typing ?? d.stage)?.term;
+    const text = selectedText() || otherSelection() || (own?.element.contains(e.target) && own.hasSelection() ? plain(own.getSelection()) : '');
     if (!text) return;
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();

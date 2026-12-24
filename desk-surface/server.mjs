@@ -44,6 +44,7 @@ import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
 import { sizing } from './lib/sizing.mjs';
+import { IMAGES_ENV, reader, withoutCells } from './lib/images.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
 import { isMouseReport } from './lib/input.mjs';
 
@@ -222,6 +223,45 @@ function enqueue(s, fn) {
   return run;
 }
 
+// The pictures the last server on this state dir knew when it ended, which a
+// trimmed ring no longer holds: written as it exits, read and removed as
+// this one starts, since they are what was pasted. A server that crashed
+// leaves none; the page then draws a dashed frame until one is sent again.
+const picturesFile = path.join(dir, 'pictures.json');
+let keptPictures = {};
+try {
+  keptPictures = JSON.parse(fs.readFileSync(picturesFile, 'utf8'));
+} catch {}
+fs.rmSync(picturesFile, { force: true });
+function savePictures() {
+  const all = Object.fromEntries([...sessions.values()].filter((s) => s.pictures.pictures.size && !s.exited).map((s) => [s.id, { pid: s.meta.pid, pictures: [...s.pictures.pictures] }]));
+  if (!Object.keys(all).length) return;
+  try {
+    fs.writeFileSync(picturesFile, JSON.stringify(all), { mode: 0o600 });
+  } catch (e) {
+    logError('pictures-save-failed', e);
+  }
+}
+
+// Said once per terminal and Claude Code started in it: one asked for
+// pictures (settings, terminalImages) that has sent none though a picture
+// was just pasted, its preview due: a newer Claude Code that dropped or
+// changed the variables, or sends them another way.
+const PICTURE_TICKS = 5;
+function checkPictures(s, rec, c) {
+  if (!rec?.images || s.picturesSaid) return;
+  const due = s.term.rows >= 18 && c.state === 'idle' && c.vim === 'INSERT' && /\[Image #\d+\]$/.test(c.box?.text ?? '') && s.pictures.sent() === (s.picturesBefore ?? 0);
+  s.pictureTicks = due ? (s.pictureTicks ?? 0) + 1 : 0;
+  if (s.pictureTicks < PICTURE_TICKS) return;
+  s.picturesSaid = true;
+  log('pictures-not-sent', { id: s.id });
+}
+// A claude starts in the terminal: judged anew, on what it sends itself.
+function judgePictures(s) {
+  s.picturesBefore = s.pictures.sent();
+  s.picturesSaid = false;
+}
+
 function attachLocal(meta, ring) {
   const term = new Terminal({
     cols: meta.cols,
@@ -246,6 +286,12 @@ function attachLocal(meta, ring) {
     // ringSizes), for a window replaying its ring.
     sizes: [{ at: meta.out, cols: meta.cols, rows: meta.rows }],
     exited: meta.exited,
+    // The pictures it has sent, for a window whose ring has lost them: Claude
+    // Code sends one again when its size changes, not on every redraw.
+    pictures: reader(),
+    // Whether it has sent any cannot be told from a ring that lost its
+    // start (checkPictures), until a claude starts in it again.
+    picturesSaid: !!meta.trimmed,
     title: '',
     bells: 0,
     kind: records[meta.id]?.kind ?? (meta.id === editors.NOTES_ID ? 'editor' : 'claude'),
@@ -295,6 +341,9 @@ function attachLocal(meta, ring) {
   });
   s.sizing = sizing({ size: () => ({ cols: term.cols, rows: term.rows }), resize: (cols, rows) => resize(s, cols, rows) });
   sessions.set(s.id, s);
+  if (keptPictures[s.id]?.pid === meta.pid) s.pictures.add(keptPictures[s.id].pictures);
+  delete keptPictures[s.id];
+  s.pictures.feed(ring);
   return new Promise((resolve) => {
     term.write(ring, () => {
       s.replaying = false;
@@ -309,6 +358,7 @@ h.onEvent((msg) => {
   if (msg.ev === 'data') {
     s.lastData = Date.now();
     s.out += msg.data.length;
+    s.pictures.feed(msg.data);
     s.term.write(msg.data);
   } else if (msg.ev === 'exit') {
     s.exited = { exitCode: msg.exitCode, signal: msg.signal, at: msg.at };
@@ -346,7 +396,7 @@ function screenOf(s) {
       for (let x = 0; x < s.term.cols; x++) {
         line.getCell(x, cell);
         if (cell.getWidth() === 0) continue;
-        const ch = cell.getChars() || ' ';
+        const ch = withoutCells(cell.getChars()) || ' ';
         text += ch;
         lit += cell.isDim() ? ' '.repeat(ch.length) : ch;
       }
@@ -598,6 +648,7 @@ function claudeArrived(s, rec, seen) {
   dropDraft(rec);
   Object.assign(rec, { kind: 'claude', editing: null, sessionId: seen.sid, seat, cwd, transcript, args, shell: seen.shell ?? null, restartDir: seen.restartDir ?? null, handsDraft: seen.handsDraft ?? null, name: null, unsent: '', unsentAt: null, unrestored: null, state: null, stateTool: null, stateAt: null, autoRestart: null, restartFailed: null });
   Object.assign(s, { kind: 'claude', editorPid: null, claudeAt: Date.now(), claudeSeen: true, endedAt: null, goneSince: null, stale: null, lastCache: null });
+  judgePictures(s);
   log('claude-arrived', { id: s.id, sessionId: seen.sid });
   saveRecords();
 }
@@ -1000,6 +1051,7 @@ async function tick() {
     if (s.kind !== 'claude' || s.exited) continue;
     const c = claude.classify(await readScreen(s));
     track(s, c);
+    checkPictures(s, rec, c);
     if (!rec || s.acting || s.restoring || restarting.has(s.id)) continue;
     if (c.state !== 'idle' && c.state !== 'working') continue;
     if (c.box.text === rec.unsent) continue;
@@ -1077,6 +1129,7 @@ function startedRecord(id, launch, meta) {
     args: records[id]?.args ?? launch.kept ?? launch.args,
     terminal: launches.isTerminal(launch),
     env: records[id]?.env ?? restore.envDelta(env, launches.loginBase(process.env)),
+    images: settings().images,
     cols: launch.cols,
     rows: launch.rows,
     pid: meta.pid,
@@ -1132,9 +1185,9 @@ async function spawnSession(launch) {
     if (pids.length) throw new Error(`session ${sid} is still running (pid ${pids.join(', ')}); end it there first`);
   }
   fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
+  env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir, DESK_SURFACE_EDITOR: editorScript, ...(settings().images ? IMAGES_ENV : {}) };
   // After what can throw here, which would leave the claim for good.
   if (key) claims.set(key, launch.id);
-  env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir, DESK_SURFACE_EDITOR: editorScript };
   // One that is claude itself has no wrapper to set its editor.
   if (isClaude && !launches.isTerminal(launch)) env = { ...env, __DESK_OWNER_VISUAL: env.VISUAL ?? '', VISUAL: editorScript };
   if (isClaude) args = [...args, '--plugin-dir', pluginDir];
@@ -1590,6 +1643,7 @@ async function backToBox(s, text, images, waitMs, t0 = Date.now(), onAsks = null
     saveRecords();
     if (!ok) log('restore-text-kept', { id: s.id, reason });
   };
+  judgePictures(s);
   s.restoring = !!text;
   try {
     // The status line, which carries the vim mode, is drawn a moment after
@@ -1687,8 +1741,9 @@ function adoptSession(rec, sid) {
 // state dir or absolute, an http(s) URL, or { command, everyMinutes (5) },
 // lib/tiles.mjs, sourceOf; none by default), dashboardEverySeconds (60),
 // alerts (the alerts tile from Slack, read by claude/desk-alerts, which says
-// what it takes; none by default) }. Read on each use, so a change applies
-// without a restart.
+// what it takes; none by default), terminalImages (false; a session's
+// terminal has it from its start, lib/images.mjs) }. Read on each use, so
+// a change applies without a restart.
 function settings() {
   let s = {};
   try {
@@ -1700,6 +1755,7 @@ function settings() {
     editorQuietMs: (s.editorRestartQuietMinutes ?? 5) * 60000,
     staleMs: (s.staleCheckSeconds ?? 60) * 1000,
     autoUpdate: s.autoUpdate !== false,
+    images: s.terminalImages === true,
     quietMs: (s.autoUpdateQuietMinutes ?? 5) * 60000,
     dashboard: s.dashboardSource ?? null,
     dashboardMs: Math.max(10, Number(s.dashboardEverySeconds) || 60) * 1000,
@@ -1987,17 +2043,18 @@ async function examine(s) {
   const [r, f, now] = await Promise.all([staleRun(rec, ['--losses', rec.sessionId]), s.terminal ? staleRun(rec, ['--flags', String(pid), rec.cwd]) : null, look(s, rec)]);
   if (r.code !== 0) return { refused: r.code === 1 ? r.why : `session-stale.sh: ${r.why || `exit ${r.code}`}` };
   let command = null;
+  const { images } = settings();
   if (s.terminal) {
     const by = `/exit it and type \`claude --resume ${rec.sessionId}\` once, and restarts work from then on`;
     if (!rec.shell || !rec.restartDir) return { refused: `no shell is known to resume it (not started through the \`claude\` function, or before restarts kept the shell): ${by}` };
     const parent = claude.processTable().find((p) => p.pid === pid)?.ppid;
     if (parent !== rec.shell) return { refused: `its claude (pid ${pid}) is not a child of the shell that started it (pid ${rec.shell}): ${by}` };
     if (f.code !== 0) return { refused: f.why || `session-stale.sh --flags: exit ${f.code}` };
-    command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId, hasTranscript: fs.existsSync(rec.transcript), editor: editorScript });
+    command = restarts.resumeCommand({ cwd: rec.cwd, seat: rec.seat, flags: f.out.trim(), sessionId: rec.sessionId, hasTranscript: fs.existsSync(rec.transcript), editor: editorScript, images });
   }
   const { reasons, said } = restarts.parseLosses(r.out);
   const lost = drafts.lost(now.text, drafts.find(now.text, drafts.imageDir(rec)), { pastes: !now.handed });
-  return { losses: restarts.losses({ ...now, lost, queued: queuedIn(rec, pid), said }), reasons: restarts.deskReasons(reasons), said, pid, command };
+  return { losses: restarts.losses({ ...now, lost, queued: queuedIn(rec, pid), said }), reasons: restarts.deskReasons(reasons), said, pid, command, images };
 }
 
 // Restarts one Claude Code session in place (examine says whether it can
@@ -2033,7 +2090,7 @@ async function restartSession(s, { force = false, agreed = [], auto = null, pick
   try {
     const x = await examine(s);
     if (x.refused) return out({ outcome: 'refused', why: x.refused });
-    const { pid, command, reasons } = x;
+    const { pid, command, images: withPictures, reasons } = x;
     const over = (losses) => {
       const fresh = force ? [] : restarts.unseen(losses, agreed);
       return fresh.length ? out({ outcome: 'refused', why: `it would lose ${restarts.lossText(fresh)}; --force restarts over it`, losses, fresh, reasons }) : null;
@@ -2067,11 +2124,13 @@ async function restartSession(s, { force = false, agreed = [], auto = null, pick
         return out({ outcome: 'refused', why: `could not leave the resume for its shell: ${e.message}` });
       }
     }
-    const { handsDraft } = rec;
+    const { handsDraft, images: hadPictures } = rec;
     // The next process says for itself.
     rec.handsDraft = null;
+    rec.images = withPictures;
     const unmark = () => {
       rec.handsDraft = handsDraft;
+      rec.images = hadPictures;
       if (marker) fs.rmSync(marker, { force: true });
       dropDraft(rec);
     };
@@ -2375,6 +2434,7 @@ async function exitGracefully(why) {
   // the records are saved before that; from then on only while the new
   // server has not written them (saveRecords).
   saveRecords();
+  savePictures();
   control?.close();
   const busy = [...sessions.values()].map((s) => s.queue);
   const wait = async () => {
@@ -2457,7 +2517,7 @@ function watch(sock, id) {
         if (!m.ok) return send(sock, { ev: 'gone', id, error: m.error });
         const s = sessions.get(id);
         const sizes = s ? ringSizes(s.sizes, m.session.out, m.ring.length) : [];
-        send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, sizes, exited: m.session.exited });
+        send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, sizes, exited: m.session.exited, pictures: s && m.session.trimmed ? [...s.pictures.pictures] : undefined });
         redrawIfTrimmed(sessions.get(id), m.session.trimmed, 'view');
         return;
       }

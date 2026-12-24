@@ -1585,7 +1585,7 @@ async function takeShot() {
           po.disconnect();
           gaps.sort((a, b) => a - b);
           const at = (q) => Math.round(gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))] * 10) / 10;
-          done({ frames: gaps.length, p50: at(0.5), p95: at(0.95), max: at(1), longTasks: long, longMs: Math.round(longMs), visibleTerms: document.querySelectorAll('.live > .term').length });
+          done({ frames: gaps.length, p50: at(0.5), p95: at(0.95), max: at(1), longTasks: long, longMs: Math.round(longMs), visibleTerms: document.querySelectorAll('.live > .term').length, pictures: document.querySelectorAll('.pictures > div').length, missing: document.querySelectorAll('.pictures > .missing').length });
         };
         requestAnimationFrame(tick);
       })`)

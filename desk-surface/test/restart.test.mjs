@@ -57,6 +57,10 @@ test('the resume runs in its directory, on its seat, with the flags it carries',
   assert.match(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', hasTranscript: false }), / claude --session-id 'u1'$/);
   // Its editor hands a draft over, and knows the owner's own.
   assert.equal(resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', editor: '/d/draft-editor.sh' }), `cd '/w' && __DESK_OWNER_VISUAL="\${__DESK_OWNER_VISUAL:-\${VISUAL:-}}" VISUAL='/d/draft-editor.sh' CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
+  // The previews of pasted pictures, on or off for the shell itself.
+  const at = (images) => resumeCommand({ cwd: '/w', seat: '/s', flags: '', sessionId: 'u1', images });
+  assert.equal(at(true), `cd '/w' && export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1 CLAUDE_CODE_IMAGE_THUMBNAILS=1 && CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
+  assert.equal(at(false), `cd '/w' && unset CLAUDE_CODE_FORCE_TERMINAL_IMAGES CLAUDE_CODE_IMAGE_THUMBNAILS && CLAUDE_CONFIG_DIR='/s' claude --resume 'u1'`);
 });
 
 const said = parseLosses(['version: 1 running, 2 installed', 'loses: agents\tagent-a agent-b\t2 subagents active, last write 4s ago (one; two)', 'loses: shell\t42\ta shell command it runs (pid 42)', 'loses: status\tbusy\t', ''].join('\n'));

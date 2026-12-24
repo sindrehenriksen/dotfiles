@@ -12,6 +12,7 @@
 // SessionStart hook reports with the marker directory the function reads.
 import fs from 'node:fs';
 import path from 'node:path';
+import { IMAGES_ENV } from './images.mjs';
 
 const quote = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
 
@@ -165,14 +166,18 @@ export const noteShown = (note, now = Date.now()) => (note?.at != null && now - 
 // directory, on its seat, through the `claude` function (which picks the
 // account from the seat and adds the desk's plugin again), with the flags
 // claude was started with that a resume carries (session-stale.sh --flags).
-// tab_resume_command in claude/desk-lib/tab-resume.sh is the same line. A
-// session that never sent a message has no transcript to resume and starts
-// again under its id. `editor` is the desk's draft-editor.sh, which a shell
-// from before the `claude` function set it lacks: with it named here, the
-// session's next restart has its whole draft.
-export function resumeCommand({ cwd, seat, flags, sessionId, hasTranscript = true, editor = null }) {
+// tab_resume_command in claude/desk-lib/tab-resume.sh is the same line
+// without `editor` and `images`. A session that never sent a message has no
+// transcript to resume and starts again under its id. `editor` is the
+// desk's draft-editor.sh, which a shell from before the `claude` function
+// set it lacks: with it named here, the session's next restart has its
+// whole draft. `images` turns the previews of pasted pictures on or off
+// (lib/images.mjs) in the shell itself, not for this claude alone, so one
+// typed there later has them as this one does.
+export function resumeCommand({ cwd, seat, flags, sessionId, hasTranscript = true, editor = null, images = null }) {
+  const pictures = images == null ? '' : images ? `export ${Object.entries(IMAGES_ENV).map((kv) => kv.join('=')).join(' ')} && ` : `unset ${Object.keys(IMAGES_ENV).join(' ')} && `;
   const own = editor ? `__DESK_OWNER_VISUAL="\${__DESK_OWNER_VISUAL:-\${VISUAL:-}}" VISUAL=${quote(editor)} ` : '';
-  return `cd ${quote(cwd)} && ${own}CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}${hasTranscript ? '--resume' : '--session-id'} ${quote(sessionId)}`;
+  return `cd ${quote(cwd)} && ${pictures}${own}CLAUDE_CONFIG_DIR=${quote(seat)} claude ${flags ? `${flags} ` : ''}${hasTranscript ? '--resume' : '--session-id'} ${quote(sessionId)}`;
 }
 
 // Writes the marker the function looks for: `<dir>/<shell pid>`, holding

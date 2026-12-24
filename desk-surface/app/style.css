@@ -133,6 +133,13 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 /* The padding is Ghostty's window-padding, which the page sets. */
 .term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
+/* Pasted pictures over the cells kept for them (app/renderer.js,
+   drawImages). Opaque: the cells' own glyphs must not show round one. */
+.pictures { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.pictures > div { position: absolute; overflow: hidden; background: var(--term); }
+.pictures img { position: absolute; object-fit: contain; }
+.pictures .missing { box-sizing: border-box; border: 1px dashed var(--line); }
+.pictures .missing img { display: none; }
 /* No terminal shows a scrollbar at rest. xterm's viewport keeps a native
    one under its own overlay, which macOS draws at all times when it shows
    scroll bars always (a mouse attached); and the overlay, left to itself,
