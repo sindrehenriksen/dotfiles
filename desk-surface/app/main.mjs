@@ -1088,6 +1088,13 @@ ipcMain.on('card-sizes', (_e, m) => {
   applySizes('cards');
 });
 
+// The column's height and what a card needs of it (lib/desk.mjs, crowded),
+// when either changes: the window's size, the text's.
+ipcMain.on('room', (_e, m) => {
+  const room = Object.fromEntries(['height', 'open', 'closed', 'gap'].map((k) => [k, Number(m?.[k])]));
+  if (Object.values(room).every((n) => Number.isFinite(n) && n >= 0)) update({ ...d, room });
+});
+
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));

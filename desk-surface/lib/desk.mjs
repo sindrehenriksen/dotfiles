@@ -30,6 +30,10 @@
 //                               typing last (remember), and has it again
 //                               when another card typed into goes
 //                               (typingAfter)
+//     room: { height, open, closed, gap }
+//                               the column's height and what an open and a
+//                               closed card need of it, in px, as the page
+//                               measures them (crowded); not saved
 //     back: id | null           the terminal staged before this one, which
 //                               the stage key on the stage brings back
 //     strip: bool               the key strip shown
@@ -71,7 +75,8 @@
 // A card is open (its terminal's screen, in its place in the column) or
 // closed (its head, and a session's last message): open while typed into,
 // and while the owner keeps it pinned open (isOpen), unless other cards have
-// the column (taking); a session running opens nothing. Opening a card moves no card. The keys that open and
+// the column (taking) or it is too short for them all (crowded); a session
+// running opens nothing. Opening a card moves no card. The keys that open and
 // close a card only pin or unpin the one typed into: it stays open while
 // the typing is in it, and the typing never moves for them.
 //
@@ -385,12 +390,30 @@ export function taking(d) {
   return d.typing == null || d.typing === two ? [two] : [two, d.typing];
 }
 
+// Whether the column is too short to give every card that would be open the
+// height it needs. Shared among them all, each would be cut to its last
+// rows, too few for Claude Code to draw the line being typed. Only the one
+// typed into is open then, and none while a stage is: the pinned cards all
+// look the same, whichever was typed into last, keep their pins and show
+// what a closed card does. A height given by hand has no say.
+export function crowded(d) {
+  const { room } = d;
+  if (!room || taking(d)) return false;
+  const cards = cardsInOrder(d);
+  const up = cards.filter((id) => id === d.typing || d.open.includes(id));
+  if (up.length < 2) return false;
+  const all = held(d).length;
+  const need = up.length * room.open + (all - up.length) * room.closed + (all - 1) * room.gap;
+  return need > room.height;
+}
+
 // Whether the card of terminal `id` is open: one that has the column
-// (taking); while none does, typed into, or pinned open by the owner.
-// Whether its session runs has no say.
+// (taking); else typed into, or pinned open by the owner where the column
+// has room for every such card (crowded). Whether its session runs has no say.
 export function isOpen(d, id) {
   const have = taking(d);
-  return have ? have.includes(id) : id === d.typing || d.open.includes(id);
+  if (have) return have.includes(id);
+  return id === d.typing || (d.open.includes(id) && !crowded(d));
 }
 
 // Whether `id`'s card has the whole column to itself.
@@ -422,8 +445,12 @@ function unpinSecond(d) {
 }
 
 // What a card just pinned says: that it stays open, or, while another card
-// takes the column once the typing leaves this one, that it opens after.
-const pinWord = (d, id) => (isOpen({ ...d, typing: null }, id) ? 'pinned' : 'pinned-folded');
+// takes the column once the typing leaves this one, that it opens after, or,
+// on a column too short for every pinned card, that it opens when they fit.
+const pinWord = (d, id) => {
+  const left = { ...d, typing: null };
+  return crowded(left) ? 'pinned-crowded' : isOpen(left, id) ? 'pinned' : 'pinned-folded';
+};
 
 // A card's pin: the card at `place` opens, pinned, or closes, which
 // drops a height given it. On the card typed into, which is open while

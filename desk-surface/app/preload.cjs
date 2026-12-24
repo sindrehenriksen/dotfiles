@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('desk', {
   wheelInput: (id, data) => ipcRenderer.send('wheel-input', { id, data }),
   size: (box, cell) => ipcRenderer.send('size', { box, cell }),
   cardSizes: (sizes) => ipcRenderer.send('card-sizes', sizes),
+  room: (room) => ipcRenderer.send('room', room),
   click: (place, kind, at) => ipcRenderer.send('click', { place, kind, at }),
   copy: (text) => ipcRenderer.send('copy', text),
   note: (event, fields) => ipcRenderer.send('note', { event, fields }),

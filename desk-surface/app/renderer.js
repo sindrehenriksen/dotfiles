@@ -1049,12 +1049,31 @@ const cardFits = new Map();
 // The room around a card's terminal (style.css, .live > .term).
 const CARD_PAD = { x: 6, y: 4 };
 const cardSize = (fits) => ({ cols: Math.max(20, fits.cols), rows: Math.max(5, fits.rows) });
+// What a card needs of the column (lib/desk.mjs, crowded). Open: its head
+// and edges, and twelve rows, since Claude Code's prompt box, what stands
+// over and under it and a list of agents take up to ten. Closed: its head
+// and one line under it (style.css, .card).
+const OPEN_ROWS = 12;
+const OPEN_EDGES = 37 + 2 * CARD_PAD.y;
+const CLOSED_HEIGHT = 53;
+const CARD_GAP = 6;
+let roomSent = null;
+function sendRoom(cell) {
+  const height = $('places').clientHeight;
+  if (!(cell?.height > 0 && height > 0)) return;
+  const room = { height, open: Math.ceil(OPEN_ROWS * cell.height) + OPEN_EDGES, closed: CLOSED_HEIGHT, gap: CARD_GAP };
+  const json = JSON.stringify(room);
+  if (json === roomSent) return;
+  roomSent = json;
+  window.desk.room?.(room);
+}
 let cardsSent = null;
 function measureCards() {
   const next = {};
   cardFits.clear();
   const any = terms.get(d.stage) ?? terms.values().next().value;
   const cell = any && cellSize(any.term);
+  sendRoom(cell);
   for (const el of document.querySelectorAll('[data-live]')) {
     const w = el.clientWidth - 2 * CARD_PAD.x;
     const h = el.clientHeight - 2 * CARD_PAD.y;
@@ -1134,7 +1153,7 @@ const PIN_SVG = '<svg viewBox="0 0 16 16"><path d="M4.5 1.5h7v1.4l-1.2.9v3.4l2.2
 function foldMark(place, open, chosen, typing, second) {
   const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
   const folded = chosen && !open && !typing;
-  const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card has the column: click to unpin' : chosen ? 'pinned: click to unpin and close' : open ? 'open: click to close' : 'closed: click to pin it open';
+  const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card needs the room: click to unpin' : chosen ? 'pinned: click to unpin and close' : open ? 'open: click to close' : 'closed: click to pin it open';
   return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${PIN_SVG}</span>`;
 }
 
@@ -1146,7 +1165,7 @@ function foldMark(place, open, chosen, typing, second) {
 // for a card rather than a screen. It sits over the card rather than in
 // it, so a closed card's head-sized box shows it whole, and takes no
 // pointer and never the focus.
-const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
+const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free', 'pinned-crowded': 'Pinned: stays open where there is room', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
 const PIN_NOTE_MS = 2000;
 let pinShown = null;
 let pinTimer = null;

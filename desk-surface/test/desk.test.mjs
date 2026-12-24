@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
+import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, crowded, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -272,6 +272,30 @@ test('Cmd + Return makes the card typed into the second stage, alone in the colu
   const ended = apply(two, { type: 'second' });
   assert.deepEqual([ended.second, ended.typing, opens(ended)], [null, 'b', ['b', 'c']]);
   assert.deepEqual([apply(onStage, { type: 'second' }).second, opens(apply(onStage, { type: 'second' }))], [null, ['c']]);
+});
+
+test('on a column too short for every open card, only the one typed into opens, the others keeping their pins', () => {
+  const room = { height: 900, open: 240, closed: 53, gap: 6 };
+  // Three open and two closed need 850; four open 1037.
+  const d = { ...desk(['a', 'b', 'c', 'e', 'f'], 'a'), open: ['b', 'c', 'e'], room };
+  assert.equal(crowded(d), false);
+  assert.deepEqual(opens(d), ['b', 'c', 'e']);
+  const four = apply(d, { type: 'open', place: 5 });
+  assert.deepEqual([four.typing, opens(four), four.open], ['f', ['f'], ['b', 'c', 'e']]);
+  // Back on the stage the three fit again; in a shorter column none is open,
+  // the one typed into last no different from the rest.
+  assert.deepEqual(opens(apply(four, { type: 'untype' })), ['b', 'c', 'e']);
+  const short = { ...d, room: { ...room, height: 700 } };
+  assert.deepEqual(opens(short), []);
+  const typed = remember(short, apply(short, { type: 'open', place: 3 }));
+  assert.deepEqual(opens(typed), ['c']);
+  assert.deepEqual(opens(remember(typed, apply(typed, { type: 'untype' }))), []);
+  // A card pinned from the stage says why it does not open.
+  const pinned = apply(short, { type: 'fold', place: 5 });
+  assert.deepEqual([opens(pinned), pinned.pinNote.what], [[], 'pinned-crowded']);
+  // One open card has what there is, and one that has the column keeps it.
+  assert.deepEqual(opens({ ...short, open: ['c'], room: { ...room, height: 100 } }), ['c']);
+  assert.deepEqual(opens({ ...short, second: 'e', typing: 'b' }), ['b', 'e']);
 });
 
 test('Cmd + Return on the stage takes the card typed into last, the typing staying; with none, or one not running, it says so', () => {
