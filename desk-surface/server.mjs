@@ -126,9 +126,13 @@ let exiting = false;
 // A machine going down ends the holder too, and this server with it: only a
 // server that is still here a second later has lost its holder, and says so
 // for the next one (lib/comeback.mjs, stopCause).
+// Until then the records stay as they were: what ran in the terminals ends
+// with them, and is what a restore brings back.
 const LOST_MS = 1000;
+let holderLost = false;
 h.socket.on('close', () => {
   if (exiting) return;
+  holderLost = true;
   log('holder-gone', { pid: process.pid });
   setTimeout(() => {
     if (exiting) return;
@@ -170,6 +174,7 @@ let unsaved = false;
 // server. A server on its way out leaves the file alone once the next one
 // has written it.
 function saveRecords(opts) {
+  if (holderLost) return false;
   try {
     if (exiting === true && savedNow() !== savedAt) return false;
     restore.save(dir, records, opts);
@@ -1123,9 +1128,10 @@ async function spawnSession(launch) {
     if (other) throw new Error(`session ${sid} is in ${placeOf(other)}; close it there first`);
     const pids = claude.runningOn(env.CLAUDE_CONFIG_DIR, sid);
     if (pids.length) throw new Error(`session ${sid} is still running (pid ${pids.join(', ')}); end it there first`);
-    claims.set(key, launch.id);
   }
   fs.writeFileSync(path.join(hooksDir, `${launch.id}.ndjson`), '', { mode: 0o600 });
+  // After what can throw here, which would leave the claim for good.
+  if (key) claims.set(key, launch.id);
   env = { ...env, DESK_SURFACE_ID: launch.id, DESK_SURFACE_HOOKS: hooksDir, DESK_SURFACE_PLUGIN: pluginDir, DESK_SURFACE_EDITOR: editorScript };
   // One that is claude itself has no wrapper to set its editor.
   if (isClaude && !launches.isTerminal(launch)) env = { ...env, __DESK_OWNER_VISUAL: env.VISUAL ?? '', VISUAL: editorScript };
@@ -1567,7 +1573,9 @@ const ASKS = 'a question before it goes on';
 async function backToBox(s, text, images, waitMs, t0 = Date.now(), onAsks = null) {
   const rec = records[s.id];
   const draft = text && rec.whole === (rec.unsent ? 'unsent' : 'unrestored') ? drafts.load(path.join(draftsDir, s.id)) : null;
-  // Text an earlier restore could not put back stays kept beside this one's.
+  // Text an earlier restore could not put back stays kept beside this one's,
+  // but for a draft saved whole that does not go back either, which takes its
+  // place.
   const older = comeback.olderText(rec);
   const keep = (ok, reason) => {
     rec.unrestored = ok ? older : older && !rec.whole ? `${older}\n\n${text}` : text;
@@ -2689,12 +2697,19 @@ async function handle(sock, msg) {
         queue = [];
         await Promise.all([...sessions.values()].map((s) => keepWhole(s).catch((e) => logError('draft-not-kept', e, { id: s.id }))));
         // Stopped on purpose: offered later, never brought back unasked.
-        for (const rec of comeback.stopMarks(records)) rec.stoppedBy = 'stop';
+        const marked = comeback.stopMarks(records).map((rec) => [rec, rec.stoppedBy]);
+        for (const [rec] of marked) rec.stoppedBy = 'stop';
         saveRecords();
         try {
           await h.request({ op: 'shutdown' });
         } catch (e) {
-          exiting = false;
+          // It may have ended without an answer, and then so does this.
+          if (h.socket.destroyed) setTimeout(() => process.exit(1), 100);
+          else {
+            exiting = false;
+            for (const [rec, was] of marked) rec.stoppedBy = was;
+            saveRecords();
+          }
           throw e;
         }
         reply({});
@@ -2720,6 +2735,9 @@ await Promise.all(existing.sessions.map(async (m) => redrawIfTrimmed(await attac
 const attachedAt = Date.now();
 let gone = 0;
 for (const rec of Object.values(records)) {
+  // One that runs has no reason to have stopped, whatever an earlier server
+  // wrote down.
+  if (sessions.has(rec.id)) rec.stoppedBy = null;
   if (sessions.has(rec.id) || rec.goneAt) continue;
   rec.goneAt = attachedAt;
   rec.ranAt = lastAlive.at ?? null;
