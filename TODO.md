@@ -21,6 +21,7 @@ Three-column layout (browser | terminals | nvim tabs) — design in `docs/window
 - [ ] Test native LSP in a real TypeScript project (ts_ls)
 - [ ] Verify true color + undercurl in Ghostty → Neovim (check `TERM`, inspect diagnostics underlines)
 - [ ] Verify clipboard: yank in nvim → paste in browser; copy in one Ghostty tab → paste in another; OSC 52 over SSH
+- [ ] `claude/tests/ghostty-update-test.sh` fails on Linux: "Claude Code under Ghostty with no terminal refuses" exits 0. The update it tests is macOS only (a Homebrew cask), so either the case or the suite should skip there.
 
 ## Low priority
 

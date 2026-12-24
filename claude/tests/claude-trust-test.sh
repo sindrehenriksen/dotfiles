@@ -85,11 +85,10 @@ assert_eq "a new entry is the flag alone" '{"hasTrustDialogAccepted":true}' "$(j
 assert_eq "home and untrusted entries left alone" '[{"allowedTools":[]},{"lastCost":2}]' "$(jq -c --arg h "$HOME" '[.projects[$h], .projects[$h + "/untrusted"]]' "$W1/.claude.json")"
 assert_eq "everything outside projects unchanged" '{"oauthAccount":{"accountUuid":"u-1"},"numStartups":7}' "$(jq -c 'del(.projects)' "$W1/.claude.json")"
 assert_eq "previous content kept" "true" "$(jq --arg k "$HOME/other" '.projects[$k].hasTrustDialogAccepted' "$W1/.claude.json.claude-trust-prev")"
-assert_eq "file stays private" "600" "$(stat -f %Lp "$W1/.claude.json" 2> /dev/null || stat -c %a "$W1/.claude.json")"
+assert_eq "file stays private" "600" "$(stat -c %a "$W1/.claude.json" 2> /dev/null || stat -f %Lp "$W1/.claude.json")"
 assert_eq "no lock or temp file left" "" "$(cd "$W1" && ls -a | grep -E '\.lock$|claude-trust\.' || true)"
 assert_eq "personal seat still untouched" "" "$(cmp -s "$TMP/personal.before" "$P/.claude.json" || echo changed)"
 
-before="$(stat -f %m "$W1/.claude.json" 2> /dev/null || stat -c %Y "$W1/.claude.json")"
 cp "$W1/.claude.json" "$TMP/w1.synced"
 out="$("$TRUST" sync --quiet 2>&1)"
 assert_eq "a second sync is silent" "" "$out"
