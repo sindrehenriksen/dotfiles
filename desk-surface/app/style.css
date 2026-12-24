@@ -175,12 +175,16 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 /* The card column fills its height: the open cards share it evenly, each
    showing its terminal's screen; a closed card is as tall as its head (and
    a session's last message), and the staged terminal's place a row
-   (lib/desk.mjs, isOpen). */
+   (lib/desk.mjs, isOpen). With none open, app/renderer.js, shareColumn,
+   sets the closed cards' heights. */
 #places { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .card > .text { display: contents; }
 .card { flex: 0 0 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: default; }
 /* An open card's share, times a height given with Caps + Shift + t/n. */
 .card.open { flex: var(--grow, 1) 1 0; }
+/* The message takes the height its card has left over; the card's own height
+   counts one line of it, however long it is. */
+.last-room { flex: 1 1 0; min-height: 1lh; overflow: hidden; }
 .card.staged { border-color: var(--stage); }
 .card.needs { border-color: var(--ask); background: var(--askbg); }
 .card.exited { border-color: var(--stopped); }
@@ -209,7 +213,8 @@ body.dragging .term { pointer-events: none; }
 .staged .sl, .second .sl, #stage-head .sl { background: var(--stage); color: #000; }
 .t { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .t .k { color: var(--dim); }
-.now, .last { -webkit-line-clamp: 1; }
+.now { -webkit-line-clamp: 1; }
+.last { -webkit-line-clamp: var(--lines, 1); white-space: pre-line; }
 .needs .now { color: var(--ask); }
 .dim { color: var(--dim); }
 /* Text left in a session's prompt box: a mark in its card's head, and its
@@ -277,6 +282,7 @@ footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; c
 
 /* A tip, shown at once on hover (app/renderer.js, tip). */
 #tip { position: fixed; z-index: 10; max-width: 380px; padding: 3px 7px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 12px; pointer-events: none; }
+#tip.said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; max-width: none; white-space: pre-line; }
 #tip[hidden] { display: none; }
 /* Hammerspoon's hs.alert in its default style (renderer.js, pinNote). */
 #pin-note { position: fixed; z-index: 9; transform: translate(-50%, -50%); width: max-content; padding: 10px 22px; background: rgba(0, 0, 0, 0.75); color: #fff; border: 2px solid #fff; border-radius: 22px; font: 22px/1.25 -apple-system, system-ui, sans-serif; text-align: center; pointer-events: none; user-select: none; opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s 0.15s; }

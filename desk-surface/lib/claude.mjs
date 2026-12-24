@@ -763,6 +763,43 @@ export function firstParagraph(text) {
   return text.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim();
 }
 
+// A message as plain text, for a card: a line per paragraph, list item and
+// table row, without blank lines or markdown's marks. What is in code, inline
+// or fenced, stays as written. Cut at a word past `max` characters, about what
+// a large screen shows of one message with the column to itself. No more than
+// four times that is read, so that a huge message costs the server little.
+const MESSAGE_MAX = 12000;
+const RULE = /^(?:([-*_])(?:\s*\1){2,}|\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?)$/;
+export function plainText(text, max = MESSAGE_MAX) {
+  const out = [];
+  let fence = null;
+  const read = (text ?? '').slice(0, max * 4);
+  for (const raw of read.split('\n')) {
+    const line = raw.trim();
+    const mark = /^(?:`{3,}|~{3,})/.exec(line)?.[0];
+    if (fence ? line.startsWith(fence) && line === mark : mark) fence = fence ? null : mark;
+    else if (fence) out.push(line);
+    else if (!RULE.test(line)) out.push(plainLine(line));
+  }
+  const plain = out.filter(Boolean).join('\n');
+  if (plain.length <= max) return plain && read.length < text.length ? `${plain}…` : plain || null;
+  return `${plain.slice(0, max + 1).replace(/\s+\S*$/, '').slice(0, max)}…`;
+}
+function plainLine(line) {
+  const code = [];
+  const text = line
+    .replace(/(`+)(.+?)\1/g, (_m, _t, c) => `\0${code.push(c.trim()) - 1}\0`)
+    .replace(/^(?:>\s?)+/, '')
+    .replace(/^#{1,6}\s+/, '')
+    .replace(/^[-*+]\s+/, '• ')
+    .replace(/!?\[([^[\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/\*\*(?=\S)((?:(?!\*\*).)+)(?<=\S)\*\*/g, '$1')
+    .replace(/(?<![\w*])\*(?=\S)([^*]+)(?<=\S)\*(?![\w*])/g, '$1')
+    .replace(/(?<!\w)_(?=\S)([^_]+)(?<=\S)_(?!\w)/g, '$1');
+  const cells = text.startsWith('|') ? text.replace(/^\||\|$/g, '').split('|').map((c) => c.trim() || '–').join(' · ') : text;
+  return cells.replace(/\0(\d+)\0/g, (_m, i) => code[i]);
+}
+
 // "Type something." ("Type something else" since 2.1.355) and "Chat about
 // this" open a text field or leave the dialog; they are not answers a card
 // gives.

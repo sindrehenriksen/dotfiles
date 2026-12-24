@@ -1267,7 +1267,7 @@ new ResizeObserver(measureCardsSoon).observe($('places'));
 // ones typed into or kept open.
 let deskLib = null;
 import('../lib/desk.mjs')
-  .then((m) => ((deskLib = m), draw()))
+  .then((m) => ((deskLib = m), draw(), shareColumn()))
   .catch((e) => ($('status').textContent = `desk: ${e.message}`));
 const isOpen = (id) => (deskLib ? deskLib.isOpen(d, id) : id === d.typing || d.open.includes(id));
 
@@ -1337,34 +1337,55 @@ function pinNote() {
 }
 
 // A tip, shown at once on hover over anything with `data-tip` (a warmth dot,
-// a pin), in the window's own style: a native title waits a second or so.
+// a pin), in the window's own style: a native title waits a second or so. A
+// message's, which covers the cards beside it, waits until the pointer rests.
 // Under the element, or over it where the window ends; gone on leaving it
 // or a press. A redraw that replaces it moves the tip to its successor
 // under the pointer.
+const SAID_AFTER_MS = 400;
 let tipFor = null;
+let tipTimer = null;
 let pointer = null;
-function tip(el) {
+// A card's message has one only where the card cuts it.
+const tipAt = (el) => {
+  const at = el?.closest?.('[data-tip]') ?? null;
+  return at?.matches('.last') && at.scrollHeight <= at.clientHeight + 1 ? null : at;
+};
+function tip(el, { wait = !!el?.matches('.last') } = {}) {
+  clearTimeout(tipTimer);
   tipFor = el;
+  $('tip').hidden = true;
+  if (!el) return;
+  if (wait) tipTimer = setTimeout(() => showTip(el), SAID_AFTER_MS);
+  else showTip(el);
+}
+function showTip(el) {
   const t = $('tip');
-  if (!el) return void (t.hidden = true);
   t.textContent = el.dataset.tip;
-  t.hidden = false;
   const box = el.getBoundingClientRect();
+  // A message's is as wide as its card.
+  const said = el.matches('.last');
+  t.classList.toggle('said', said);
+  t.style.width = said ? `${el.closest('.card').offsetWidth}px` : '';
+  const fits = said && deskLib?.tipLines({ top: box.top, bottom: box.bottom, height: window.innerHeight, line: lineOf(t), shown: Math.round(box.height / lineOf(el)) });
+  if (said && !fits) return;
+  if (said) t.style.setProperty('--lines', fits.lines);
+  t.hidden = false;
   const w = t.offsetWidth;
   const h = t.offsetHeight;
-  const below = box.bottom + 6 + h <= window.innerHeight;
+  const below = said ? fits.below : box.bottom + 6 + h <= window.innerHeight;
   t.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, box.left + box.width / 2 - w / 2))}px`;
   t.style.top = `${below ? box.bottom + 6 : box.top - 6 - h}px`;
 }
 document.addEventListener('mouseover', (e) => {
   pointer = { x: e.clientX, y: e.clientY };
-  const el = drag ? null : (e.target.closest?.('[data-tip]') ?? null);
+  const el = drag ? null : tipAt(e.target);
   if (el !== tipFor) tip(el);
 });
 document.addEventListener('mousedown', () => tip(null), true);
 const tipMoved = new MutationObserver(() => {
   if (!tipFor || tipFor.isConnected) return;
-  tip((pointer && document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-tip]')) ?? null);
+  tip(pointer && tipAt(document.elementFromPoint(pointer.x, pointer.y)), $('tip').hidden ? {} : { wait: false });
 });
 for (const id of ['places', 'stage-head']) tipMoved.observe($(id), { childList: true, subtree: true });
 
@@ -1440,6 +1461,51 @@ const fitCardHeads = () => {
 };
 new ResizeObserver(fitHead).observe($('stage-head'));
 new ResizeObserver(fitCardHeads).observe($('places'));
+
+const lineOf = (el) => parseFloat(getComputedStyle(el).lineHeight);
+
+// The closed cards' heights while no card is open (lib/desk.mjs, shareLines),
+// set when they are due (heightsDue) and once as the window loses the focus.
+// In between, a new message is shown in the height its card has.
+let sharedFor = null;
+// Since when the window has been out of focus and unused, or null in focus.
+let quietSince = document.hasFocus() ? null : Date.now();
+const heightsWait = (changed = false) => !deskLib?.heightsDue({ changed, overflows: $('places').scrollHeight > $('places').clientHeight, hidden: document.hidden, quietSince, now: Date.now() });
+function shareColumn() {
+  const box = $('places');
+  const els = [...cardEls].map(([id, c]) => ({ id, el: c.el, open: !!c.view, room: c.el.querySelector('.last-room') }));
+  const key = JSON.stringify([box.clientWidth, box.clientHeight, ...d.slots, ...els.map((x) => [x.id, x.open, !!x.room])]);
+  if (!heightsWait(key !== sharedFor)) {
+    sharedFor = key;
+    if (quietSince != null) quietSince = Date.now();
+    for (const { el } of els) el.style.minHeight = '';
+    const rooms = els.some((x) => x.open) ? [] : els.filter((x) => x.room);
+    // Read them all before writing: a write in between lays the page out anew.
+    const bottom = Math.max(...els.map((x) => x.el.getBoundingClientRect().bottom));
+    const now = rooms.map(({ id, el, room }) => {
+      const line = lineOf(room);
+      return { line, height: el.getBoundingClientRect().height, want: Math.round(room.firstChild.scrollHeight / line), needsYou: cards.get(id)?.needsYou, since: cards.get(id)?.since };
+    });
+    const free = rooms.length && Math.floor((box.getBoundingClientRect().bottom - bottom) / now[0].line);
+    deskLib.shareLines(now, rooms.length + free).forEach((n, i) => {
+      if (n > 1) rooms[i].el.style.minHeight = `${now[i].height + (n - 1) * now[i].line}px`;
+    });
+  }
+  // As many lines as its card has room for, the last one ending in "…" where
+  // there is more.
+  const rooms = els.map((x) => x.room).filter(Boolean);
+  const lines = rooms.map((el) => Math.floor((el.getBoundingClientRect().height + 0.5) / lineOf(el)));
+  rooms.forEach((el, i) => el.style.setProperty('--lines', Math.max(1, lines[i])));
+}
+new ResizeObserver(shareColumn).observe($('places'));
+const shareAnew = () => ((sharedFor = null), shareColumn(), measureCardsSoon());
+addEventListener('blur', () => ((quietSince = Date.now()), shareAnew()));
+addEventListener('focus', () => (quietSince = null));
+document.addEventListener('visibilitychange', () => document.hidden && shareAnew());
+// A pointer over a window out of focus is use too: its click would hit what
+// had moved under it.
+for (const ev of ['mousemove', 'mousedown', 'wheel', 'keydown']) addEventListener(ev, () => quietSince != null && (quietSince = Date.now()), { capture: true, passive: true });
+
 // A terminal's folder in short (lib/folder.mjs), dim beside its name, and
 // a session's seat (w1, w2) after it.
 const folderMark = (c, drop) => (c.folder ? `<span class="folder" data-drop="${drop}">${esc(c.folder)}</span>` : '');
@@ -1524,7 +1590,7 @@ function draw() {
     const folded = !open && !!deskLib?.taking(d);
     const second = d.second === id;
     const chosen = second || d.open.includes(id);
-    cls.push(open ? 'open' : 'closed');
+    cls.push(screen ? 'open' : 'closed');
     if (second) cls.push('second');
     if (typing) cls.push('typing');
     if (typing && d.moving) cls.push('moving');
@@ -1555,16 +1621,19 @@ function draw() {
       return item(`${head}${now || asks}${droppedNote(id)}${failed}`, screen);
     }
     const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${seatMark(c, 2)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}${esc(warmFor(c))}</span>${fold}</div>`;
-    // One line at most, its whole text in a tip on hover. A screen says
-    // what its last message was and what it does now, and a card folded by
-    // another that has the column leaves it the room.
-    const last = screen || folded ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
+    // As many lines as the card has room for (shareColumn), and more in a tip
+    // on hover where that cuts it. A screen says what its last message was and
+    // what it does now, and a card folded by another that has the column
+    // leaves it the room.
+    const said = c.message ?? c.last;
+    const last = screen || folded ? '' : `<div class="last-room"><div class="t last"${said ? ` data-tip="${esc(said)}"` : ''}><span class="k">last:</span> ${said ? esc(said) : '<span class="dim">no message yet</span>'}</div></div>`;
     return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${folded ? '' : note}`, screen);
   });
   // A column that changed is measured at once, so a live view shows the
   // rows that fit it from its first frame, and the ptys take their new
   // sizes without waiting.
-  if (putCards(items)) {
+  if (putCards(items) || !heightsWait()) {
+    shareColumn();
     placeTerms();
     measureCards();
     fitCardHeads();

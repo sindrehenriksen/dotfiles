@@ -564,6 +564,7 @@ async function poll() {
   bellCounts = rung.counts;
   if (rung.ids.length) onBells(rung.ids);
   reviewing(r.cards);
+  stopped(r.cards);
   lastCards = r.cards;
   if (!watching) {
     watching = true;
@@ -697,6 +698,12 @@ function reviewing(cards) {
   const said = desk.bellsRung(nothingCounts, cards.map((c) => ({ id: c.id, bells: c.nothingWaiting })));
   nothingCounts = said.counts;
   if (said.ids.length) update({ ...d, pinNote: { id: said.ids[0], what: 'no-suggestions' } });
+}
+
+// The terminals with no screen to make room for (lib/desk.mjs, crowded).
+function stopped(cards) {
+  const ids = desk.stoppedIn(cards);
+  if (JSON.stringify(ids) !== JSON.stringify(d.stopped ?? [])) update({ ...d, stopped: ids });
 }
 
 // Caps + p, from any app (hammerspoon/init.lua, DeskKeys.review): the

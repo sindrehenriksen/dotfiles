@@ -70,6 +70,9 @@
 //     reviewing: [id, ...]      terminals whose editor has the notes review
 //                               open, as the server's cards say (taking);
 //                               not saved
+//     stopped: [id, ...]        terminals gone with the holder and not on
+//                               their way back (stoppedIn), which have no
+//                               screen to show (crowded); not saved
 //   }
 //
 // A card is open (its terminal's screen, in its place in the column) or
@@ -395,25 +398,80 @@ export function taking(d) {
 // rows, too few for Claude Code to draw the line being typed. Only the one
 // typed into is open then, and none while a stage is: the pinned cards all
 // look the same, whichever was typed into last, keep their pins and show
-// what a closed card does. A height given by hand has no say.
+// what a closed card does. A stopped terminal's card has no screen, so it
+// takes a closed one's height. A height given by hand has no say.
 export function crowded(d) {
   const { room } = d;
   if (!room || taking(d)) return false;
   const cards = cardsInOrder(d);
-  const up = cards.filter((id) => id === d.typing || d.open.includes(id));
+  const up = cards.filter((id) => (id === d.typing || d.open.includes(id)) && !d.stopped?.includes(id));
   if (up.length < 2) return false;
   const all = held(d).length;
   const need = up.length * room.open + (all - up.length) * room.closed + (all - 1) * room.gap;
   return need > room.height;
 }
 
+// The stopped terminals among the server's cards. One on its way back is left
+// out: counted as open from the start, the first ones back do not open only to
+// close again as the rest come.
+export const stoppedIn = (cards) => cards.filter((c) => c.state === 'gone' && c.back !== 'waiting' && c.back !== 'coming').map((c) => c.id);
+
 // Whether the card of terminal `id` is open: one that has the column
 // (taking); else typed into, or pinned open by the owner where the column
-// has room for every such card (crowded). Whether its session runs has no say.
+// has room for every such card (crowded). Whether its session is mid-turn has
+// no say.
 export function isOpen(d, id) {
   const have = taking(d);
   if (have) return have.includes(id);
   return id === d.typing || (d.open.includes(id) && !crowded(d));
+}
+
+// How many lines of its last message each closed card shows, when no card is
+// open and the column has `total` lines for them: `cards` as { want,
+// needsYou, since }, `want` the lines the whole message takes. A message
+// that needs less than an even share gets what it needs, and the longer ones
+// divide the rest evenly. Lines left over from that go one each, first to a
+// session that needs the owner, then to those that changed last. Every card
+// has one, however short the column.
+export function shareLines(cards, total) {
+  const lines = cards.map(() => 1);
+  const order = cards.map((_c, i) => i).sort((a, b) => !!cards[b].needsYou - !!cards[a].needsYou || (cards[b].since ?? 0) - (cards[a].since ?? 0));
+  let spare = total - cards.length;
+  while (spare > 0) {
+    const short = order.filter((i) => lines[i] < cards[i].want);
+    if (!short.length) break;
+    const each = Math.max(1, Math.floor(spare / short.length));
+    for (const i of short) {
+      const n = Math.min(each, cards[i].want - lines[i], spare);
+      lines[i] += n;
+      spare -= n;
+    }
+  }
+  return lines;
+}
+
+// Whether the closed cards take the heights shareLines gives them now: when
+// the column changed (`changed`: what is staged, open or in it, its size),
+// when a line such as a restart's note has pushed the last card out
+// (`overflows`), while the window is hidden, and once it has been out of focus
+// and unused for five minutes, as for an update (lib/update.mjs, auto).
+// Otherwise they keep the ones they have, so that a message arriving moves
+// nothing in a window in view, in focus or beside another.
+const QUIET_MS = 5 * 60000;
+export const heightsDue = ({ changed, overflows, hidden, quietSince, now }) => changed || overflows || hidden || (quietSince != null && now - quietSince >= QUIET_MS);
+
+// The tip for a message its card cuts, `shown` lines of it: how many lines of
+// `line` px, and whether below the message (from `top` to `bottom` in a window
+// of `height`) or above it. At least fourteen or twice the card's, where the
+// window has room; null where it has none for more than the card shows.
+const TIP_EDGES = 6 + 6 + 8; // to the message, to the window's edge, its own
+export function tipLines({ top, bottom, height, line, shown }) {
+  const want = Math.max(14, 2 * shown);
+  const below = Math.floor((height - bottom - TIP_EDGES) / line);
+  const above = Math.floor((top - TIP_EDGES) / line);
+  const under = below >= want || below >= above;
+  const lines = Math.min(want, under ? below : above);
+  return lines > shown ? { lines, below: under } : null;
 }
 
 // Whether `id`'s card has the whole column to itself.

@@ -155,7 +155,11 @@ A terminal is a login shell, as a Ghostty tab is, and what runs in it decides it
 - **An editor** is vim or nvim typed at the prompt with a file. One that another program opened, such as git for a commit message, is not counted. When it quits, the shell remains.
 - **A shell** is everything else.
 
-**Cards.** An open card shows its terminal's screen. A closed one shows its head, and for a session the last message. A card is open while it is typed into or pinned. What runs in it makes no difference, except that sending a message from a session's card pins it. The open cards share the column's height. When there is no room for about twelve rows each, only the card typed into opens, and the pins are kept for later.
+**Cards.** An open card shows its terminal's screen. A closed one shows its head, and for a session the last message. A card is open while it is typed into or pinned. What runs in it makes no difference, except that sending a message from a session's card pins it. The open cards share the column's height. When there is no room for about twelve rows each, only the card typed into opens, and the pins are kept for later. A stopped terminal has no screen, so its card stays closed, pinned or not, and keeps no other from opening unless it is on its way back.
+
+While no card is open, the closed ones divide the column by what their messages need: a short message is shown whole, the long ones share the rest evenly, and what no message needs stays empty at the bottom. Beside an open card, each has one line. Pointing at a message that is cut shows more of it.
+
+A message arriving moves nothing: it is shown in the height its card has. The heights are set again when the column changes (a card staged, opened, closed or moved, the window resized), when a line such as a restart's note would push the last card out, when the window loses focus or is hidden, and after five minutes out of focus and unused.
 
 Two things take the whole column, leaving the other cards their heads. One is the second stage; another card typed into then opens beside it. The other is the notes' card while its review is open and it is typed into, or pinned with no other card typed into.
 

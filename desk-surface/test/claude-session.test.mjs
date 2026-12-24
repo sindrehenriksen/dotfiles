@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { card, classify, plan, withoutStartupWarnings, sessionIdOf, resumeArgs, transcriptFile, lastFromTranscript, firstParagraph } from '../lib/claude.mjs';
+import { card, classify, plan, withoutStartupWarnings, sessionIdOf, resumeArgs, transcriptFile, lastFromTranscript, firstParagraph, plainText } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const flat = (rows) => rows.join('\n');
@@ -95,6 +95,59 @@ test('no assistant text means no last message', () => {
   assert.equal(lastFromTranscript(rec({ type: 'user', message: { content: 'x' } })), null);
   assert.equal(lastFromTranscript(''), null);
   assert.equal(firstParagraph(null), null);
+});
+
+test('a message as plain text keeps its lines and words and loses the markdown', () => {
+  const text = [
+    '## The ferry page is **live**',
+    '',
+    'It took `npm run build`, and [the log](https://example.org/a_(b)) is clean. _Nothing_ else *changed*.',
+    '',
+    '- first, in `src/**/*.mjs` and snake_case_name',
+    '  * nested',
+    '1. counted',
+    '> quoted',
+    '',
+    '---',
+    '| Day | Trips |',
+    '|:----|------:|',
+    '| Mon | 2 * 3 |',
+    '| Tue |  |',
+    '|  | 4 |',
+    '',
+    '```sh',
+    '# not a heading',
+    'echo **kept**',
+    '```',
+    '![a chart](x.png)',
+  ].join('\n');
+  assert.deepEqual(plainText(text).split('\n'), [
+    'The ferry page is live',
+    'It took npm run build, and the log is clean. Nothing else changed.',
+    '• first, in src/**/*.mjs and snake_case_name',
+    '• nested',
+    '1. counted',
+    'quoted',
+    'Day · Trips',
+    'Mon · 2 * 3',
+    'Tue · –',
+    '– · 4',
+    '# not a heading',
+    'echo **kept**',
+    'a chart',
+  ]);
+});
+
+test('a message as plain text is cut at a word past its limit; none is none', () => {
+  assert.equal(plainText('one two three', 9), 'one two…');
+  assert.equal(plainText('one two', 7), 'one two');
+  assert.ok(plainText('word '.repeat(5000)).length <= 12001);
+  // Only the first of a long message is read at all, four times the limit.
+  assert.equal(plainText(`${'---\n'.repeat(9)}late`, 10), 'late');
+  assert.equal(plainText(`${'---\n'.repeat(10)}late`, 10), null);
+  assert.equal(plainText(`**a** ${'---\n'.repeat(10)}late`, 10).at(-1), '…');
+  assert.equal(plainText(null), null);
+  assert.equal(plainText('---'), null);
 });
 
 test('restore pastes saved text into an empty idle box, unsubmitted, then checks it', () => {

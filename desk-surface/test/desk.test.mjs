@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, crowded, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
+import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, crowded, stoppedIn, shareLines, heightsDue, tipLines, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -296,6 +296,64 @@ test('on a column too short for every open card, only the one typed into opens, 
   // One open card has what there is, and one that has the column keeps it.
   assert.deepEqual(opens({ ...short, open: ['c'], room: { ...room, height: 100 } }), ['c']);
   assert.deepEqual(opens({ ...short, second: 'e', typing: 'b' }), ['b', 'e']);
+});
+
+test('a stopped terminal has no screen to give a height, so its pin keeps no other card closed', () => {
+  const room = { height: 700, open: 240, closed: 53, gap: 6 };
+  const d = { ...desk(['a', 'b', 'c', 'e', 'f'], 'a'), open: ['b', 'c', 'e'], room };
+  assert.equal(crowded(d), true);
+  // One live card left has what there is; two fit, three do not.
+  assert.deepEqual([crowded({ ...d, stopped: ['c', 'e'] }), isOpen({ ...d, stopped: ['c', 'e'] }, 'b')], [false, true]);
+  assert.equal(crowded({ ...d, stopped: ['e'] }), false);
+  assert.equal(crowded({ ...d, stopped: ['f'] }), true);
+  // One on its way back counts already, so none opens only to close again.
+  const card = (id, state, back) => ({ id, state, back });
+  assert.deepEqual(stoppedIn([card('a', 'idle'), card('b', 'gone', 'stopped'), card('c', 'gone', 'waiting'), card('e', 'gone', 'coming'), card('f', 'gone', 'failed'), card('g', 'gone', 'elsewhere'), card('h', 'exited')]), ['b', 'f', 'g']);
+});
+
+test('the closed cards take new heights when the column changes, while it is hidden, and once left alone five minutes, never for a message', () => {
+  const now = 10_000_000;
+  const seen = { changed: false, overflows: false, hidden: false, quietSince: null, now };
+  assert.equal(heightsDue(seen), false);
+  assert.equal(heightsDue({ ...seen, changed: true }), true);
+  assert.equal(heightsDue({ ...seen, overflows: true }), true);
+  assert.equal(heightsDue({ ...seen, hidden: true }), true);
+  // Out of focus and in view: not before the five minutes.
+  assert.equal(heightsDue({ ...seen, quietSince: now - 299_000 }), false);
+  assert.equal(heightsDue({ ...seen, quietSince: now - 300_000 }), true);
+});
+
+test('a cut message has a tip only where one shows more lines than its card, on the side with room for it', () => {
+  const at = { top: 400, bottom: 500, height: 900, line: 16 };
+  // Below when it holds enough, at least 14 lines or twice the card's.
+  assert.deepEqual(tipLines({ ...at, shown: 5 }), { lines: 14, below: true });
+  assert.deepEqual(tipLines({ ...at, shown: 10 }), { lines: 20, below: true });
+  // Else the side with more room, no more than it holds.
+  assert.deepEqual(tipLines({ ...at, top: 700, bottom: 800, shown: 5 }), { lines: 14, below: false });
+  assert.deepEqual(tipLines({ ...at, top: 500, bottom: 620, shown: 20 }), { lines: 30, below: false });
+  // A card that fills the window has room on neither side.
+  assert.equal(tipLines({ ...at, top: 100, bottom: 850, shown: 40 }), null);
+  assert.equal(tipLines({ ...at, top: 100, bottom: 850, shown: 5 }), null);
+});
+
+test('the lines a column has go to the messages by what each needs, the long ones sharing what the short ones leave', () => {
+  const share = (wants, total) => shareLines(wants.map((want) => ({ want })), total);
+  // Room for all: each as many as it needs, the rest left over.
+  assert.deepEqual(share([1, 4, 2], 20), [1, 4, 2]);
+  assert.deepEqual(share([1, 9, 2, 12], 15), [1, 6, 2, 6]);
+  // One that needs little less than its share leaves that to the others.
+  assert.deepEqual(share([5, 20, 20], 19), [5, 7, 7]);
+  // Never none, however short the column.
+  assert.deepEqual(share([3, 3, 3], 2), [1, 1, 1]);
+  assert.deepEqual(share([3, 3], -4), [1, 1]);
+  assert.deepEqual(share([], 10), []);
+});
+
+test('lines that do not divide go first to a session that needs the owner, then to those that changed last', () => {
+  const cards = [{ since: 10 }, { since: 30 }, { since: 20 }, { since: 5, needsYou: true }, {}].map((c) => ({ want: 9, ...c }));
+  assert.deepEqual(shareLines(cards, 11), [2, 2, 2, 3, 2]);
+  assert.deepEqual(shareLines(cards, 12), [2, 3, 2, 3, 2]);
+  assert.deepEqual(shareLines(cards, 13), [2, 3, 3, 3, 2]);
 });
 
 test('Cmd + Return on the stage takes the card typed into last, the typing staying; with none, or one not running, it says so', () => {

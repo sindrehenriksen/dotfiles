@@ -565,8 +565,10 @@ function titleOf(file) {
   }
 }
 
-// The transcript's last message, re-read only when the file has changed.
-// Only its tail is read: transcripts grow to many megabytes.
+// The transcript's last message: its first paragraph (`last`) and the whole
+// as plain text (`message`). Undefined without a transcript. Re-read only
+// when the file has changed, and only its tail: transcripts grow to many
+// megabytes.
 function lastFromTranscript(holder, rec) {
   let st;
   try {
@@ -575,15 +577,16 @@ function lastFromTranscript(holder, rec) {
     return undefined;
   }
   const c = holder.lastCache;
-  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.last;
+  if (c && c.size === st.size && c.mtimeMs === st.mtimeMs) return c.said;
   const len = Math.min(st.size, 512 * 1024);
   const fd = fs.openSync(rec.transcript, 'r');
   const buf = Buffer.alloc(len);
   fs.readSync(fd, buf, 0, len, st.size - len);
   fs.closeSync(fd);
-  const last = claude.firstParagraph(claude.lastFromTranscript(buf.toString('utf8')));
-  holder.lastCache = { size: st.size, mtimeMs: st.mtimeMs, last };
-  return last;
+  const text = claude.lastFromTranscript(buf.toString('utf8'));
+  const said = { last: claude.firstParagraph(text), message: claude.plainText(text) };
+  holder.lastCache = { size: st.size, mtimeMs: st.mtimeMs, said };
+  return said;
 }
 
 // The session's own reports (lib/claude.mjs, hooks): read on from where the
@@ -776,8 +779,7 @@ async function cardOf(s) {
   c.needsYou = state === 'permission' || state === 'choice' || !!first;
   const rec = records[s.id];
   if (rec) {
-    const last = lastFromTranscript(s, rec);
-    if (last !== undefined) c.last = last;
+    Object.assign(c, lastFromTranscript(s, rec));
     // A screen too narrow for the name (a card typed into) shows none, or
     // a cut one: the name recorded stands.
     const named = claude.nameFromScreen(c.name, rec.name);
@@ -916,7 +918,8 @@ function goneCard(rec, state) {
     why: state.back === 'failed' ? rec.restoreFailed : null,
     needsYou: false,
     now: goneNow(rec, state),
-    last: claudes ? (lastFromTranscript(cache, rec) ?? null) : null,
+    last: null,
+    ...(claudes ? lastFromTranscript(cache, rec) : {}),
     tail: [],
     detail: [],
     unsent: rec.unsent || rec.unrestored || '',
