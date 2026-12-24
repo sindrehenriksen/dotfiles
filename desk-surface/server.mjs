@@ -43,6 +43,7 @@ import * as restarts from './lib/restart.mjs';
 import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
+import { sizing } from './lib/sizing.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
 import { isMouseReport } from './lib/input.mjs';
 
@@ -292,6 +293,7 @@ function attachLocal(meta, ring) {
       .then((r) => r.ok || logError('pty-write-failed', new Error(r.error), { id: s.id, what: 'terminal report' }))
       .catch((e) => logError('pty-write-failed', e, { id: s.id, what: 'terminal report' }));
   });
+  s.sizing = sizing({ size: () => ({ cols: term.cols, rows: term.rows }), resize: (cols, rows) => resize(s, cols, rows) });
   sessions.set(s.id, s);
   return new Promise((resolve) => {
     term.write(ring, () => {
@@ -1490,25 +1492,27 @@ async function readDraft(s, { carry = false } = {}) {
 
 // The whole of a draft taller than its box as the box shows it, or null.
 async function tallBox(s, full) {
-  const { cols, rows } = s.term;
-  const tall = Math.min(1000, rows + 20 + full.split('\n').reduce((n, l) => n + 1 + Math.ceil((l.length * 1.2) / Math.max(10, cols - 4)), 0));
+  let t;
+  const tall = ({ cols, rows }) => {
+    t = Date.now();
+    return { cols, rows: Math.min(1000, rows + 20 + full.split('\n').reduce((n, l) => n + 1 + Math.ceil((l.length * 1.2) / Math.max(10, cols - 4)), 0)) };
+  };
   try {
-    const t = Date.now();
-    await resize(s, cols, tall);
-    await settle(s, 60, 600, t);
-    for (let i = 0; i < 10; i++) {
-      const c = claude.classify(await readScreen(s));
-      if (c.box) return c.box.text;
-      await sleep(50);
-    }
-    return null;
+    return await s.sizing.borrow(tall, async () => {
+      try {
+        await settle(s, 60, 600, t);
+        for (let i = 0; i < 10; i++) {
+          const c = claude.classify(await readScreen(s));
+          if (c.box) return c.box.text;
+          await sleep(50);
+        }
+        return null;
+      } finally {
+        t = Date.now();
+      }
+    });
   } finally {
-    // Unless the window has given it another size meanwhile.
-    if (s.term.rows === tall && s.term.cols === cols) {
-      const t = Date.now();
-      await resize(s, cols, rows);
-      await settle(s, 60, 600, t);
-    }
+    await settle(s, 60, 600, t);
   }
 }
 
@@ -2427,10 +2431,10 @@ async function shellAfterEditor(s, rec) {
 // it, this server's or a window's, lacks what was drawn before the cut. A
 // resize there and back makes the program draw its whole screen again.
 async function redraw(s, why) {
-  const { cols, rows } = s.term;
-  await resize(s, cols - 1, rows);
-  await new Promise((r) => setTimeout(r, 150));
-  await resize(s, cols, rows);
+  await s.sizing.borrow(
+    ({ cols, rows }) => ({ cols: cols - 1, rows }),
+    () => new Promise((r) => setTimeout(r, 150)),
+  );
   log('redraw', { id: s.id, why });
 }
 
@@ -2647,9 +2651,7 @@ async function handle(sock, msg) {
         // A window sends every size on each change of its layout: one the
         // pty already has is no change.
         const s = get(msg.id);
-        if (s.term.cols === msg.cols && s.term.rows === msg.rows) return reply({ same: true });
-        await resize(s, msg.cols, msg.rows);
-        return reply({});
+        return reply((await s.sizing.ask({ cols: msg.cols, rows: msg.rows })) ? {} : { same: true });
       }
       case 'kill': {
         // Closes a terminal, as Cmd + w does: what runs there is hung up, which
