@@ -1521,17 +1521,18 @@ function draw() {
         : '';
     const st = `${second ? 'second stage · ' : ''}${typing ? 'typing here' : stateLabel(c)}`;
     const fold = foldMark(place, open, chosen, typing, second);
+    // A stopped one has no screen, and says why and that a click brings it back.
+    const now = c.state === 'gone' ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
     if (c.kind === 'shell' || c.kind === 'editor') {
-      const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
+      const asks = !now && c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
       const head = `<div class="h"><span class="sl">${place}</span><b>${bell}${name}</b>${folderMark(c, 1)}<span class="st">${esc(st)}</span>${configMark(c)}${fold}</div>`;
-      return item(`${head}${asks}${droppedNote(id)}${failed}`, screen);
+      return item(`${head}${now || asks}${droppedNote(id)}${failed}`, screen);
     }
     const head = `<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bell}${name}</b>${folderMark(c, 1)}${seatMark(c, 2)}${draftMark}<span class="st">${esc(st)}${typing ? '' : since}${c.heatWhy && !typing ? ` · ${esc(c.heatWhy)}` : ''}${esc(warmFor(c))}</span>${fold}</div>`;
     // One line at most, its whole text in a tip on hover. A screen says
     // what its last message was and what it does now, and a card folded by
     // another that has the column leaves it the room.
     const last = screen || folded ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
-    const now = c.state === 'gone' || (open && !screen) ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
     return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${folded ? '' : note}`, screen);
   });
   // A column that changed is measured at once, so a live view shows the
