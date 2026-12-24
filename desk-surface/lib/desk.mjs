@@ -307,10 +307,10 @@ export function step(d, dir, skip = []) {
 // terminal's folder) act on this one.
 export const focusedId = (d) => d.typing ?? d.stage;
 
-// A move takes the terminal typed in to place `to`, trading places with
-// whoever holds it. Without a place it is the first step, which waits.
-export function move(d, to) {
-  const id = focusedId(d);
+// A move takes the terminal typed in, or `id`'s (a card dragged), to place
+// `to`, trading places with whoever holds it. Without a place it is the
+// first step, which waits.
+export function move(d, to, id = focusedId(d)) {
   const from = placeOfId(d, id);
   if (from == null) return { ...d, moving: false, said: null };
   if (to == null) return { ...d, moving: true, said: null };
@@ -572,7 +572,7 @@ export function apply(d, a) {
       case 'untype':
         return { ...was, typing: null };
       case 'move':
-        return move(was, a.place);
+        return move(was, a.place, a.id);
       case 'open':
         return goTo(was, a.place);
       case 'fold':

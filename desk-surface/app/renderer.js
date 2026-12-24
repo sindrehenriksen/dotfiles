@@ -819,7 +819,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `${esc(stageKey)}: to the stage, again: back`,
     `Ctrl + (Shift +) Tab: next / previous`,
     `${esc(secondKey)}: second stage on / off`,
-    `${esc(move.label)}, ${N}: move`,
+    `${esc(move.label)}, ${N} or drag a head: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
     `Opt + ${N}: type there`,
@@ -1233,7 +1233,7 @@ function tip(el) {
 }
 document.addEventListener('mouseover', (e) => {
   pointer = { x: e.clientX, y: e.clientY };
-  const el = e.target.closest?.('[data-tip]') ?? null;
+  const el = drag ? null : (e.target.closest?.('[data-tip]') ?? null);
   if (el !== tipFor) tip(el);
 });
 document.addEventListener('mousedown', () => tip(null), true);
@@ -1444,6 +1444,7 @@ function draw() {
     fitCardHeads();
     placeFind();
   }
+  markDrag();
   pinNote();
 }
 
@@ -1535,9 +1536,75 @@ $('places').addEventListener('mousedown', (e) => {
   }
   const head = !!el && e.clientY <= (el.querySelector('.h')?.getBoundingClientRect().bottom ?? 0);
   pressed = el ? { id, head, pin: !!e.target.closest('[data-fold]'), open: !!el.querySelector('.live'), x: e.clientX, y: e.clientY } : null;
+  // A press on a head is a click or a move of the card: it selects nothing,
+  // and leaves the focus where it is.
+  if (head) {
+    e.preventDefault();
+    selecting = null;
+    getSelection().removeAllRanges();
+  }
   // A card's terminal takes its own presses, as the stage's does.
-  if (!e.target.closest('.term')) startSelect(e);
+  else if (!e.target.closest('.term')) startSelect(e);
 }, true);
+
+// A card dragged by its head to another card's place trades places with it,
+// as Cmd + m and that place's key do; let go elsewhere, or Esc, leaves it.
+// `drag`: the card's terminal and the place it would take now.
+let drag = null;
+const pointOf = (e) => ({ x: e.clientX, y: e.clientY });
+function landingAt(id, e) {
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#places .card');
+  return input.landing(placeAt(d.slots.indexOf(id)), over ? Number(over.dataset.place) : null);
+}
+function markDrag() {
+  document.body.classList.toggle('dragging', !!drag);
+  for (const [id, c] of cardEls) {
+    c.el.classList.toggle('dragged', drag?.id === id);
+    c.el.classList.toggle('landing', drag?.to != null && idAt(drag.to) === id);
+  }
+}
+function endDrag() {
+  pressed = null;
+  drag = null;
+  markDrag();
+}
+document.addEventListener('mousemove', (e) => {
+  if (!pressed?.head || pressed.pin || !input) return;
+  // Released where no release reached the page.
+  if (!(e.buttons & 1)) return endDrag();
+  if (!drag && !input.dragged(pressed, pointOf(e))) return;
+  if (!d.slots.includes(pressed.id)) return endDrag();
+  tip(null);
+  drag = { id: pressed.id, to: landingAt(pressed.id, e) };
+  markDrag();
+});
+document.addEventListener(
+  'mouseup',
+  (e) => {
+    if (e.button !== 0 || !drag) return;
+    // The place marked, not the one under the pointer now: the column can
+    // shift under a still pointer.
+    const { id, to } = drag;
+    endDrag();
+    if (to != null && idAt(to) != null && d.slots.includes(id)) window.desk.click(to, 'move', id);
+    focusTyping();
+  },
+  true,
+);
+// Ahead of the terminal, which would take Esc to what runs there.
+addEventListener(
+  'keydown',
+  (e) => {
+    if (!drag || e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+  },
+  true,
+);
+// An Esc the main process took, to cancel what waited, ends a drag too.
+window.desk.on('esc', () => drag && endDrag());
+addEventListener('blur', endDrag);
 
 // Text in a card's own lines (its head, its last message) is selected by
 // hand; its terminal selects as the stage's does. The browser's own selection
@@ -1650,9 +1717,8 @@ $('places').addEventListener('mouseup', (e) => {
   if (e.button !== 0) return;
   const was = pressed;
   pressed = null;
-  const dragged = was && Math.abs(e.clientX - was.x) + Math.abs(e.clientY - was.y) >= 4;
-  if (window.getSelection().toString() || dragged) return focusTyping();
   if (!input) return;
+  if (window.getSelection().toString() || (was && input.dragged(was, pointOf(e)))) return focusTyping();
   const down = input.clickTarget({ down: was, detail: e.detail });
   const i = down ? d.slots.indexOf(down.id) : -1;
   if (i < 0) return;

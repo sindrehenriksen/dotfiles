@@ -28,7 +28,7 @@
 // before-input-event sees them as typed), which needs no focus; Click:x:y
 // is a left click there (Click:x:y:Cmd with Cmd held, DblClick:x:y a double
 // click, Down:x:y and Up:x:y a press and a release apart, Hover:x:y the
-// pointer moved there, Drag:x:y:x2:y2 a drag, DblDrag:x:y:x2:y2 one by words), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
+// pointer moved there, Drag:x:y:x2:y2 a drag (:hold, not released), DblDrag:x:y:x2:y2 one by words), Wheel:x:y:deltaY[:p] a wheel tick or a trackpad
 // move, Drop:x:y:path|path files dropped there, Caps:key a Caps chord as
 // Hammerspoon sends it (Caps:review) (main.mjs, press). --clipboard
 // then selects the stage's row ROW and copies and pastes through it
@@ -580,6 +580,8 @@ function onInput(event, input) {
   }
   const a = action(input, { moving: d.moving, armed: d.armed });
   if (a && !a.pass) event.preventDefault();
+  // The page never sees an Esc taken here, and may have a drag to end.
+  if (a?.type === 'cancel' && !a.pass) toPage('esc');
   if (a && a.type !== 'none') act(a);
   logKey(input, a);
 }
@@ -1139,6 +1141,8 @@ ipcMain.on('click', (_e, { place, kind, at }) => {
   // into the terminal an open card shows.
   if (kind === 'stage') act({ type: 'focus', place }, 'click');
   if (kind === 'type') typeInto(place);
+  // A card dragged by its head to that place (`at`: its terminal).
+  if (kind === 'move') act({ type: 'move', place, id: at }, 'drag');
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
   // The line over the stopped terminals, for all, or the stage, for its own.
   if (kind === 'bring-back') bringBack(at ? [at] : undefined);
@@ -1392,9 +1396,11 @@ async function press(spec) {
   }
   // Drag:x:y:x2:y2, a press at x:y, the pointer moved to x2:y2 with the
   // button held, and its release there; DblDrag:x:y:x2:y2 the same from
-  // the second press of a double click (a selection by words).
+  // the second press of a double click (a selection by words);
+  // Drag:x:y:x2:y2:hold leaves the button down.
   if (spec.startsWith('Drag:') || spec.startsWith('DblDrag:')) {
-    const [x, y, x2, y2] = spec.slice(spec.indexOf(':') + 1).split(':').map(Number);
+    const parts = spec.slice(spec.indexOf(':') + 1).split(':');
+    const [x, y, x2, y2] = parts.map(Number);
     const clickCount = spec.startsWith('Dbl') ? 2 : 1;
     win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
     if (clickCount === 2) {
@@ -1407,7 +1413,7 @@ async function press(spec) {
       await new Promise((r) => setTimeout(r, 15));
       win.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(x + ((x2 - x) * i) / 8), y: Math.round(y + ((y2 - y) * i) / 8), button: 'left', modifiers: ['leftButtonDown'] });
     }
-    win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount });
+    if (parts[4] !== 'hold') win.webContents.sendInputEvent({ type: 'mouseUp', x: x2, y: y2, button: 'left', clickCount });
     return;
   }
   // Hover:x:y, the pointer moved there.

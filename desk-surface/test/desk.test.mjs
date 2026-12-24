@@ -792,3 +792,15 @@ test('a card is closed however warm, rung or lately typed into, unless opened', 
   // Opened by the owner, it stays open.
   assert.equal(isOpen(apply(d, { type: 'fold', place: 2 }), 'b'), true);
 });
+
+test('a move of a named terminal, as a drag makes, swaps it wherever the typing is, and leaves the stage and the typing', () => {
+  const d = { ...desk(['a', 'b', 'c'], 'a'), typing: 'b', moving: true };
+  const moved = apply(d, { type: 'move', id: 'c', place: 1 });
+  assert.deepEqual(moved.slots, ['c', 'b', 'a']);
+  assert.equal(moved.stage, 'a');
+  assert.equal(moved.typing, 'b');
+  assert.equal(moved.moving, false);
+  assert.equal(moved.said, 'swapped places 3 and 1');
+  // One gone meanwhile moves nothing.
+  assert.deepEqual(apply(d, { type: 'move', id: 'z', place: 1 }).slots, ['a', 'b', 'c']);
+});

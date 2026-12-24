@@ -1,7 +1,7 @@
 // What the page's terminals send where xterm.js, left to itself, does not do
 // what Ghostty does with the same gesture: Shift + Return in a Claude Code
 // session, how far a wheel or a trackpad scrolls, and what a drop types;
-// and what a click in the card column does.
+// and what a click or a drag in the card column does.
 // Pure, for the tests; the page loads it as a module (app/renderer.js), and
 // lib/update.mjs counts it as the page's code.
 
@@ -155,3 +155,11 @@ export function cardClick({ pin, head, open }) {
 // card to be pressed again, as a double click that selects a word there does.
 export const strayPress = ({ detail, last, id }) => detail > 1 && !!last && (last.kind !== 'type' || last.id !== id);
 
+// Whether the pointer has gone far enough from its press to drag rather than
+// click: less is a hand's jitter. A head (`down.head`) is dragged to move its
+// card, so it takes more than a selection does: a sloppy click swaps nothing.
+export const dragged = (down, at) => Math.abs(at.x - down.x) + Math.abs(at.y - down.y) >= (down.head ? 10 : 4);
+
+// The place a card dragged from place `from` would take, let go over the
+// card of place `over` (null: over none); null where it would move nothing.
+export const landing = (from, over) => (over == null || over === from ? null : over);

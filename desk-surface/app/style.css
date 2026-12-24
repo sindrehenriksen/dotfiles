@@ -168,6 +168,12 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 .card.off .h b { color: var(--dim); }
 .card.moving { outline: 2px dashed var(--ask); outline-offset: -2px; }
 .card.typing, #stage-wrap.typing { outline: 2px solid var(--typing); outline-offset: -2px; }
+/* A card dragged by its head, and the card whose place it would take. */
+.card.dragged { outline: 2px dashed var(--ask); outline-offset: -2px; opacity: 0.5; }
+.card.landing { outline: 3px solid var(--ask); outline-offset: -3px; background: var(--askbg); }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+/* The drag passes over a card's terminal, which gets none of it. */
+body.dragging .term { pointer-events: none; }
 .fold { flex: none; align-self: center; color: var(--dim); line-height: 0; padding: 2px; margin: -2px 0; cursor: pointer; visibility: hidden; }
 .fold svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
 .fold.pinned svg { fill: currentColor; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget, cardClick, strayPress, isMouseReport } from '../lib/input.mjs';
+import { keyData, SHIFT_ENTER, ESCAPE, isTick, wheelRows, wheelAction, shellEscape, dropText, pasteData, openable, isWheelData, clickTarget, cardClick, dragged, landing, strayPress, isMouseReport } from '../lib/input.mjs';
 
 const key = (k, mods = {}) => ({ type: 'keydown', key: k, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
 
@@ -142,4 +142,23 @@ test('the second press of a double click reaches nothing once the first has move
   // A first press, or one after a press that clicked nothing.
   assert.equal(at({ id: 'a', kind: 'stage' }, 'a', 1), false);
   assert.equal(at(null), false);
+});
+
+test('a jitter in a press is no drag', () => {
+  const down = { x: 100, y: 100 };
+  assert.equal(dragged(down, { x: 100, y: 100 }), false);
+  assert.equal(dragged(down, { x: 102, y: 101 }), false);
+  assert.equal(dragged(down, { x: 104, y: 100 }), true);
+  assert.equal(dragged(down, { x: 97, y: 99 }), true);
+  // On a head, a drag swaps the card's place, so a sloppier click stays one.
+  const head = { ...down, head: true };
+  assert.equal(dragged(head, { x: 106, y: 103 }), false);
+  assert.equal(dragged(head, { x: 110, y: 100 }), true);
+});
+
+test('a dragged card lands on another place, not its own and not outside the cards', () => {
+  assert.equal(landing(2, 5), 5);
+  assert.equal(landing(2, 0), 0);
+  assert.equal(landing(2, 2), null);
+  assert.equal(landing(2, null), null);
 });
