@@ -496,6 +496,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/dotfiles/claude/hooks/prompting-shapes.sh",
+            "timeout": 5
+          }
+        ]
       }
     ]
   },
