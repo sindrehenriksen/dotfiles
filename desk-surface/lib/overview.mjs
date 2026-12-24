@@ -213,25 +213,61 @@ const daysTo = (t, now) => Math.round((midnight(t) - midnight(now)) / 86400000);
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+export function dateWords(t) {
+  const d = new Date(t);
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
 // A day as said from now: today, tomorrow, a weekday within the week, else
 // with its date.
 export function dayWords(t, now) {
   const n = daysTo(t, now);
-  const d = new Date(t);
   if (n === 0) return 'today';
   if (n === 1) return 'tomorrow';
-  if (n > 1 && n < 7) return DAYS[d.getDay()];
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  if (n > 1 && n < 7) return DAYS[new Date(t).getDay()];
+  return dateWords(t);
 }
 
-export function dueWords(d, now, clock) {
-  return { words: `${dayWords(d.at, now)}${d.day ? '' : ` ${clock(d.at)}`}`, over: d.at < now };
+// `day` says the day: `dateWords` where the words are read later than `now`.
+export function dueWords(d, now, clock, day = dayWords) {
+  return { words: `${day(d.at, now)}${d.day ? '' : ` ${clock(d.at)}`}`, over: d.at < now };
+}
+
+// A part's deadline, { words, over }, or null: what is live has met it.
+export function deadlineWords(r, now, clock, day) {
+  if (!r.due || r.state === 'live') return null;
+  const { words, over } = dueWords(r.due, now, clock, day);
+  return { words: `${over ? 'was due' : 'by'} ${words}`, over };
+}
+
+// Advice is named as advice after a question, where a bare "Yes" would read
+// as the owner's own answer, and on any part that is not for the owner.
+export const adviceWords = (r) => (r.state !== 'you' || r.title.endsWith('?') ? `Advice: ${r.advice}` : r.advice);
+export const ifNothingWords = (r) => `If you do nothing: ${r.ifNothing}`;
+export function waitsWords(r) {
+  if (r.state === 'waiting') return `waits for ${r.waitsFor ?? 'something not named'}`;
+  return r.waitsFor ? `Waits for ${r.waitsFor}` : '';
 }
 
 // Which things, and why, is in the line's tip.
 export const cantUse = (count) => `${count} ${count === 1 ? 'thing' : 'things'} in the file can't be used`;
 
-export const liveLabel = (at, now) => `went live ${dayWords(at, now)}`;
+export const liveLabel = (at, now, day = dayWords) => `went live ${day(at, now)}`;
+
+// The topics counted by state for the top line, each { state, n, words }.
+// `at` is when the rows were true.
+export function tally(all, rows, at, now, day) {
+  const c = counts(all);
+  const list = [
+    { state: 'you', n: c.you, words: 'for you' },
+    { state: 'moving', n: c.moving, words: 'moving' },
+    { state: 'waiting', n: c.waiting, words: 'waiting for something else' },
+  ];
+  // Most of what is live is part of a topic with more to do: "0 live" would
+  // say that nothing is.
+  if (rows.some((r) => r.state === 'live')) list.push({ state: 'live', n: c.live || null, words: liveLabel(at, now, day) });
+  return list;
+}
 
 export function agoWords(ms) {
   const min = Math.floor(ms / 60000);

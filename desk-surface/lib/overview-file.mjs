@@ -23,6 +23,17 @@ function where(dir) {
   return { settings, file: path.resolve(dir, s.overview) };
 }
 
+// The rows of `file`, with its own time (`mtime`); `st` when it has been
+// looked at already. Throws with why not.
+export function load(file, st = fs.statSync(file)) {
+  // Reading a named pipe would hold the window until something writes it.
+  if (!st.isFile()) throw new Error('that is not a regular file');
+  if (st.size > MAX_BYTES) throw new Error('the file is over a megabyte');
+  const { error, ...data } = parse(fs.readFileSync(file, 'utf8'));
+  if (error) throw new Error(error);
+  return { ...data, mtime: st.mtimeMs };
+}
+
 // Reads the file when it has changed: { settings, file, unset, error, data },
 // `data` the rows with the file's own time (`mtime`), kept from the last
 // good read under an `error`. A read that fails after a good one is said only
@@ -36,15 +47,8 @@ export function reader(dir) {
     if (last?.file !== at.file) (last = null), (failed = 0);
     try {
       const st = fs.statSync(at.file);
-      // Reading a named pipe would hold the window until something writes it.
-      if (!st.isFile()) throw new Error('that is not a regular file');
       const key = `${st.mtimeMs} ${st.size} ${st.ino}`;
-      if (last?.key !== key) {
-        if (st.size > MAX_BYTES) throw new Error('the file is over a megabyte');
-        const { error, ...data } = parse(fs.readFileSync(at.file, 'utf8'));
-        if (error) throw new Error(error);
-        last = { file: at.file, key, data: { ...data, mtime: st.mtimeMs } };
-      }
+      if (last?.key !== key) last = { file: at.file, key, data: load(at.file, st) };
       failed = 0;
       return { ...at, data: last.data };
     } catch (e) {

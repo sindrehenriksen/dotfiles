@@ -110,14 +110,11 @@
     const c = lib.counts(all);
     // The counts are also the key to the marks.
     const count = (state, n, words, more = '') => `<span class="${state}"><i class="${state}"></i>${n == null ? '' : `<b>${n}</b> `}${esc(words)}${more}</span>`;
-    // Most of what is live is part of a topic with more to do: "0 live"
-    // would say that nothing is.
-    const live = data.rows.some((r) => r.state === 'live') ? count('live', c.live || null, lib.liveLabel(age.at, now)) : '';
-    const counts =
-      count('you', c.you, 'for you') +
-      count('moving', c.moving, age.old ? 'moving then' : 'moving', c.stopped ? `<span class="still">, ${lib.stoppedWords(c.stopped)}</span>` : '') +
-      count('waiting', c.waiting, 'waiting for something else') +
-      live;
+    const counts = lib.tally(all, data.rows, age.at, now).map(({ state, n, words }) =>
+      state === 'moving'
+        ? count(state, n, age.old ? `${words} then` : words, c.stopped ? `<span class="still">, ${lib.stoppedWords(c.stopped)}</span>` : '')
+        : count(state, n, words),
+    ).join('');
     const groups = lib.arrange(all, view.by).map(({ name, topics }) => {
       const side = name == null ? '' : `<div class="ov-product">${esc(name)}</div>`;
       return `<div class="ov-group${name == null ? ' whole' : ''}">${side}<div>${topics.map((t) => topic(t, name == null, list, now)).join('')}</div></div>`;
@@ -170,15 +167,12 @@
   }
 
   function deadline(r, now) {
-    if (!r.due || r.state === 'live') return '';
-    const due = lib.dueWords(r.due, now, hhmm);
-    return `<b class="ov-due${due.over ? ' over' : ''}">${due.over ? 'was due' : 'by'} ${esc(due.words)}</b>`;
+    const due = lib.deadlineWords(r, now, hhmm);
+    return due ? `<b class="ov-due${due.over ? ' over' : ''}">${esc(due.words)}</b>` : '';
   }
 
   // A part on a line of its own, whole: for the owner always, the others in
-  // a topic that is opened. `lead`: its title is the topic's name. After a
-  // question the advice is named as advice: a bare "Yes" there would read as
-  // the owner's own answer.
+  // a topic that is opened. `lead`: its title is the topic's name.
   function whole(r, t, list, now, lead = false) {
     const { tag, act, does } = pressing(r, list);
     const mine = r.state === 'you';
@@ -187,16 +181,16 @@
     const bits = [
       `<span class="ov-title">${esc(r.title)}</span>`,
       deadline(r, now),
-      r.state === 'waiting' ? `<span class="dim">waits for ${esc(r.waitsFor ?? 'something not named')}</span>` : '',
+      r.state === 'waiting' ? `<span class="dim">${esc(lib.waitsWords(r))}</span>` : '',
       still ? '<span class="ov-stopped">stopped</span>' : '',
-      mine && r.advice ? `<span class="ov-advice">${r.title.endsWith('?') ? 'Advice: ' : ''}${esc(r.advice)}</span>` : '',
+      mine && r.advice ? `<span class="ov-advice">${esc(lib.adviceWords(r))}</span>` : '',
       r.link && !lib.href(r.link) ? `<span class="ov-path">${esc(r.link)}</span>` : '',
       mark(r, true),
     ];
     const says = [
-      r.ifNothing && `If you do nothing: ${r.ifNothing}`,
-      !mine && r.advice && `Advice: ${r.advice}`,
-      r.state !== 'waiting' && r.waitsFor && `Waits for ${r.waitsFor}`,
+      r.ifNothing && lib.ifNothingWords(r),
+      !mine && r.advice && lib.adviceWords(r),
+      r.state !== 'waiting' && lib.waitsWords(r),
       [r.product !== t.product && r.product, at?.name !== r.session && r.session].filter(Boolean).join(' · '),
       does,
     ].filter(Boolean);
