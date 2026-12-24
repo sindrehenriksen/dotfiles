@@ -9,6 +9,7 @@
   --askbg: #3a3220;
   --stage: #83a598;
   --stopped: #fb4934;
+  --ok: #b8bb26;
   /* The tiles' red text: --stopped is under 4.5:1 on a card and on its badge. */
   --down: #ff8a7a;
   --usage: #5fa8d3;
@@ -84,6 +85,12 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 .health { padding: 0 5px; border-radius: 4px; font-size: 11px; }
 .health.degraded { background: #4a3d1b; color: var(--ask); }
 .health.down { background: #4a1f1f; color: var(--down); }
+/* A service's mark; a ring where nothing is known. */
+.mark { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; }
+.mark.ok { background: var(--ok); }
+.mark.degraded { background: var(--ask); }
+.mark.down { background: var(--down); }
+.mark.none { border: 1px solid var(--dim); }
 .some { color: var(--ask); }
 .hurt { color: var(--down); font-weight: 600; }
 .bad { color: var(--down); }
@@ -184,7 +191,7 @@ body:not(.cmd) .xterm.enable-mouse-events.xterm-cursor-pointer, body:not(.cmd) .
 /* A session's warmth (lib/heat.mjs): a filled dot running, an amber one
    warm, a ring cold. */
 .heat { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; }
-.heat.running { background: #b8bb26; }
+.heat.running { background: var(--ok); }
 .heat.warm { background: #fe8019; }
 .heat.cold { border: 1px solid var(--dim); }
 #stage-head .heat-say { font-size: 12px; }

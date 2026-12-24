@@ -24,3 +24,11 @@ export function trouble(health) {
   const now = [health.status, ...health.parts.filter((p) => !p.old).map((p) => p.status)];
   return ['down', 'degraded'].find((s) => now.includes(s)) ?? null;
 }
+
+// The mark beside a service: its own colour, or 'none' where the reading is
+// missing or too old to say, so that calm is never drawn from it.
+export const healthMark = (status, old = false) => (status && !old ? status : 'none');
+
+// The alerts' mark: amber above none, never red (an unmarked post is
+// housekeeping), and green only from a reading that is known.
+export const alertsMark = ({ open, known }) => (open > 0 ? 'degraded' : known ? 'ok' : 'none');

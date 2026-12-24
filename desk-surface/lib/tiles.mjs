@@ -62,6 +62,7 @@ import { promisify } from 'node:util';
 export const VERSION = 1;
 export const PART_OLD = 15 * 60000;
 export const SERIES_OLD = 3 * 3600000;
+export const ALERTS_OLD = 30 * 60000;
 const HOUR = 3600000;
 const STATUS = new Set(['ok', 'degraded', 'down']);
 const ALERT_STATUS = new Set(['open', 'unmarked', 'looking', 'in progress', 'done', 'live']);
@@ -83,7 +84,8 @@ export function link(v) {
   }
 }
 
-function alertsOf(a, now) {
+// `at`: when the reading was made, null when it does not say.
+function alertsOf(a, now, at = null) {
   const newest = list(a.newest)
     .filter((x) => text(x.title))
     .map((x) => ({
@@ -103,6 +105,20 @@ function alertsOf(a, now) {
     advisories: count(a.advisories) ?? 0,
     // Those that reach end users first: a low window shows only one.
     newest: newest.sort((x, y) => y.endUsersAffected - x.endUsersAffected).slice(0, 3),
+    // Whether the figures stand for now: a count was given, read in full
+    // and not long ago.
+    known: (count(a.open) != null || Array.isArray(a.newest)) && a.incomplete !== true && !(at != null && now - at > ALERTS_OLD),
+  };
+}
+
+// What is shown of a source that could not be read anew: the last figures,
+// with nothing in them called fine. What was wrong still shows as wrong.
+export function stale(data) {
+  const doubt = (status) => (status === 'ok' ? null : status);
+  return {
+    ...data,
+    ...(data.health ? { health: { ...data.health, status: doubt(data.health.status), parts: data.health.parts.map((p) => ({ ...p, status: doubt(p.status) })) } } : {}),
+    ...(data.alerts ? { alerts: { ...data.alerts, known: false } } : {}),
   };
 }
 
@@ -156,7 +172,7 @@ export function parse(raw, now = Date.now()) {
           return { name: text(x.name, 40), status, level: text(x.level, 40) ?? status ?? 'unknown', at, old: at != null && now - at > PART_OLD };
         }),
     };
-    if (h.alerts && typeof h.alerts === 'object') out.alerts = alertsOf(h.alerts, now);
+    if (h.alerts && typeof h.alerts === 'object') out.alerts = alertsOf(h.alerts, now, out.at);
   }
   const u = j.usage;
   if (u && typeof u === 'object') {

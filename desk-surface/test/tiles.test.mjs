@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, merge, sourceOf, runSource, seatName, seatWindows, left, resetLabel, ago, modelWindows, seatModels, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
+import { parse, merge, stale, sourceOf, runSource, seatName, seatWindows, left, resetLabel, ago, modelWindows, seatModels, modelPart, MODEL_MAX_AGE, PACE_SCRIPT } from '../lib/tiles.mjs';
 
 const now = Date.parse('2026-12-15T09:40:00Z');
 
@@ -278,4 +278,20 @@ test('an alert that affects end users is listed ahead of newer ones', () => {
   const newest = ['a', 'b', 'c', 'd'].map((title) => ({ title, status: 'open', endUsersAffected: title === 'd' }));
   const t = parse(JSON.stringify({ version: 1, health: { alerts: { newest } } }));
   assert.deepEqual(t.alerts.newest.map((x) => x.title), ['d', 'a', 'b']);
+});
+
+test('an alerts reading is known only when the source says how many, in full and lately', () => {
+  const known = (alerts, at = new Date(now).toISOString()) => parse(JSON.stringify({ version: 1, at, health: { alerts } }), now).alerts.known;
+  assert.equal(known({ open: 0 }), true);
+  assert.equal(known({ newest: [] }), true);
+  assert.equal(known({}), false);
+  assert.equal(known({ open: 0, incomplete: true }), false);
+  assert.equal(known({ open: 0 }, new Date(now - 3600000).toISOString()), false);
+  assert.equal(merge(null, { health: { title: 'alerts', summary: 'not read yet' } }).alerts.known, false);
+});
+
+test('a source that could not be read anew keeps its figures but calls nothing fine', () => {
+  const t = parse(JSON.stringify({ version: 1, health: { status: 'ok', parts: [{ name: 'a', status: 'ok' }, { name: 'b', status: 'down' }], alerts: { open: 0 } } }), now);
+  const s = stale(t);
+  assert.deepEqual([s.health.status, s.health.parts.map((p) => p.status), s.alerts.known], [null, [null, 'down'], false]);
 });

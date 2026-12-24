@@ -1468,6 +1468,7 @@ async function readTiles(force = false) {
       }
       // What it last answered stays, beside why there is nothing newer.
       if (src.command && dashboardError) error = dashboardError;
+      if (data && (error || data.note)) data = tiles.stale(data);
     }
     // The alerts from Slack go beside the dashboard's health.
     if (set.alerts) {

@@ -187,6 +187,7 @@ mv "$FIX/channel-$CH.txt" "$FIX/gone.txt"
 out="$(run)"
 assert_eq "the run fails" "1" "$(jq '.failed.channels' <<< "$out")"
 assert_eq "the alerts and advisories are those of the last run" "4 2" "$(jq -r '.health.alerts | "\(.newest | length) \(.advisories)"' "$DIR/alerts.json")"
+assert_eq "the count is said to be short of a channel" "true" "$(jq -r '.health.alerts.incomplete' "$DIR/alerts.json")"
 
 echo
 echo "=== no channels set ==="

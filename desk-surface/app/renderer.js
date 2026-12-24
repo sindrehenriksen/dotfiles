@@ -288,12 +288,15 @@ const tileTime = (t) => {
 const outLink = (url, words) => (url ? `<a class="out" data-href="${esc(url)}">${words} ↗</a>` : '');
 const hour = (t) => new Date(t).toTimeString().slice(0, 2);
 const span = (t) => `${hour(t)}–${hour(t + 3600000)}`;
-// What is wrong is coloured; a level read too long ago to hold now is said
-// with its time, and never coloured.
+// A mark in each service's colour beside its words, so colour is never the
+// only sign; a level read too long ago to hold now, or not read, has no
+// colour and says when or that it is not known.
+const mark = (kind) => `<span class="mark ${kind}"></span>`;
 function healthLine(h) {
   const badge = (status, words, old) => (status && status !== 'ok' && !old ? `<span class="health ${status}">${esc(words)}</span>` : `<span class="dim">${esc(words)}</span>`);
-  const parts = h.parts.map((p) => `<span class="part">${esc(p.name)} ${badge(p.status, p.level, p.old)}${p.old ? ` <span class="dim">at ${tileTime(p.at)}</span>` : ''}</span>`);
-  const whole = `${h.status ? badge(h.status, h.status) : ''}${h.summary ? `<span class="dim">${esc(h.summary)}</span>` : ''}`;
+  const said = (p) => (p.status || p.old || p.level === 'unknown' ? p.level : `${p.level}, status unknown`);
+  const parts = h.parts.map((p) => `<span class="part">${mark(chart.healthMark(p.status, p.old))}${esc(p.name)} ${badge(p.status, said(p), p.old)}${p.old ? ` <span class="dim">at ${tileTime(p.at)}</span>` : ''}</span>`);
+  const whole = `${h.status ? `${mark(chart.healthMark(h.status))}${badge(h.status, h.status)}` : ''}${h.summary ? `<span class="dim">${esc(h.summary)}</span>` : ''}`;
   return `<div class="line"><b>${esc(h.title)}</b>${whole}${parts.join('')}<span class="st">${outLink(h.url, 'open dashboard')}</span></div>`;
 }
 function alertLines(a) {
@@ -306,11 +309,11 @@ function alertLines(a) {
     const rest = i === 0 && a.open > 1 ? `<span class="rest dim">+${a.open - 1} more</span>` : '';
     return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="what"><span class="dim">${bits}</span> ${hurt}${title}</span>${rest}</div>`;
   });
-  const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}`;
+  const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}${a.known ? '' : ' · reading unknown'}`;
   const more = a.open > rows.length && rows.length ? `<span class="dim newest">${rows.length} shown</span>` : '';
   const advisories = a.advisories ? `<span class="dim">${a.advisories} ${a.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
   const summary = a.summary && !a.open ? `<span class="dim">${esc(a.summary)}</span>` : '';
-  return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
+  return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${mark(chart.alertsMark(a))}${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
 }
 // A bar per hour, over the hour it is compared with where the source gives
 // one, both on the one scale. Over them the latest full hour and the sum, each

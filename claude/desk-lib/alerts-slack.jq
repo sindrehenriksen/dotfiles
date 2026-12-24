@@ -154,6 +154,8 @@ def link($w; $c; $ts): if ($w // "") == "" then null else "\($w | sub("/+$"; "")
        alerts: {open: $open, openLabel: "unmarked",
          oldestOpenAt: ($notdone | map(.ts | epoch) | min | if . == null then null else todate end),
          advisories: $advisories,
+         # A count short of a channel is no all-clear.
+         incomplete: ([$reads[] | select(.ok | not)] != []),
          # Those not done first, so a done one never hides one that is not.
          newest: ($notdone + [$all[] | select(.status == "done")]
            | map({at: (.ts | epoch | todate), title, claimedBy: .claim, status, impact, url: link($in.workspace_url; .channel; .ts)}))}}},
