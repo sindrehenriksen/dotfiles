@@ -34,6 +34,8 @@ Tap for Escape, hold as a modifier. Held:
 - `p`, from any app — the desk surface's notes review of staged suggestions, the desk brought forward (macOS; `desk-surface/README.md`, Keys).
 - `Shift` + `h` / `t` / `n` / `s`, in the desk surface only — its split left / right and the card's height less / more; anywhere else, the same as without Shift.
 
+The program behind the layer comes back after a crash: a launch agent starts Hammerspoon again (`macos/README.md`, "Caps Lock needs Hammerspoon"), and systemd restarts xremap.
+
 The tap/hold split has to disambiguate a chord (letter released first) from a roll (Caps released first), since every letter bound here is also a vim command. macOS does this in `hammerspoon/init.lua` with an event tap and a buffer that replays keys once the decision lands.
 
 ### App jump keys

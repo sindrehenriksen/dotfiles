@@ -50,6 +50,13 @@ Caps is mapped to F18, which does nothing on its own —
 `hammerspoon/init.lua` turns a tap into Escape and a hold into the window-focus
 modal. **If Hammerspoon isn't running, Caps Lock is a dead key.**
 
+After a crash it is started again by `com.local.HammerspoonBack.plist`, which
+runs `hammerspoon-back.sh` every 30 seconds. A crash is told from a quit by
+its report in `~/Library/Logs/DiagnosticReports`, so quitting Hammerspoon
+leaves it quit. It starts it at most once in five minutes and notes each start
+in `~/.local/state/hammerspoon-back/starts.log`. `install_symlinks.sh` sets it
+up, and `hammerspoon-back.sh install` or `remove` does that alone.
+
 ### Why fn and Control are swapped on the built-in keyboard
 
 fn sits in the bottom-left corner where PC keyboards put Control, which is

@@ -101,6 +101,9 @@ if [[ "$(uname)" == "Darwin" ]]; then
     mkdir -p ~/Library/LaunchAgents
     link ~/dotfiles/macos/com.local.KeyRemapping.plist \
          ~/Library/LaunchAgents/com.local.KeyRemapping.plist
+
+    # macOS: Hammerspoon started again after a crash — see macos/README.md
+    ~/dotfiles/macos/hammerspoon-back.sh install
 else
     # Linux: Ghostty config
     mkdir -p ~/.config/ghostty

@@ -107,6 +107,7 @@ BASH_SUITES=(
 	claude/tests/session-renew-alias-test.sh
 	git-hooks/test-commit-msg.sh
 	hammerspoon/tests/hs-timeout-test.sh
+	hammerspoon/tests/hammerspoon-back-test.sh
 	linux/desk/tests/tabs-test.sh
 	git-hooks/test-desk-denylist.sh
 	tests/shellrc-desk-switch-test.sh
