@@ -299,9 +299,9 @@ The source is JSON, every field optional but `version`:
 
 ## The overview
 
-A trial. Cmd + o covers the terminals with the work under way: what is for the owner, what waits for something else, what is moving, and what went live. Rows are grouped by product, kind of work or session, and the soonest deadline for the owner comes first.
+A trial. Cmd + o covers the terminals with the work under way, by topic, wherever its parts live: a session, GitHub, Jira, Slack, mail. A topic has one state: for the owner if any part is, else moving, else waiting, else live. What is for the owner shows whole; the other parts share a line, and a click on the topic's name or on "+3 more" shows each whole. Topics stand under their product, or all together by deadline. In both, those for the owner lead, the soonest deadline first.
 
-Nothing typed, pasted or dropped reaches a terminal while it is up. The window's other keys show the terminals again and then do what they always do. The exceptions are Ctrl + &, which only toggles the key strip, and Caps + h/t/n/s, which moves to the next window. A click on a row opens its link, or stages its session when it has none. The top line names every session that is asking something now.
+Nothing typed, pasted or dropped reaches a terminal while it is up. The window's other keys show the terminals again and then do what they always do. The exceptions are Ctrl + &, which only toggles the key strip, and Caps + h/t/n/s, which moves to the next window. A click on a part opens its link, or stages its session when it has none. The top line counts topics, and the parts that have stopped. It names every session that is asking something now; its topics have the same "?".
 
 The rows come from a file that a session keeps, `overview` in `<dir>/settings.json` (absolute, or relative to `<dir>`). While the view is up, a change shows within a second.
 
@@ -309,9 +309,9 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 {
   "written": "2026-12-15T09:40:00+01:00",
   "rows": [
-    { "state": "you", "title": "Renew the mooring", "product": "Harbour", "kind": "Running it", "session": "harbour-main",
+    { "state": "you", "title": "Renew the mooring", "topic": "Winter berths", "product": "Harbour", "session": "harbour-main",
       "due": "2026-12-18T12:00", "advice": "Yes, for a year", "ifNothing": "the berth goes to the next boat" },
-    { "state": "you", "title": "Answer Kari about the berths", "from": "Slack", "link": "https://example.com/thread/1", "due": "2026-12-19" },
+    { "state": "you", "title": "Answer Kari about the berths", "topic": "Winter berths", "from": "Slack", "link": "https://example.com/thread/1", "due": "2026-12-19" },
     { "state": "waiting", "title": "New sails", "product": "Boat", "waitsFor": "the sailmaker" },
     { "state": "moving", "title": "Paint the hull", "product": "Boat", "session": "boat-main" },
     { "state": "live", "title": "The tide table online", "product": "Harbour" }
@@ -319,14 +319,16 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 }
 ```
 
-- Only `state` (`you`, `waiting`, `moving`, `live`) and `title` are required, and every value is text.
+- Only `state` (`you`, `waiting`, `moving`, `live`) and `title` are required, and every value is text. A `kind` of work is read and not shown.
+- Rows with the same `topic` are its parts. A row without one is a topic by its title, or a part of the topic that has that name. Names are compared without regard to case or extra spaces. A topic whose parts name several products goes under the one its parts for the owner name, else the first.
+- `from` says where a part lives. Without it, its link's host does, else its session.
 - `written` is when the rows were true, by the clock.
 - `due` is a day, which lasts to its end, or a time, local unless it names a zone.
 - `session` is the session's name as its card shows it.
 - `link` opens only when it is http or https.
 - Write the whole file under another name beside it and move it into place, so it is never read half written.
 
-The view shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving row whose session is not running is marked stopped.
+The view shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving part whose session is not running is marked stopped, and so is a moving topic when all its moving parts are.
 
 ## For agents
 

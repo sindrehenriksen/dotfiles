@@ -1,20 +1,20 @@
-// The overview's rows: what its file may hold, how the rows are grouped and
-// ordered, and when they are too old to trust. Pure, for the tests; the page
+// The overview's rows: what its file may hold, the topics they make up, how
+// those are grouped and ordered, and when they are too old to trust. Pure, for the tests; the page
 // loads it as a module (app/overview.js), and the window reads the file with
 // it (lib/overview-file.mjs). The format is in the README, "The overview".
 
-export const STATES = ['you', 'waiting', 'moving', 'live'];
+// In the order they decide: a topic has the first of these any part has.
+export const STATES = ['you', 'moving', 'waiting', 'live'];
 export const GROUPINGS = [
-  { by: 'product', label: 'Product' },
-  { by: 'kind', label: 'Kind of work' },
-  { by: 'session', label: 'Session' },
+  { by: 'product', label: 'By product' },
+  { by: 'deadline', label: 'By deadline' },
 ];
-export const OTHER = 'Other';
+const OTHER = 'Other';
 // Past this the view says the file is old: a working day has several
 // updates in it, and most rows still hold an hour or two later.
 export const OLD_MS = 3 * 3600000;
 
-const TEXT = ['title', 'product', 'kind', 'session', 'from', 'link', 'waitsFor', 'advice', 'ifNothing'];
+const TEXT = ['title', 'topic', 'product', 'kind', 'session', 'from', 'link', 'waitsFor', 'advice', 'ifNothing'];
 const FIELDS = new Set(['state', 'due', ...TEXT]);
 
 // A due day ("2026-12-28") lasts to its end; a due time is local unless it
@@ -67,28 +67,108 @@ export function parse(text) {
   return { written, rows, problems };
 }
 
-const byDue = (a, b) => (a.due?.at ?? Infinity) - (b.due?.at ?? Infinity) || a.n - b.n;
+const dueAt = (r) => r?.due?.at ?? Infinity;
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const rank = (x) => STATES.indexOf(x.state);
+const byDue = (a, b) => compare(dueAt(a), dueAt(b)) || rank(a) - rank(b) || a.n - b.n;
+// Names are the same whatever their case and spacing.
+const norm = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+const same = (a, b) => norm(a) === norm(b);
 
-// The groups down the side, each { name, other, sessions, cells } with its
-// rows by state, deadlines first. What is for the owner leads: the groups go
-// by their soonest deadline for them, then those asking without one, then
-// the rest, else in the file's order, "Other" last among equals.
-export function arrange(rows, by) {
-  const groups = new Map();
+// Numbers what is alike in the file's order, for a key that no row added
+// elsewhere in the file changes.
+function keyer() {
+  const seen = new Map();
+  return (...names) => {
+    const k = JSON.stringify(names.map(norm));
+    seen.set(k, (seen.get(k) ?? 0) + 1);
+    return `${k}${seen.get(k)}`;
+  };
+}
+
+// The topics the rows make up, in the file's order: { key, name, alone,
+// product, state, still, stopped, asking, due, yours, rest, n }. `yours` are
+// its parts for the owner and `rest` the others, those that stopped first,
+// then by deadline. `alone`: its name is all its one part says. `still`: it
+// should move, and no session runs that would. `stopped`: how many of its
+// parts no session runs. `asking`: its sessions that ask the owner something
+// now. A topic's `key`, and each part's, names it from one read of the file
+// to the next.
+export function topics(rows, cards) {
+  const named = new Set(rows.filter((r) => r.topic).map((r) => norm(r.topic)));
+  const made = new Map();
   for (const r of rows) {
-    const name = r[by] ?? OTHER;
-    // "Harbour" and "harbour" are one group.
-    const key = name.toLowerCase();
-    if (!groups.has(key)) groups.set(key, { name, other: key === OTHER.toLowerCase(), sessions: [], cells: Object.fromEntries(STATES.map((s) => [s, []])) });
-    const g = groups.get(key);
-    g.cells[r.state].push(r);
-    if (r.session && !g.sessions.includes(r.session)) g.sessions.push(r.session);
+    const name = norm(r.topic ?? r.title);
+    const group = r.topic || named.has(name) ? name : r.n;
+    if (!made.has(group)) made.set(group, []);
+    made.get(group).push(r);
   }
-  const all = [...groups.values()];
-  for (const g of all) for (const s of STATES) g.cells[s].sort(byDue);
-  const rank = (g) => (g.cells.you.length ? (g.cells.you[0].due?.at ?? Number.MAX_VALUE) : Infinity);
-  return all.map((g, i) => ({ g, i })).sort((a, b) => compare(rank(a.g), rank(b.g)) || a.g.other - b.g.other || a.i - b.i).map((x) => x.g);
+  const topicKey = keyer();
+  return [...made.values()].map((found) => {
+    const name = found.find((r) => r.topic)?.topic ?? found[0].title;
+    const key = topicKey(name);
+    const partKey = keyer();
+    const parts = found.map((r) => ({ ...r, key: partKey(key, r.title) }));
+    const yours = parts.filter((r) => r.state === 'you').sort(byDue);
+    // What is live has met its deadline, or no longer has one.
+    const open = parts.filter((r) => r.state !== 'you').sort((a, b) => (a.state === 'live') - (b.state === 'live') || compare(dueAt(a), dueAt(b)) || byDue(a, b));
+    const rest = [...open].sort((a, b) => isStill(b, cards) - isStill(a, cards));
+    const state = STATES.find((s) => parts.some((r) => r.state === s));
+    const moving = parts.filter((r) => r.state === 'moving');
+    return {
+      key,
+      name,
+      alone: parts.length === 1 && same(parts[0].title, name),
+      product: (parts.find((r) => r.state === 'you' && r.product) ?? parts.find((r) => r.product))?.product,
+      state,
+      still: state === 'moving' && moving.every((r) => isStill(r, cards)),
+      stopped: parts.filter((r) => isStill(r, cards)).length,
+      asking: [...new Set(parts.map((r) => r.session))].filter((s) => s && runs(s, cards).asking),
+      due: state === 'live' ? undefined : (yours[0] ?? open[0]).due,
+      yours,
+      rest,
+      n: parts[0].n,
+    };
+  });
+}
+
+// The groups, each { name, topics }: one per product, or for 'deadline' one
+// of them all, without a name. In both, topics for the owner lead, by their
+// soonest deadline, then the rest by theirs, then by state. Products go by
+// their first topic for the owner, else in the file's order, "Other" last
+// among equals.
+export function arrange(all, by) {
+  const order = (a, b) => (b.state === 'you') - (a.state === 'you') || byDue(a, b);
+  const sorted = [...all].sort(order);
+  if (by === 'deadline') return [{ name: null, topics: sorted }];
+  const groups = new Map();
+  for (const t of all) {
+    const name = t.product ?? OTHER;
+    // "Harbour" and "harbour" are one group.
+    if (!groups.has(norm(name))) groups.set(norm(name), { name, topics: [] });
+  }
+  for (const t of sorted) groups.get(norm(t.product ?? OTHER)).topics.push(t);
+  const asks = (g) => (g.topics[0].state === 'you' ? sorted.indexOf(g.topics[0]) : Infinity);
+  return [...groups.values()].sort((a, b) => compare(asks(a), asks(b)) || same(a.name, OTHER) - same(b.name, OTHER));
+}
+
+// Where a part lives, { kind, name }: what its `from` says, else its link's
+// host, else its session; null for none.
+const PLACES = [
+  { kind: 'slack', name: 'Slack', said: /\bslack\b/i, host: /(^|\.)slack\.com$/ },
+  { kind: 'mail', name: 'Mail', said: /\b(g|e-?)?mail\b/i, host: /^(mail\.google\.com|outlook\.(office|live)\.com)$/ },
+  { kind: 'github', name: 'GitHub', said: /\bgithub\b/i, host: /(^|\.)github\.com$/ },
+  { kind: 'jira', name: 'Jira', said: /\bjira\b/i, host: /^jira\.|\.atlassian\.net$/ },
+];
+export function source(r) {
+  const place = (p) => p && { kind: p.kind, name: p.name };
+  if (r.from) return place(PLACES.find((p) => p.said.test(r.from))) ?? { kind: 'other', name: r.from };
+  if (href(r.link)) {
+    const { hostname, pathname } = new URL(r.link);
+    // Confluence shares Jira's host.
+    return (!pathname.startsWith('/wiki') && place(PLACES.find((p) => p.host.test(hostname)))) || { kind: 'link', name: hostname };
+  }
+  return r.session ? { kind: 'session', name: r.session } : null;
 }
 
 // A session as the desk's cards know it, by its name: the terminal to stage,
@@ -105,11 +185,18 @@ export function runs(name, cards) {
 // Whether a row the file calls moving has no session running to move it.
 export const isStill = (r, cards) => r.state === 'moving' && !!r.session && runs(r.session, cards).running === false;
 
-export function counts(rows, cards) {
-  const n = { you: 0, waiting: 0, moving: 0, live: 0, still: 0 };
-  for (const r of rows) n[isStill(r, cards) ? 'still' : r.state]++;
+// Topics by state, a wholly stopped one in none of them; `stopped` counts
+// parts, wherever they are.
+export function counts(all) {
+  const n = { you: 0, moving: 0, waiting: 0, live: 0, stopped: 0 };
+  for (const t of all) {
+    if (!t.still) n[t.state]++;
+    n.stopped += t.stopped;
+  }
   return n;
 }
+
+export const stoppedWords = (count) => `${count} ${count === 1 ? 'part' : 'parts'} stopped`;
 
 // When the rows were true: what the file says, or when it changed where it
 // says nothing (`said: 'none'`) or a time later than its own last change
@@ -144,7 +231,7 @@ export function dueWords(d, now, clock) {
 // Which things, and why, is in the line's tip.
 export const cantUse = (count) => `${count} ${count === 1 ? 'thing' : 'things'} in the file can't be used`;
 
-export const liveLabel = (at, now) => `live ${dayWords(at, now)}`;
+export const liveLabel = (at, now) => `went live ${dayWords(at, now)}`;
 
 export function agoWords(ms) {
   const min = Math.floor(ms / 60000);
