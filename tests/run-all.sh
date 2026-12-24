@@ -84,6 +84,7 @@ BASH_SUITES=(
 	claude/tests/ghostty-update-test.sh
 	claude/tests/compact-handoff-test.sh
 	claude/tests/input-bell-test.sh
+	claude/tests/lockfile-read-test.sh
 	claude/tests/reopen-sessions-test.sh
 	claude/tests/session-recorder-test.sh
 	claude/tests/session-stale-test.sh
