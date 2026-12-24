@@ -690,6 +690,18 @@ $('find-q').addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
+// Typing with a stopped terminal in focus has nowhere to go: the main
+// process says so. The window's own keys never get here.
+addEventListener(
+  'keydown',
+  (e) => {
+    if (finding || everywhere || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.length !== 1 && e.key !== 'Enter' && e.key !== 'Backspace') return;
+    if (cards.get(d.typing ?? d.stage)?.state === 'gone') window.desk.click(null, 'nowhere');
+  },
+  true,
+);
+
 window.desk.on('pty', (m) => {
   if (m.ev === 'ring') {
     const { term } = termFor(m.id);
@@ -760,7 +772,7 @@ let noticeHtml = null;
 window.desk.on('account', (a) => {
   account = a?.gone ? null : a;
   $('account').hidden = !a;
-  $('account').classList.toggle('gone', !!a?.gone);
+  $('account').classList.toggle('gone', !!a?.gone && !a.coming);
   if (!a) return;
   const html = a.gone ? esc(a.gone) : `<span class="k">Restored ${esc(hhmm(a.at))}:</span> ${esc(a.line)} <span class="k">· click to hide</span>`;
   // Polled like the cards: an unchanged line is not drawn again.
@@ -769,6 +781,7 @@ window.desk.on('account', (a) => {
 });
 $('account').addEventListener('click', () => {
   if (account) window.desk.click(null, 'account', account.at);
+  else window.desk.click(null, 'bring-back');
   focusTyping();
 });
 
@@ -846,7 +859,12 @@ function esc(s) {
 
 // In the device's 12- or 24-hour clock, as the main process reads it (lib/clock.mjs).
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: look?.hourCycle });
-const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', gone: 'gone, restorable', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
+const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
+// A stopped terminal says instead where it is on its way back (server.mjs,
+// goneState); one spawned and not yet ready says that it is coming.
+const BACK = { waiting: 'waiting to come back', coming: 'coming back', stopped: 'stopped', failed: 'not back' };
+const onItsWay = (c) => c?.back === 'waiting' || c?.back === 'coming';
+const stateLabel = (c) => (c.back === 'elsewhere' ? `running ${c.host ? `in ${c.host}` : 'outside the desk'}` : (BACK[c.back] ?? LABEL[c.state] ?? c.state));
 
 // What was dropped into a card's session while it was not typed into: said
 // on its card until it is typed into or staged (lib/desk.mjs, unmark).
@@ -1307,6 +1325,16 @@ const warmFor = (c) => (c.kind === 'claude' && c.heat === 'warm' && c.warmUntil 
 // owner did not see it, or they put it on by hand (Caps + b).
 const bellMark = (id) => (d.rung?.includes(id) ? '<span class="bell">🔔</span> ' : '');
 
+// Over the stage while its terminal is stopped, where there is no screen to
+// show: where it is on its way back, or how to bring it.
+function stageNote(c) {
+  const gone = c?.state === 'gone';
+  $('stage-note').hidden = !gone;
+  if (!gone) return;
+  const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : 'Cmd + r brings every stopped terminal back.';
+  put('stage-note', `<b>${esc(c.name || c.id)}</b><div>${esc(c.now)}</div><div class="dim">${hint}</div>`);
+}
+
 function draw() {
   const staged = cards.get(d.stage);
   const at = d.slots.indexOf(d.stage);
@@ -1321,12 +1349,13 @@ function draw() {
           ? ['config changed', configTip(staged)]
           : null;
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(LABEL[staged.state] || staged.state)}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
   // card.
-  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null);
+  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null && staged?.state !== 'gone');
+  stageNote(staged);
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
 
@@ -1350,12 +1379,12 @@ function draw() {
       // A move takes the terminal typed in: the staged one only when no
       // card is typed into.
       if (d.moving && !d.typing) cls.push('moving');
-      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bellMark(id)}${name}</b><span class="st">on the stage</span></div>`);
+      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bellMark(id)}${name}</b><span class="st">${c.back ? esc(stateLabel(c)) : 'on the stage'}</span></div>`);
     }
     if (c.needsYou) cls.push('needs');
     // Marked with 🔔 until seen (lib/desk.mjs, unmark).
     const bell = bellMark(id);
-    if (c.state === 'exited' || c.state === 'gone') cls.push('exited');
+    if (c.state === 'exited' || (c.state === 'gone' && !onItsWay(c))) cls.push('exited');
     const typing = d.typing === id;
     // Open: its terminal's screen, the open cards sharing the room; closed:
     // its head, and a session's last message (lib/desk.mjs, isOpen). One
@@ -1387,7 +1416,7 @@ function draw() {
       : c.stale
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
-    const st = `${second ? 'second stage · ' : ''}${typing ? 'typing here' : LABEL[c.state] || c.state}`;
+    const st = `${second ? 'second stage · ' : ''}${typing ? 'typing here' : stateLabel(c)}`;
     const fold = foldMark(place, open, chosen, typing, second);
     if (c.kind === 'shell' || c.kind === 'editor') {
       const asks = c.needsYou ? `<div class="t now"><span class="k">asks:</span> ${esc(c.now)}</div>` : '';
@@ -1399,7 +1428,7 @@ function draw() {
     // what its last message was and what it does now, and a card folded by
     // another that has the column leaves it the room.
     const last = screen || folded ? '' : c.last ? `<div class="t last" data-tip="${esc(c.last)}"><span class="k">last:</span> ${esc(c.last)}</div>` : '<div class="t last"><span class="k">last:</span> <span class="dim">no message yet</span></div>';
-    const now = open && !screen ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
+    const now = c.state === 'gone' || (open && !screen) ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';
     return item(`${head}${last}${now}${droppedNote(id)}${kept}${failed}${folded ? '' : note}`, screen);
   });
   // A column that changed is measured at once, so a live view shows the
@@ -1619,6 +1648,7 @@ $('places').addEventListener('mouseup', (e) => {
   focusTyping();
 });
 $('stage-wrap').addEventListener('mousedown', () => {
+  if (cards.get(d.stage)?.state === 'gone') window.desk.click(null, 'bring-back', d.stage);
   // A selection left in a card would be what Cmd + c copies.
   if (selectedIn()) getSelection().removeAllRanges();
   if (d.typing) window.desk.click(null, 'untype');

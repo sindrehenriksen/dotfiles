@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, goneLine, lostOf } from '../lib/restore.mjs';
+import { account, lostOf } from '../lib/restore.mjs';
 
 const recs = {
   s1: { id: 's1', name: 'ferry', slot: 1, state: 'idle' },
@@ -35,13 +35,4 @@ test('the account of a restore: what came back where, what did not and why, and 
 test('a restore with nothing to bring back says so', () => {
   assert.equal(account([], recs), 'nothing to bring back');
   assert.equal(account([{ id: 's1', skipped: 'running' }], recs), 'nothing to bring back: ferry was running');
-});
-
-test('with the holder gone the window says plainly what is lost and what comes back', () => {
-  const gone = [recs.s1, { ...recs.s2, unsent: 'half typed' }, recs.s3];
-  assert.equal(
-    goneLine(gone, 'node cli.mjs restore'),
-    '3 terminals stopped with the holder. Lost: tides: a permission prompt for Bash; s3: a turn in progress. Unsent text is saved for tides and goes back. node cli.mjs restore brings them back.',
-  );
-  assert.equal(goneLine([recs.s1], 'R'), '1 terminal stopped with the holder. Nothing lost. R brings it back.');
 });

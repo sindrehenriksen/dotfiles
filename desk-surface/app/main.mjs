@@ -483,7 +483,7 @@ async function attach() {
       return;
     }
   }
-  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, compat: pageCompat, shot: !!shot }).catch(() => {});
+  await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, compat: pageCompat, shot: !!shot, desk: { stage: d.stage, typing: d.typing, pinned: d.open } }).catch(() => {});
   await tellServer();
   await listenKeys();
 }
@@ -523,10 +523,13 @@ async function poll() {
     await server.request({ op: 'watch', id });
     applySoon('new');
   }
-  // One notice line: what the holder's loss means while sessions are gone,
-  // else the last restore's account until it is clicked away.
+  // One notice line: what is stopped and on its way or how to bring it back,
+  // else the last restore's account until it is clicked away, which waits
+  // while any is still stopped or on its way.
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
-  toPage('account', r.gone ? { gone: r.gone } : unseen);
+  const coming = r.cards.some((c) => c.back === 'waiting' || c.back === 'coming');
+  const offering = coming || r.cards.some((c) => c.back === 'stopped');
+  toPage('account', unseen && !offering ? unseen : r.gone ? { gone: r.gone, coming } : null);
   let next = desk.place(d, ids, r.cards.filter((c) => c.state === 'gone' || c.state === 'exited').map((c) => c.id));
   // A second stage whose terminal has ended is over; one gone with the
   // holder waits for its restore, as its place does.
@@ -585,6 +588,29 @@ function onInput(event, input) {
 // yet shown), which Ctrl + Tab and Caps + h/t/n/s pass over.
 const untypable = () => lastCards.filter((c) => c.state === 'gone' || c.state === 'exited' || !watched.has(c.id)).map((c) => c.id);
 
+const stoppedAt = (id) => lastCards.find((c) => c.id === id)?.state === 'gone';
+
+// Asks the server to start stopped terminals, those named or all. One whose
+// session runs elsewhere is not, and that is said.
+async function bringBack(ids) {
+  try {
+    const r = await server.request({ op: 'bring-back', ids, pinned: d.open });
+    if (!r.ok) return say(`not brought back: ${r.error}`);
+    if (r.elsewhere.length) say(r.elsewhere.map((x) => `${x.name} is ${x.where}: end it there first`).join(' · '));
+    await poll();
+  } catch (e) {
+    say(`not brought back: ${e.message}`);
+  }
+}
+
+// Typing with a stopped terminal in focus goes nowhere, and says so.
+function nowhere(c) {
+  log('key-dropped', { id: c.id, chars: 1, reason: c.back === 'waiting' || c.back === 'coming' ? 'coming back' : 'stopped' });
+  if (Date.now() - (d.saidAt ?? 0) < 3000) return;
+  const name = c.name || c.id;
+  say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · click here to bring it back`);
+}
+
 // One of the window's keys, pressed (onInput) or sent by Hammerspoon
 // (capsKey, `via`).
 function act(a, via) {
@@ -593,6 +619,12 @@ function act(a, via) {
   if (a.type === 'open' && desk.idAt(d, a.place) != null && desk.idAt(d, a.place) !== d.typing) {
     log('key', { action: 'open', place: a.place, via, stage: d.stage });
     return typeInto(a.place);
+  }
+  // Cmd + r on a stopped terminal brings every stopped one back: there is
+  // nothing to lose by it, so it takes no second press.
+  if (a.type === 'arm' && a.what === 'restart' && stoppedAt(desk.focusedId(d))) {
+    log('key', { action: 'bring-back', via, stage: d.stage });
+    return void bringBack();
   }
   const again = d.armedAgain;
   // While a restart waits, r and Cmd + r again answer what it has shown.
@@ -616,6 +648,9 @@ function act(a, via) {
   if (a.type === 'holder') holderConfirmed(again);
   if (a.type === 'new') newTerminal();
   if (a.type === 'close') closeFocused();
+  // A stopped terminal asked for by its place comes back, as it does for a
+  // click on it.
+  if (a.type === 'focus' && stoppedAt(desk.idAt(d, a.place))) bringBack([desk.idAt(d, a.place)]);
 }
 
 // The terminals with the notes review open in their editor, whose card
@@ -969,7 +1004,11 @@ const dropped = (id, data, reason) => log('key-dropped', { id, chars: data.lengt
 const send = (id, data) =>
   server
     .request({ op: 'keys', id, data })
-    .then((r) => r.ok || dropped(id, data, r.error))
+    .then((r) => {
+      if (!r.ok) return dropped(id, data, r.error);
+      // Held while it comes back: dropped there, and counted.
+      if (r.comingBack && !FOCUS.test(data) && !isMouseReport(data) && Date.now() - (d.saidAt ?? 0) >= 3000) say(`${lastCards.find((c) => c.id === id)?.name || id} is not back yet: typing goes nowhere`);
+    })
     .catch((e) => dropped(id, data, e.message));
 
 function tellLost(lost, reason) {
@@ -1035,7 +1074,7 @@ ipcMain.on('input', (_e, { id, data }) => {
   const c = lastCards.find((x) => x.id === id);
   if (!focus && (c?.state === 'exited' || c?.state === 'gone')) {
     dropped(id, data, c.state);
-    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${c.name || id} has ended: typing goes nowhere · ${c.state === 'gone' ? 'restore brings it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
+    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${c.name || id} has ended: typing goes nowhere · ${c.state === 'gone' ? 'click it to bring it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
     return;
   }
   if (!target) log('keys-late', { id, chars: data.length });
@@ -1098,6 +1137,12 @@ ipcMain.on('room', (_e, m) => {
 ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
+  // The line over the stopped terminals, for all, or the stage, for its own.
+  if (kind === 'bring-back') bringBack(at ? [at] : undefined);
+  if (kind === 'nowhere') {
+    const c = lastCards.find((x) => x.id === desk.focusedId(d));
+    if (c?.state === 'gone') nowhere(c);
+  }
   // A card's pin: open or close it, or pin the card typed into.
   if (kind === 'fold') {
     update(desk.apply(d, { type: 'fold', place }));
@@ -1122,9 +1167,11 @@ ipcMain.on('click', (_e, { place, kind, at }) => {
 function typeInto(place) {
   const id = desk.idAt(d, place);
   const c = lastCards.find((x) => x.id === id);
-  if (id != null && id !== d.typing && id !== d.stage && (!c || c.state === 'gone' || !watched.has(id))) {
+  // A stopped one comes back on the click or key that would type into it.
+  if (c?.state === 'gone') return bringBack([id]);
+  if (id != null && id !== d.typing && id !== d.stage && (!c || !watched.has(id))) {
     log('card-typing-refused', { id, state: c?.state ?? null });
-    return say(`${c?.name || id} is not running${c?.state === 'gone' ? '; restore brings it back' : ''}`);
+    return say(`${c?.name || id} is not running`);
   }
   update(desk.apply(d, { type: 'type', place }));
 }

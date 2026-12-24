@@ -1,5 +1,6 @@
 // The restore file: enough per terminal to bring it back after the holder
-// is gone (a crash, a Mac restart), by `cli.mjs restore` or by hand. The
+// is gone (a crash, a Mac restart), by the window (lib/comeback.mjs),
+// `cli.mjs restore` or by hand. The
 // server keeps it current; nothing reads it while things run.
 //
 // <state dir>/restore.json, mode 0600:
@@ -33,7 +34,15 @@
 //                       what its card last said it was doing (and the
 //                       tool, for a permission prompt): what a restore
 //                       says was lost
-//       pid, startedAt, exited, closed } } }
+//       pid, startedAt, exited, closed
+//       goneAt          when a server first found it stopped
+//       ranAt           the last sign of life of the server it ran under
+//                       (<state dir>/alive.json), set with goneAt
+//       stoppedBy       'stop' when the desk ended it with its holder
+//       autoTried       when it was last brought back without being asked
+//       restoreFailed   why the last try did not bring it back
+//                       } } }
+//   What brings a stopped one back by itself is lib/comeback.mjs.
 //   <state dir>/restore-account.json is the last restore's { at, line }.
 //   `closed` is set when the desk ended it, `exited` when it exited while
 //   the holder was alive. A closed one, or one that exited with code 0
@@ -82,7 +91,7 @@ export const comesBack = (rec) => !rec.closed && !isEnd(rec.exited);
 // Where the desk has a Claude Code session, by Claude Code's session id:
 // { id, state } with the desk id and 'running' (its id is in `running`, the
 // live ptys) or 'stopped' (gone with the holder, or not yet restored after
-// a restart: `restore` brings it back); null when the desk does not have
+// a restart: a restore brings it back); null when the desk does not have
 // it. What the session tools ask before acting on a Ghostty tab.
 export function where(records, sessionId, running = new Set()) {
   const recs = Object.values(records).filter((r) => isClaude(r) && r.sessionId === sessionId);
@@ -140,22 +149,6 @@ export function account(results, records) {
   }
   if (!back.length && !notBack.length) return running.length ? `nothing to bring back: ${running.join(', ')} ${running.length === 1 ? 'was' : 'were'} running` : 'nothing to bring back';
   return [back.length && `back: ${back.join(', ')}`, notBack.length && `not back: ${notBack.join(', ')}`, lost.length && `lost: ${lost.join('; ')}`].filter(Boolean).join(' · ');
-}
-
-// What the window says while terminals are gone with the holder: what is
-// lost, what a restore puts back, and the command.
-export function goneLine(gone, command) {
-  const n = gone.length;
-  const lost = gone.map((rec) => [rec, lostOf(rec)]).filter(([, l]) => l).map(([rec, l]) => `${nameOf(rec)}: ${l}`);
-  const saved = gone.filter((rec) => rec.unsent || rec.unrestored).map(nameOf);
-  return [
-    `${n} ${n === 1 ? 'terminal' : 'terminals'} stopped with the holder.`,
-    lost.length ? `Lost: ${lost.join('; ')}.` : 'Nothing lost.',
-    saved.length ? `Unsent text is saved for ${saved.join(', ')} and goes back.` : null,
-    `${command} brings ${n === 1 ? 'it' : 'them'} back.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
 }
 
 export function envDelta(env, base = process.env) {

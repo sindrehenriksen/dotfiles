@@ -5,8 +5,8 @@
 // restore file it holds no state the holder does not, so it can be killed
 // and started again; on start it attaches to every pty the holder has and
 // rebuilds each screen. When the holder goes, so does the server: whoever
-// starts it next gets a fresh holder, and `restore` brings the sessions
-// back from the restore file (lib/restore.mjs).
+// starts it next gets a fresh holder, and the window or `restore` brings the
+// sessions back from the restore file (lib/restore.mjs, lib/comeback.mjs).
 //
 //   node server.mjs --dir <state dir>
 //
@@ -31,6 +31,7 @@ import { nodeBinary } from './lib/node.mjs';
 import { claimStart } from './lib/client.mjs';
 import * as claude from './lib/claude.mjs';
 import * as restore from './lib/restore.mjs';
+import * as comeback from './lib/comeback.mjs';
 import * as editors from './lib/editor.mjs';
 import * as configs from './lib/configs.mjs';
 import { placeAt } from './lib/desk.mjs';
@@ -151,6 +152,16 @@ const draftsDir = path.join(dir, 'drafts');
 // Those no record waits on, left by a server that died before it could.
 for (const id of fs.existsSync(draftsDir) ? fs.readdirSync(draftsDir) : []) if (!records[id]?.kept && !records[id]?.whole) drafts.drop(path.join(draftsDir, id));
 const saveRecords = () => restore.save(dir, records);
+// A sign of life, so that what a later server finds stopped says when it
+// last ran: before the machine started, or since (lib/comeback.mjs).
+const aliveFile = path.join(dir, 'alive.json');
+const ALIVE_MS = 10000;
+let lastAlive = null;
+try {
+  lastAlive = JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at ?? null;
+} catch {}
+const writeAlive = () => fs.writeFileSync(aliveFile, JSON.stringify({ at: Date.now() }) + '\n', { mode: 0o600 });
+const bootedAt = () => Date.now() - os.uptime() * 1000;
 const notesFile = editors.notesFile(dir);
 const hooksDir = path.join(dir, 'hooks');
 fs.mkdirSync(hooksDir, { recursive: true, mode: 0o700 });
@@ -738,11 +749,44 @@ async function shellCard(s) {
   };
 }
 
-// A terminal the restore file has and the holder does not: gone with the
-// holder, waiting for `restore`.
-function goneCard(rec) {
-  const cache = (goneCard.cache[rec.id] ??= {});
+// Which program a stopped session is running in, when a process still holds
+// it: { host } (null when it is none known), else null. Read at most every
+// few seconds, for the cards' polls.
+const ELSEWHERE_MS = 3000;
+const elsewhereSeen = new Map();
+function elsewhereOf(rec, { fresh = false } = {}) {
+  if (!restore.isClaude(rec) || !rec.seat) return null;
+  const seen = elsewhereSeen.get(rec.id);
+  if (!fresh && seen && Date.now() - seen.at < ELSEWHERE_MS) return seen.in;
+  const pids = claude.runningOn(rec.seat, rec.sessionId);
+  const host = pids.length ? comeback.hostOf(pids[0], claude.processTable()) : null;
+  const found = pids.length ? { host } : null;
+  elsewhereSeen.set(rec.id, { at: Date.now(), in: found });
+  return found;
+}
+
+// A terminal the restore file has and the holder does not: stopped, and
+// `back` says whether it is on its way back ('waiting', 'coming'), was tried
+// ('failed'), runs elsewhere or waits to be asked for ('stopped').
+function goneState(rec) {
+  const on = coming.get(rec.id) ?? (inflight.has(rec.id) ? 'coming' : null);
+  if (on) return { back: on };
+  const there = elsewhereOf(rec);
+  if (there) return { back: 'elsewhere', host: there.host };
+  return { back: rec.restoreFailed ? 'failed' : 'stopped' };
+}
+
+function goneNow(rec, { back, host }) {
+  if (back === 'waiting') return 'waiting to come back';
+  if (back === 'coming') return 'coming back';
+  if (back === 'elsewhere') return `${comeback.elsewhereIn(host)}: end it there, then click to bring it back`;
+  if (back === 'failed') return `not back: ${rec.restoreFailed} · click to try again`;
   const lost = restore.lostOf(rec);
+  return `stopped${lost ? `; lost ${lost}` : ''} · click to bring it back`;
+}
+
+function goneCard(rec, state) {
+  const cache = (goneCard.cache[rec.id] ??= {});
   const claudes = restore.isClaude(rec);
   return {
     id: rec.id,
@@ -750,13 +794,16 @@ function goneCard(rec) {
     cwd: rec.cwd,
     name: claudes ? rec.name || undefined : restore.nameOf(rec),
     state: 'gone',
+    back: state.back,
+    host: state.host ?? null,
+    why: state.back === 'failed' ? rec.restoreFailed : null,
     needsYou: false,
-    now: `stopped with the holder${lost ? `; lost ${lost}` : ''}; restore brings it back`,
+    now: goneNow(rec, state),
     last: claudes ? (lastFromTranscript(cache, rec) ?? null) : null,
     tail: [],
     detail: [],
     unsent: rec.unsent || rec.unrestored || '',
-    since: rec.goneAt ?? null,
+    since: null,
     staged: false,
     ...(claudes ? heatOf(cache, 'gone') : {}),
   };
@@ -971,6 +1018,10 @@ function startedRecord(id, launch, meta) {
     pid: meta.pid,
     startedAt: meta.startedAt,
     goneAt: null,
+    ranAt: null,
+    stoppedBy: null,
+    autoTried: null,
+    restoreFailed: null,
     exited: null,
     closed: null,
     shell: null,
@@ -1033,8 +1084,16 @@ async function until(s, pred, timeoutMs) {
 // Brings one session back from its record: resumed by its session id in its
 // own directory and seat, then its unsent text put back. Refuses while any
 // process still runs with that session id.
-async function restoreOne(rec) {
+// `waitMs` is how long a session has to reach its prompt box. `onAsks` is
+// called where it stops at a question first, for the owner to answer: its
+// draft goes back once they have.
+// `hold`: typing to it is dropped, and counted, until it is back.
+async function restoreOne(rec, { waitMs = 60000, onAsks = null, hold = false } = {}) {
   const t0 = Date.now();
+  const held = () => {
+    const s = hold && sessions.get(rec.id);
+    if (s) s.hold = { since: Date.now(), keys: 0, chars: 0, comingBack: true };
+  };
   const text = rec.unsent || rec.unrestored || '';
   const out = { id: rec.id, unsent: text };
   const live = sessions.get(rec.id);
@@ -1072,6 +1131,7 @@ async function restoreOne(rec) {
   if (rec.kind === 'editor') {
     const launch = { id: rec.id, kind: 'editor', ...launches.relaunch(rec), cwd: rec.cwd, editing: rec.editing, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
     const meta = await spawnSession(launch);
+    held();
     startedRecord(rec.id, launch, meta);
     log('restore-spawn', { id: rec.id, how: 'editor' });
     // The login shell may go quiet before the editor draws: wait for the
@@ -1089,9 +1149,143 @@ async function restoreOne(rec) {
   out.how = hasTranscript ? 'resumed' : 'started again (no transcript)';
   const launch = { id: rec.id, kind: 'claude', ...launches.relaunch(rec, hasTranscript), cwd: rec.cwd, env: restore.sessionEnv(rec), cols: rec.cols || 120, rows: rec.rows || 40 };
   const meta = await spawnSession(launch);
+  held();
   startedRecord(rec.id, launch, meta);
   log('restore-spawn', { id: rec.id, how: out.how });
-  return { ...out, ...(await backToBox(sessions.get(rec.id), text, images, 60000, t0)) };
+  return { ...out, ...(await backToBox(sessions.get(rec.id), text, images, waitMs, t0, onAsks)) };
+}
+
+// Brings `rec` back once: a second ask while it is on its way gets the same
+// answer, never a second process on one transcript.
+const inflight = new Map();
+// Typing reaches a terminal coming back again, what was dropped said in
+// the log.
+function releaseHold(id) {
+  const s = sessions.get(id);
+  if (!s?.hold?.comingBack) return;
+  if (s.hold.keys) log('restore-typing-dropped', { id, keys: s.hold.keys, chars: s.hold.chars, ms: Date.now() - s.hold.since });
+  s.hold = null;
+}
+
+function restoreShared(rec, opts) {
+  let p = inflight.get(rec.id);
+  if (!p) {
+    p = restoreOne(rec, opts)
+      .catch((e) => ({ id: rec.id, unsent: rec.unsent || '', error: e.message }))
+      .finally(() => {
+        releaseHold(rec.id);
+        inflight.delete(rec.id);
+      });
+    inflight.set(rec.id, p);
+  }
+  return p;
+}
+
+// The terminals on their way back without a command: a few at a time, since
+// the machine is busiest just after it starts, the next once one is ready or
+// has failed. `coming` says of each whether it is 'waiting' or 'coming'.
+const AT_ONCE = 2;
+const READY_MS = 120000;
+const coming = new Map();
+const queue = [];
+let starting = 0;
+// The results since the queue was last empty, for the window's line.
+let batch = null;
+
+// Queues records that are stopped; one asked for while it waits goes first.
+function bringBack(recs, { auto = false } = {}) {
+  for (const rec of recs) {
+    const i = queue.findIndex((x) => x.id === rec.id);
+    if (i >= 0 && !auto && recs.length === 1) queue.unshift(...queue.splice(i, 1));
+    if (coming.has(rec.id) || inflight.has(rec.id) || sessions.has(rec.id)) continue;
+    coming.set(rec.id, 'waiting');
+    queue.push({ id: rec.id, auto });
+  }
+  pump();
+}
+
+function pump() {
+  while (!exiting && starting < AT_ONCE && queue.length) {
+    const job = queue.shift();
+    starting++;
+    carryOut(job)
+      .catch((e) => logError('come-back-error', e, { id: job.id }))
+      .finally(() => {
+        starting--;
+        coming.delete(job.id);
+        pump();
+        if (!starting && !queue.length) accountBatch();
+      });
+  }
+}
+
+async function carryOut({ id, auto }) {
+  const rec = records[id];
+  if (!rec || rec.closed || sessions.has(id)) return;
+  batch ??= { results: [], before: {} };
+  batch.before[id] = structuredClone(rec);
+  coming.set(id, 'coming');
+  if (auto) rec.autoTried = Date.now();
+  rec.restoreFailed = null;
+  saveRecords();
+  log('come-back', { id, auto });
+  // Done with when it is ready, has failed, or waits for the owner to answer
+  // it, which frees its turn and its typing while its draft still waits.
+  let asked;
+  const atQuestion = new Promise((resolve) => (asked = resolve));
+  const onAsks = () => {
+    releaseHold(id);
+    asked({ id, asks: ASKS });
+  };
+  const whole = restoreShared(rec, { waitMs: READY_MS, onAsks, hold: true });
+  const r = await Promise.race([whole, atQuestion]);
+  batch.results.push(r);
+  whole.then(({ unsent, ...out }) => {
+    const why = out.refused || out.error || out.reason;
+    if (why && records[id]) {
+      records[id].restoreFailed = why;
+      saveRecords();
+    }
+    log('restore-result', out);
+  });
+}
+
+function accountBatch() {
+  if (!batch) return;
+  log('restore', { asked: 'window', account: tell(batch.results, batch.before).line });
+  batch = null;
+}
+
+// Keeps the window's line of what a restore brought back and what it lost.
+function tell(results, before) {
+  account = { at: Date.now(), line: restore.account(results, before) };
+  fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
+  return account;
+}
+
+// What the window asks for as it starts: the terminals the machine's restart
+// stopped come back by themselves, the staged one first (lib/comeback.mjs,
+// plan), and the others wait to be asked for.
+function comeBackUnasked({ stage = null, typing = null, pinned = [] } = {}) {
+  const running = new Set([...sessions.keys(), ...coming.keys(), ...inflight.keys()]);
+  const elsewhere = new Set(Object.values(records).filter((r) => !running.has(r.id) && restore.comesBack(r) && elsewhereOf(r, { fresh: true })).map((r) => r.id));
+  const boot = bootedAt();
+  const args = { records, boot, running, stage, typing, pinned };
+  const p = comeback.plan({ ...args, elsewhere });
+  if (!p.length) return;
+  log('come-back-plan', { boot: Math.round(boot), plan: p.map((x) => ({ ...x, ranAt: records[x.id].ranAt })) });
+  // One that would have come back but runs elsewhere is said, and has had
+  // its try: ended there later, it waits to be asked for.
+  const there = comeback.plan(args).filter((x) => x.how === 'auto' && elsewhere.has(x.id));
+  for (const { id } of there) {
+    batch ??= { results: [], before: {} };
+    batch.before[id] = structuredClone(records[id]);
+    records[id].autoTried = Date.now();
+    batch.results.push({ id, refused: comeback.elsewhereIn(elsewhereSeen.get(id)?.in?.host) });
+  }
+  if (there.length) saveRecords();
+  bringBack(p.filter((x) => x.how === 'auto').map((x) => records[x.id]), { auto: true });
+  if (!starting && !queue.length) accountBatch();
 }
 
 // A draft on its way back (lib/draft.mjs), kept on the record until it is
@@ -1262,7 +1456,12 @@ async function refill(s, draft, images) {
 // there was none; `plain` when pastes came back as typed text), timed from
 // `t0`.
 const EDITOR_KNOWN_MS = 5000;
-async function backToBox(s, text, images, waitMs, t0 = Date.now()) {
+// From then on a restored terminal with no claude process has failed.
+const NO_CLAUDE_MS = 20000;
+// How long a draft waits for the owner to answer what a session asks.
+const ASKED_MS = 15 * 60000;
+const ASKS = 'a question before it goes on';
+async function backToBox(s, text, images, waitMs, t0 = Date.now(), onAsks = null) {
   const rec = records[s.id];
   const draft = text && rec.whole === (rec.unsent ? 'unsent' : 'unrestored') ? drafts.load(path.join(draftsDir, s.id)) : null;
   const keep = (ok, reason) => {
@@ -1276,10 +1475,30 @@ async function backToBox(s, text, images, waitMs, t0 = Date.now()) {
   try {
     // The status line, which carries the vim mode, is drawn a moment after
     // the box.
-    const at = await until(s, (c) => c.state === 'idle' && !!c.vim, waitMs);
+    // With `onAsks`, also until it asks something, or its claude has ended
+    // (the terminal is a shell again).
+    const ready = (c) => c.state === 'idle' && !!c.vim;
+    let looked = t0 + NO_CLAUDE_MS;
+    let ended = false;
+    const noClaude = () => {
+      if (s.kind !== 'claude') return true;
+      if (Date.now() >= looked) {
+        looked = Date.now() + 2000;
+        ended = !claude.claudeUnder(s.meta.pid, claude.processTable());
+      }
+      return ended;
+    };
+    let at = await until(s, (c) => ready(c) || (!!onAsks && (!!c.dialog || !!c.trust || noClaude())), waitMs);
     const upMs = Date.now() - t0;
-    if (!at) {
-      const reason = 'never reached an idle prompt box';
+    if (at && !ready(at) && !ended && s.kind === 'claude') {
+      onAsks();
+      if (!text) return { restored: null, asks: ASKS, upMs };
+      // Kept on the card meanwhile, so it survives a server started again.
+      keep(false, 'it asked something first');
+      at = await until(s, (c) => ready(c) || noClaude(), ASKED_MS);
+    }
+    if (!at || !ready(at)) {
+      const reason = at ? 'its claude ended as it started' : 'never reached an idle prompt box';
       if (text) keep(false, reason);
       return { reason, upMs };
     }
@@ -2044,6 +2263,7 @@ async function exitGracefully(why) {
   const wait = async () => {
     await Promise.all(busy);
     while (restarting.size) await sleep(100);
+    await Promise.all(inflight.values());
   };
   await Promise.race([wait(), sleep(restarts.EXIT_WAIT_MS)]);
   if (fs.statSync(file).mtimeMs === savedAt) saveRecords();
@@ -2151,7 +2371,9 @@ async function handle(sock, msg) {
         // open on (app/main.mjs, attach).
         lastWindow = { pid: msg.pid, code: msg.code, compat: msg.compat ?? null, shot: !!msg.shot, polledAt: Date.now() };
         log('window-hello', { pid: msg.pid, shot: !!msg.shot });
-        return reply({ asks: asks.map((a) => a.at) });
+        reply({ asks: asks.map((a) => a.at) });
+        if (msg.desk) comeBackUnasked(msg.desk);
+        return;
       case 'ask':
         // update: the window checks its own code; show: it stages `id`
         // and comes forward; front: it comes forward; quit: it closes.
@@ -2226,10 +2448,12 @@ async function handle(sock, msg) {
         // The window says with each poll whether it is focused and when it
         // was last used, for the automatic update.
         if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
-        const gone =Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
+        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
+        const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
+        const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming' } : c));
         return reply({
-          cards: [...(await Promise.all([...sessions.values()].map(cardOf))), ...gone.map(goneCard)].map(withFolder).map(withSeat),
-          gone: gone.length ? restore.goneLine(gone, `node cli.mjs restore --dir ${dir}`) : null,
+          cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),
+          gone: comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]),
           account,
           asks,
           ...(msg.tilesSeen !== tileState.version ? { tiles: tileState } : {}),
@@ -2259,12 +2483,23 @@ async function handle(sock, msg) {
         // holder lived, comes back only when asked for by id.
         const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter((r) => !r.closed && !isEnd(r.exited));
         const before = structuredClone(records);
-        const results = await Promise.all(want.map((rec) => restoreOne(rec).catch((e) => ({ id: rec.id, error: e.message }))));
-        account = { at: Date.now(), line: restore.account(results, before) };
-        fs.writeFileSync(accountFile, JSON.stringify(account) + '\n', { mode: 0o600 });
+        const results = await Promise.all(want.map((rec) => restoreShared(rec)));
+        tell(results, before);
         for (const { unsent, ...r } of results) log('restore-result', r);
         log('restore', { asked: msg.ids ?? 'all', account: account.line });
         return reply({ results, account });
+      }
+      case 'bring-back': {
+        // The window's ask, for one stopped terminal or for all: queued as
+        // an automatic one is, without waiting for them.
+        const want = Object.values(records).filter((r) => !sessions.has(r.id) && restore.comesBack(r) && (!msg.ids || msg.ids.includes(r.id)));
+        const there = want.filter((r) => elsewhereOf(r, { fresh: true }));
+        // In the order they come back unasked.
+        const order = comeback.plan({ records, boot: 0, stage: staged, typing, pinned: msg.pinned }).map((x) => x.id);
+        const go = want.filter((r) => !there.includes(r)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        log('bring-back', { asked: msg.ids ?? 'all', ids: go.map((r) => r.id), elsewhere: there.length ? there.map((r) => r.id) : undefined });
+        bringBack(go);
+        return reply({ ids: go.map((r) => r.id), elsewhere: there.map((r) => ({ id: r.id, name: restore.nameOf(r), where: comeback.elsewhereIn(elsewhereSeen.get(r.id)?.in?.host) })) });
       }
       case 'screen': {
         const s = get(msg.id);
@@ -2281,7 +2516,7 @@ async function handle(sock, msg) {
         // the resume draws. Typing is counted and logged (restartSession).
         if (s.hold) {
           if (!focus) (s.hold.keys++, (s.hold.chars += msg.data.length));
-          return reply({ held: true });
+          return reply({ held: true, comingBack: !!s.hold.comingBack });
         }
         // Typing, not a focus report, holds off an automatic restart.
         if (!focus) s.typedAt = Date.now();
@@ -2328,7 +2563,10 @@ async function handle(sock, msg) {
         return reply({ sessions: r.sessions });
       }
       case 'holder-shutdown': {
+        queue.length = 0;
         await Promise.all([...sessions.values()].map((s) => keepWhole(s).catch((e) => logError('draft-not-kept', e, { id: s.id }))));
+        // Stopped on purpose: offered later, never brought back unasked.
+        for (const s of sessions.values()) if (records[s.id] && !s.exited) records[s.id].stoppedBy = 'stop';
         saveRecords();
         await h.request({ op: 'shutdown' });
         reply({});
@@ -2356,9 +2594,12 @@ let gone = 0;
 for (const rec of Object.values(records)) {
   if (sessions.has(rec.id) || rec.goneAt) continue;
   rec.goneAt = attachedAt;
+  rec.ranAt = lastAlive;
   gone++;
 }
 if (gone) saveRecords();
+writeAlive();
+setInterval(() => !exiting && writeAlive(), ALIVE_MS);
 try {
   control = await listen(serverSock, (sock) => {
     sock.on('error', () => {});
