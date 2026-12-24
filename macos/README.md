@@ -55,7 +55,9 @@ runs `hammerspoon-back.sh` every 30 seconds. A crash is told from a quit by
 its report in `~/Library/Logs/DiagnosticReports`, so quitting Hammerspoon
 leaves it quit. It starts it at most once in five minutes and notes each start
 in `~/.local/state/hammerspoon-back/starts.log`. `install_symlinks.sh` sets it
-up, and `hammerspoon-back.sh install` or `remove` does that alone.
+up. `hammerspoon-back.sh install` does only that, and `remove` undoes it until
+the next `install_symlinks.sh`. While Hammerspoon stays down, the desk surface
+says so.
 
 ### Why fn and Control are swapped on the built-in keyboard
 

@@ -79,7 +79,7 @@ The font, colours, cursor, padding, copy-on-select, bell and scroll speed come f
 
 These are the window's own keys. Every other press goes to the terminal being typed into: the one on the stage, or a card's.
 
-N is a place's key. On Programmer Dvorak it is the key whose Shift gives that digit: 1 to 9, then 0 for the tenth (`lib/keys.mjs`). Places from 11 up have no key. Caps is held as a modifier by Hammerspoon (`hammerspoon/init.lua`, `DeskKeys`).
+N is a place's key. On Programmer Dvorak it is the key whose Shift gives that digit: 1 to 9, then 0 for the tenth (`lib/keys.mjs`). Places from 11 up have no key. Caps is held as a modifier by Hammerspoon (`hammerspoon/init.lua`, `DeskKeys`). When Hammerspoon is installed and has not run for 15 seconds, a line above the key strip says so and how to start it, until it is back (`lib/hammerspoon.mjs`).
 
 A key in two steps waits as long as it takes. Esc cancels it. Any other key cancels it too, and then does what it always does.
 

@@ -43,6 +43,7 @@ import * as restarts from './lib/restart.mjs';
 import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
+import * as hammerspoon from './lib/hammerspoon.mjs';
 import { sizing } from './lib/sizing.mjs';
 import { IMAGES_ENV, reader, withoutCells } from './lib/images.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
@@ -213,6 +214,8 @@ let account = null;
 try {
   account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 } catch {}
+// The line for the window while Hammerspoon is not running.
+const keysWatch = hammerspoon.watch();
 const run = async (cmd, a) => (await promisify(execFile)(cmd, a, { encoding: 'utf8' })).stdout;
 
 // Writes to one pty go through one queue, so a read-then-send never
@@ -2633,10 +2636,14 @@ async function handle(sock, msg) {
         const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
         const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming', now: 'coming back' } : c));
+        // Only the window is told. It shows the restore's account over `gone`
+        // until clicked away, so the account waits while the keys are dead.
+        const keysDown = msg.window ? keysWatch.line() : null;
+        const goneText = comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]);
         return reply({
           cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),
-          gone: comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]),
-          account,
+          gone: [goneText, keysDown].filter(Boolean).join(' · ') || null,
+          account: keysDown ? null : account,
           asks,
           ...(msg.tilesSeen !== tileState.version ? { tiles: tileState } : {}),
         });
@@ -2854,4 +2861,7 @@ setInterval(() => !exiting && readTiles().catch((e) => logError('tiles-error', e
 readTiles(true).catch((e) => logError('tiles-error', e));
 setInterval(() => !exiting && readAlerts(), 30000);
 setInterval(() => !exiting && runDashboard().catch((e) => logError('tiles-error', e)), 5000);
+const lookForHammerspoon = () => !exiting && keysWatch.check().catch((e) => logError('hammerspoon-error', e));
+setInterval(lookForHammerspoon, 5000);
+lookForHammerspoon();
 setInterval(() => !exiting && autoUpdate().catch((e) => logError('auto-update-error', e)), AUTO_UPDATE_EVERY_MS);
