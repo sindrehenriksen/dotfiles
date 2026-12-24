@@ -383,7 +383,7 @@ function healthLine(h) {
   const said = (p) => (p.status || p.old || p.level === 'unknown' ? p.level : `${p.level}, status unknown`);
   const parts = h.parts.map((p) => `<span class="part">${mark(chart.healthMark(p.status, p.old))}${esc(p.name)} ${badge(p.status, said(p), p.old)}${p.old ? ` <span class="dim">at ${tileTime(p.at)}</span>` : ''}</span>`);
   const whole = `${h.status ? `<span class="part">${mark(chart.healthMark(h.status, h.old))}${badge(h.status, h.status, h.old)}${h.old ? ` <span class="dim">at ${tileTime(h.at)}</span>` : ''}</span>` : ''}${h.summary ? `<span class="dim">${esc(h.summary)}</span>` : ''}`;
-  return `<div class="line"><b>${esc(h.title)}</b>${whole}${parts.join('')}<span class="st">${outLink(h.url, 'open dashboard')}</span></div>`;
+  return `<div class="line"><b>${esc(h.title)}</b>${whole}${parts.join('')}<span class="st">${outLink(h.url, 'dashboard')}</span></div>`;
 }
 function alertLines(a) {
   const rows = a.newest.map((x, i) => {

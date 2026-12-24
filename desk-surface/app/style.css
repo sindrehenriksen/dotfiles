@@ -74,9 +74,12 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 .of { font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
 .val { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; height: 21px; line-height: 21px; overflow: hidden; }
 .val b { font-size: 17px; font-variant-numeric: tabular-nums; }
-.line { display: flex; align-items: baseline; gap: 14px; }
-.line > * { flex: none; }
-.line > .dim, .line > .bad { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Where a line is too wide, its words are cut, the dim and the bad first,
+   never its title or the link at its end. */
+.line { display: flex; align-items: baseline; gap: 6px; }
+.line > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.line > .dim, .line > .bad { flex-shrink: 100; }
+.line > b, .line > .st { flex: none; }
 .line .st { margin-left: auto; }
 .alert { flex: none; display: flex; gap: 10px; padding-left: 1em; }
 .alert .what { flex: 0 1 auto; min-width: 0; }

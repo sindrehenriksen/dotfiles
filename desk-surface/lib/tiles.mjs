@@ -13,7 +13,7 @@
 //       "title": "what it is the health of",
 //       "status": "ok" | "degraded" | "down",
 //       "summary": "one line",
-//       "url": "https://…",               the dashboard, for "open dashboard ↗"
+//       "url": "https://…",               the dashboard, for "dashboard ↗"
 //       "parts": [                        what it is made up of, up to eight
 //         { "name": "search",
 //           "status": "ok" | "degraded" | "down",
