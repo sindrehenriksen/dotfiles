@@ -1,6 +1,6 @@
 // The window's part of the overview (app/overview.js draws it): the file its
 // rows come from, whether the view is up, and which keys it lets through
-// while it is.
+// while it is. overview-page.mjs reads the file through it too.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse, GROUPINGS } from './overview.mjs';

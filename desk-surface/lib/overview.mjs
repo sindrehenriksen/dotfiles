@@ -1,7 +1,8 @@
 // The overview's rows: what its file may hold, the topics they make up, how
 // those are grouped and ordered, and when they are too old to trust. Pure, for the tests; the page
-// loads it as a module (app/overview.js), and the window reads the file with
-// it (lib/overview-file.mjs). The format is in the README, "The overview".
+// loads it as a module (app/overview.js), the window reads the file with it
+// (lib/overview-file.mjs), and the phone page is written from it
+// (overview-page.mjs). The format is in the README, "The overview".
 
 // In the order they decide: a topic has the first of these any part has.
 export const STATES = ['you', 'moving', 'waiting', 'live'];

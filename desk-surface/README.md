@@ -330,6 +330,8 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 
 The view shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving part whose session is not running is marked stopped, and so is a moving topic when all its moving parts are.
 
+For a phone, `node ~/dotfiles/desk-surface/overview-page.mjs [overview.json [page.html]]` writes the same topics as one HTML file, with no script and nothing loaded from outside, and prints its path. By default it reads the file above and writes `topics.html` beside it. It is a snapshot: it gives dates in place of "today", says nothing of which sessions run, and is never written inside this repo.
+
 ## For agents
 
 All with `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
