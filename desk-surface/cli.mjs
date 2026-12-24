@@ -84,6 +84,12 @@ for (let i = 0; i < rest.length; i++) {
   if (rest[i + 1] === undefined || (!always && rest[i + 1].startsWith('--'))) opt[rest[i].slice(2)] = true;
   else opt[rest[i].slice(2)] = rest[i + 1], i++;
 }
+// Before anything runs: an update asked for its help would restart the window.
+if (opt.help || cmd === 'help') {
+  const lines = fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1);
+  console.log(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
+  process.exit(0);
+}
 opt.dir = path.resolve(opt.dir || defaultDir());
 // A refusal (open on a session running elsewhere, say) is a message, not a
 // stack trace.
