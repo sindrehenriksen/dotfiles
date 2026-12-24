@@ -38,8 +38,11 @@
 //       goneAt          when a server first found it stopped
 //       ranAt           the last sign of life of the server it ran under
 //                       (<state dir>/alive.json), set with goneAt
-//       stoppedBy       'stop' when the desk ended it with its holder
-//       autoTried       when it was last brought back without being asked
+//       stoppedBy       why it is stopped: 'stop' when the desk ended it with
+//                       its holder, else as first found (lib/comeback.mjs,
+//                       stopCause)
+//       autoTried       when it was last brought back without being asked,
+//                       kept once it is back
 //       restoreFailed   why the last try did not bring it back
 //                       } } }
 //   What brings a stopped one back by itself is lib/comeback.mjs.
@@ -84,6 +87,11 @@ export const save = (dir, sessions, opts) => writeWhole(path.join(dir, 'restore.
 
 // A record of a Claude Code session; one from before kinds were kept is one.
 export const isClaude = (rec) => (rec?.kind ?? 'claude') === 'claude';
+
+// What tells one Claude Code session from another: its seat and its session
+// id. Null for a record of none.
+export const keyOf = (seat, sessionId) => (seat && sessionId ? `${path.resolve(seat)}\n${sessionId}` : null);
+export const sessionKey = (rec) => (rec && isClaude(rec) ? keyOf(rec.seat, rec.sessionId) : null);
 
 export const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : rec?.kind === 'editor' && rec.editing?.file ? path.basename(rec.editing.file) : rec?.id);
 

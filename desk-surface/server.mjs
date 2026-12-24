@@ -118,13 +118,22 @@ async function holder() {
 
 const { h, started: holderStarted } = await holder();
 const holderMs = Date.now() - t0;
-// Set while the server ends on purpose (an update), which closes its holder
-// connection and leaves the holder running.
+// Set while the server ends on purpose: true for an update, which closes its
+// holder connection and leaves the holder running, 'stop' for a stop, which
+// ends both. Nothing new starts from then on.
 let exiting = false;
+// A machine going down ends the holder too, and this server with it: only a
+// server that is still here a second later has lost its holder, and says so
+// for the next one (lib/comeback.mjs, stopCause).
+const LOST_MS = 1000;
 h.socket.on('close', () => {
   if (exiting) return;
   log('holder-gone', { pid: process.pid });
-  process.exit(1);
+  setTimeout(() => {
+    if (exiting) return;
+    writeAlive({ lost: true });
+    process.exit(1);
+  }, LOST_MS);
 });
 const holderPid = (await h.request({ op: 'ping' })).pid;
 // What the holder runs, when the server that started it said; a holder
@@ -175,9 +184,9 @@ function saveRecords(opts) {
 // last ran: before the machine started, or since (lib/comeback.mjs).
 const aliveFile = path.join(dir, 'alive.json');
 const ALIVE_MS = 10000;
-let lastAlive = null;
+let lastAlive = {};
 try {
-  lastAlive = JSON.parse(fs.readFileSync(aliveFile, 'utf8')).at ?? null;
+  lastAlive = JSON.parse(fs.readFileSync(aliveFile, 'utf8')) ?? {};
 } catch {}
 function writeAlive(fields = {}) {
   try {
@@ -1044,8 +1053,9 @@ function startedRecord(id, launch, meta) {
     startedAt: meta.startedAt,
     goneAt: null,
     ranAt: null,
-    stoppedBy: null,
-    autoTried: null,
+    // One that came up while the desk was being stopped ends with it.
+    stoppedBy: exiting === 'stop' ? 'stop' : null,
+    autoTried: records[id]?.autoTried ?? null,
     restoreFailed: null,
     exited: null,
     closed: null,
@@ -1212,20 +1222,18 @@ function restoreShared(rec, opts) {
 const AT_ONCE = 2;
 const READY_MS = 120000;
 const coming = new Map();
-const queue = [];
+let queue = [];
+// Those that stopped at a question on their way back, until they are back or
+// given up.
+const asking = new Set();
 let starting = 0;
 // The results since the queue was last empty, for the window's line.
 let batch = null;
 
-// Queues records that are stopped; one asked for while it waits goes first.
+// Queues records that are stopped (comeback.queued).
 function bringBack(recs, { auto = false } = {}) {
-  for (const rec of recs) {
-    const i = queue.findIndex((x) => x.id === rec.id);
-    if (i >= 0 && !auto && recs.length === 1) queue.unshift(...queue.splice(i, 1));
-    if (coming.has(rec.id) || inflight.has(rec.id) || sessions.has(rec.id)) continue;
-    coming.set(rec.id, 'waiting');
-    queue.push({ id: rec.id, auto });
-  }
+  queue = comeback.queued(queue, recs.map((r) => r.id), { auto, busy: (id) => coming.has(id) || inflight.has(id) || sessions.has(id) });
+  for (const { id } of queue) coming.set(id, 'waiting');
   pump();
 }
 
@@ -1250,9 +1258,15 @@ async function carryOut({ id, auto }) {
   batch ??= { results: [], before: {} };
   batch.before[id] = structuredClone(rec);
   coming.set(id, 'coming');
+  const { autoTried } = rec;
   if (auto) rec.autoTried = Date.now();
   rec.restoreFailed = null;
-  saveRecords();
+  // On the disk before it starts: it may take the machine down.
+  if (!saveRecords({ sync: auto }) && auto) {
+    Object.assign(rec, { autoTried, restoreFailed: 'its try could not be noted on disk' });
+    batch.results.push({ id, refused: rec.restoreFailed });
+    return;
+  }
   log('come-back', { id, auto });
   // Done with when it is ready, has failed, or waits for the owner to answer
   // it, which frees its turn and its typing while its draft still waits.
@@ -1298,11 +1312,10 @@ function tell(results, before) {
 function comeBackUnasked({ stage = null, typing = null, pinned = [] } = {}) {
   const running = new Set([...sessions.keys(), ...coming.keys(), ...inflight.keys()]);
   const elsewhere = new Set(Object.values(records).filter((r) => !running.has(r.id) && restore.comesBack(r) && elsewhereOf(r, { fresh: true })).map((r) => r.id));
-  const boot = bootedAt();
-  const args = { records, boot, running, stage, typing, pinned };
+  const args = { records, running, stage, typing, pinned };
   const p = comeback.plan({ ...args, elsewhere });
   if (!p.length) return;
-  log('come-back-plan', { boot: Math.round(boot), plan: p.map((x) => ({ ...x, ranAt: records[x.id].ranAt })) });
+  log('come-back-plan', { boot: Math.round(bootedAt()), plan: p.map((x) => ({ ...x, ranAt: records[x.id].ranAt })) });
   // One that would have come back but runs elsewhere is said, and has had
   // its try: ended there later, it waits to be asked for.
   const there = comeback.plan(args).filter((x) => x.how === 'auto' && elsewhere.has(x.id));
@@ -2522,8 +2535,11 @@ async function handle(sock, msg) {
         const want = Object.values(records).filter((r) => !sessions.has(r.id) && restore.comesBack(r) && (!msg.ids || msg.ids.includes(r.id)));
         const there = want.filter((r) => elsewhereOf(r, { fresh: true }));
         // In the order they come back unasked.
-        const order = comeback.plan({ records, boot: 0, stage: staged, typing, pinned: msg.pinned }).map((x) => x.id);
-        const go = want.filter((r) => !there.includes(r)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        const planned = comeback.plan({ records, stage: staged, typing, pinned: msg.pinned });
+        const order = planned.map((x) => x.id);
+        // Of several on one session the first, unless one was asked for.
+        const twins = msg.ids ? [] : planned.filter((x) => x.why === 'twin').map((x) => x.id);
+        const go = want.filter((r) => !there.includes(r) && !twins.includes(r.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
         log('bring-back', { asked: msg.ids ?? 'all', ids: go.map((r) => r.id), elsewhere: there.length ? there.map((r) => r.id) : undefined });
         bringBack(go);
         return reply({ ids: go.map((r) => r.id), elsewhere: there.map((r) => ({ id: r.id, name: restore.nameOf(r), where: comeback.elsewhereIn(elsewhereSeen.get(r.id)?.in?.host) })) });
@@ -2590,12 +2606,18 @@ async function handle(sock, msg) {
         return reply({ sessions: r.sessions });
       }
       case 'holder-shutdown': {
-        queue.length = 0;
+        exiting = 'stop';
+        queue = [];
         await Promise.all([...sessions.values()].map((s) => keepWhole(s).catch((e) => logError('draft-not-kept', e, { id: s.id }))));
         // Stopped on purpose: offered later, never brought back unasked.
-        for (const s of sessions.values()) if (records[s.id] && !s.exited) records[s.id].stoppedBy = 'stop';
+        for (const rec of comeback.stopMarks(records)) rec.stoppedBy = 'stop';
         saveRecords();
-        await h.request({ op: 'shutdown' });
+        try {
+          await h.request({ op: 'shutdown' });
+        } catch (e) {
+          exiting = false;
+          throw e;
+        }
         reply({});
         setTimeout(() => process.exit(0), 100);
         return;
@@ -2621,7 +2643,10 @@ let gone = 0;
 for (const rec of Object.values(records)) {
   if (sessions.has(rec.id) || rec.goneAt) continue;
   rec.goneAt = attachedAt;
-  rec.ranAt = lastAlive;
+  rec.ranAt = lastAlive.at ?? null;
+  // Of a try before it last ran.
+  rec.restoreFailed = null;
+  rec.stoppedBy ??= comeback.stopCause({ ranAt: rec.ranAt, boot: bootedAt(), lost: !!lastAlive.lost });
   gone++;
 }
 if (gone) saveRecords();
