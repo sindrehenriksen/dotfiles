@@ -529,7 +529,7 @@ async function poll() {
   const unseen = r.account && r.account.at !== d.accountSeen ? r.account : null;
   const coming = r.cards.some((c) => c.back === 'waiting' || c.back === 'coming');
   const offering = coming || r.cards.some((c) => c.back === 'stopped');
-  toPage('account', unseen && !offering ? unseen : r.gone ? { gone: r.gone, coming } : null);
+  toPage('account', unseen && !offering ? unseen : r.gone ? { gone: r.gone } : null);
   let next = desk.place(d, ids, r.cards.filter((c) => c.state === 'gone' || c.state === 'exited').map((c) => c.id));
   // A second stage whose terminal has ended is over; one gone with the
   // holder waits for its restore, as its place does.

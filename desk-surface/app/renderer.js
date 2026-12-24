@@ -772,7 +772,6 @@ let noticeHtml = null;
 window.desk.on('account', (a) => {
   account = a?.gone ? null : a;
   $('account').hidden = !a;
-  $('account').classList.toggle('gone', !!a?.gone && !a.coming);
   if (!a) return;
   const html = a.gone ? esc(a.gone) : `<span class="k">Restored ${esc(hhmm(a.at))}:</span> ${esc(a.line)} <span class="k">· click to hide</span>`;
   // Polled like the cards: an unchanged line is not drawn again.
@@ -1331,7 +1330,7 @@ function stageNote(c) {
   const gone = c?.state === 'gone';
   $('stage-note').hidden = !gone;
   if (!gone) return;
-  const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : 'Cmd + r brings every stopped terminal back.';
+  const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : 'Cmd + r brings every stopped terminal back · Cmd + w, Cmd + w closes this one.';
   put('stage-note', `<b>${esc(c.name || c.id)}</b><div>${esc(c.now)}</div><div class="dim">${hint}</div>`);
 }
 
@@ -1373,18 +1372,22 @@ function draw() {
     const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
+    const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
       // A move takes the terminal typed in: the staged one only when no
       // card is typed into.
       if (d.moving && !d.typing) cls.push('moving');
-      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bellMark(id)}${name}</b><span class="st">${c.back ? esc(stateLabel(c)) : 'on the stage'}</span></div>`);
+      return item(`<div class="h"><span class="sl">${place}</span>${heatMark(c)}<b>${bellMark(id)}${name}</b><span class="st">${c.back ? esc(stateLabel(c)) : 'on the stage'}</span></div>${kept}`);
     }
     if (c.needsYou) cls.push('needs');
     // Marked with 🔔 until seen (lib/desk.mjs, unmark).
     const bell = bellMark(id);
-    if (c.state === 'exited' || (c.state === 'gone' && !onItsWay(c))) cls.push('exited');
+    // Red is for what failed or ended; one that waits to be asked for is
+    // only quieter.
+    if (c.state === 'exited' || c.back === 'failed') cls.push('exited');
+    else if (c.state === 'gone' && !onItsWay(c)) cls.push('off');
     const typing = d.typing === id;
     // Open: its terminal's screen, the open cards sharing the room; closed:
     // its head, and a session's last message (lib/desk.mjs, isOpen). One
@@ -1407,7 +1410,6 @@ function draw() {
     if (Date.now() - (seenNow.get(id).at || -Infinity) < FRESH_MS) cls.push('fresh');
     // Text left in its prompt box: marked in the head. Never logged.
     const draftMark = c.unsent ? '<span class="draft-mark">✎ draft</span>' : '';
-    const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     // Quiet: why a restart would be worth it, or that one just happened. A
     // restart that failed says why, as kept text does.
     const failed = c.restartFailed ? `<div class="t kept"><span class="k">${c.restartFailed.auto ? 'automatic ' : ''}restart failed:</span> ${esc(c.restartFailed.why || 'no reason given')}</div>` : '';
