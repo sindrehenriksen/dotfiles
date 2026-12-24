@@ -136,6 +136,8 @@ let ownCode = { window: updates.code(updates.ROOT, 'window'), page: updates.code
 // the window's page and itself on their own while the window is left alone
 // (lib/update.mjs, auto). After an update it says what was done
 // (update-done.json, written by `cli.mjs update`) until clicked away.
+// A poll that hashes files rather than a file watch: it covers every part
+// and the package versions at once, and sees a pull of many files once.
 const CODE_EVERY_MS = 5000;
 const BUSY = new Set(['working', 'permission', 'choice']);
 const armKey = (what) => Object.keys(ARM_KEYS).find((k) => ARM_KEYS[k] === what);

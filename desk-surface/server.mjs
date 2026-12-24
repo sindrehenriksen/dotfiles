@@ -227,6 +227,8 @@ function enqueue(s, fn) {
 // trimmed ring no longer holds: written as it exits, read and removed as
 // this one starts, since they are what was pasted. A server that crashed
 // leaves none; the page then draws a dashed frame until one is sent again.
+// Handed on here rather than kept by the holder, a change to which restarts
+// every session.
 const picturesFile = path.join(dir, 'pictures.json');
 let keptPictures = {};
 try {
@@ -2265,6 +2267,8 @@ async function editorBlock(s, { auto }) {
 // lose anything (editorBlock, then nvim's own last look). From the last
 // look until it is back nothing typed reaches the terminal, and how much
 // was dropped is logged. One restart at a time, a session's included.
+// A signal, since nvim 0.11 has no `:restart` and keys typed to ask for one
+// would race the owner's.
 const EDITOR_LIMITS = { answerMs: 5000, backMs: 20000 };
 async function restartEditor(s, { auto = null } = {}) {
   const t = Date.now();

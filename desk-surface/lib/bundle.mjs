@@ -15,6 +15,10 @@
 // start of the window gives the desk's again (cli.mjs, launchWindow, before
 // the window starts, from the state dir's icon; app/main.mjs, dockIcon,
 // once it has drawn one).
+//
+// The launcher does not carry an Electron of its own instead: that is about
+// 250 MB per version, and `npm ci` runs its postinstall in a node_modules
+// with no launcher/ beside it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';

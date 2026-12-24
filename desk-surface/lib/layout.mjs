@@ -13,6 +13,8 @@
 // two thirds of the screen leaves the two columns, after the window
 // manager's margins around it (EDGE, as hammerspoon/init.lua's GAP places
 // it) and the page's own padding, so that there the two come out equal.
+// A third, since a wider stage there only draws longer lines, while the
+// cards, where most of the desk is read, are squeezed.
 //
 // A narrower window keeps the stage at its third and gives the cards what
 // is left, down to a card column of 30% of the window (320 to 620 px);

@@ -15,6 +15,7 @@ export const COMPAT = 4;
 // The package versions COMPAT was last set for, which a width change comes
 // with: test/update.test.mjs fails when the lockfile moves one of them
 // (lib/update.mjs, contract), until COMPAT goes up and this is set anew.
+// A change to the messages has no such test, and rests on raising COMPAT.
 export const PACKAGES = {
   '@xterm/addon-unicode-graphemes': '0.4.0',
   '@xterm/headless': '6.0.0',

@@ -261,10 +261,11 @@ export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u
 // the checkout for `settleMs` (a pull lands in one go, an edit in progress
 // does not), and only the parts that lose nothing and move nothing: the
 // server, and the window's page, which reloads in place. A window that
-// starts again comes in front of whatever the owner is in, so its main code
-// waits for the key, and its page with it, which runs against that code;
-// so does npm ci, which closes the window and goes to the network. The
-// holder is never this one's.
+// starts again comes in front of whatever the owner is in (Electron orders a
+// window it shows ahead of other apps', showInactive too, and nothing puts it
+// back), so its main code waits for the key, and its page with it, which
+// runs against that code; so does npm ci, which closes the window and goes
+// to the network. The holder is never this one's.
 //
 // The server goes without the page only when its new code declares the
 // COMPAT the running page does (lib/compat.mjs): else it waits with the

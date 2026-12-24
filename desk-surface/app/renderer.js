@@ -41,10 +41,12 @@ const termOptions = () => ({
 // confirm. A plain click opens one too in Claude Code with the mouse on (its
 // fullscreen mode): in Ghostty, Claude Code takes that click itself and opens
 // the link, but only in a terminal it knows ($TERM_PROGRAM), which a desk
-// terminal is not, so the page does it. Elsewhere a plain click stays the
-// terminal's. OSC 8 links come through linkHandler, URLs in plain text
-// through the web-links add-on. The pointer shows over a link while Cmd is
-// held, and always where a plain click opens it (style.css, .cmd, .claude).
+// terminal is not, so the page does it. The desk does not set that variable
+// to pass for Ghostty, which would change more than links. Elsewhere a plain
+// click stays the terminal's. OSC 8 links come through linkHandler, URLs in
+// plain text through the web-links add-on. The pointer shows over a link
+// while Cmd is held, and always where a plain click opens it (style.css,
+// .cmd, .claude).
 const plainOpens = (e) => {
   const el = e.target?.closest?.('.term');
   for (const [id, t] of terms) if (t.el === el) return (id === d.stage || id === d.typing) && cards.get(id)?.kind === 'claude' && t.term.modes.mouseTrackingMode !== 'none';
@@ -194,6 +196,9 @@ function termFor(id) {
   const el = document.createElement('div');
   el.className = 'term';
   $('stage').appendChild(el);
+  // Drawn by xterm.js's DOM renderer, with no WebGL add-on: Chromium keeps
+  // about 16 WebGL contexts, and a desk can have more terminals. Ten open
+  // cards streaming output stay smooth (measure/cards-smooth.mjs).
   const term = new Terminal({ ...termOptions(), cursorInactiveStyle: 'none', scrollback: 5000, macOptionIsMeta: false, allowProposedApi: true });
   term.open(el);
   // Character widths as Claude Code counts them (README, Decisions), before
