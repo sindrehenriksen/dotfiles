@@ -1332,7 +1332,7 @@ async function carryOut({ id, auto }) {
   };
   const whole = restoreShared(rec, { waitMs: READY_MS, onAsks, hold: true });
   const r = await Promise.race([whole, atQuestion]);
-  batch.results.push(r);
+  if (!records[id]?.closed) batch.results.push(r);
   whole.then(({ unsent, ...out }) => {
     asking.delete(id);
     // One that is back with its draft left on its card has not failed.
@@ -2646,14 +2646,24 @@ async function handle(sock, msg) {
       case 'kill': {
         // Closes a terminal, as Cmd + w does: what runs there is hung up, which
         // counts as closed on purpose, and its place is freed. A restore
-        // brings it back only when asked for by id.
-        const s = get(msg.id);
-        if (records[msg.id]) {
-          records[msg.id].closed = Date.now();
-          dropDraft(records[msg.id]);
+        // brings it back only when asked for by id. A stopped one has only its
+        // record to close; one on its way back is not started, or is ended
+        // as soon as it is there.
+        const rec = records[msg.id];
+        if (!rec || rec.closed) get(msg.id);
+        if (rec) {
+          rec.closed = Date.now();
+          dropDraft(rec);
           saveRecords();
         }
-        log('close', { id: msg.id, kind: s.kind, running: !s.exited });
+        if (queue.some((x) => x.id === msg.id)) {
+          queue = queue.filter((x) => x.id !== msg.id);
+          coming.delete(msg.id);
+        }
+        while (inflight.has(msg.id) && !sessions.has(msg.id)) await sleep(50);
+        const s = sessions.get(msg.id);
+        log('close', { id: msg.id, kind: s?.kind ?? rec.kind, running: !!s && !s.exited });
+        if (!s) return reply({});
         for (const signal of [msg.signal || 'SIGHUP', 'SIGKILL']) {
           if (s.exited) break;
           const r = await h.request({ op: 'kill', id: msg.id, signal });
@@ -2663,6 +2673,11 @@ async function handle(sock, msg) {
         if (!s.exited) throw new Error(`${msg.id} did not end`);
         await h.request({ op: 'forget', id: msg.id });
         sessions.delete(msg.id);
+        // Its start, when it was on its way, has made its record anew.
+        if (records[msg.id] && !records[msg.id].closed) {
+          records[msg.id].closed = Date.now();
+          saveRecords();
+        }
         return reply({});
       }
       case 'holder-list': {
