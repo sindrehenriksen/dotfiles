@@ -44,6 +44,7 @@ import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
+import { isMouseReport } from './lib/input.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -697,14 +698,19 @@ async function cardOf(s) {
   if (s.kind === 'shell') return shellCard(s);
   const screen = await readScreen(s);
   const c = claude.card(screen);
-  const { state, from } = track(s, claude.classify(screen));
+  const at = claude.classify(screen);
+  const { state, from } = track(s, at);
   // The screen's words for what it shows; the hook's when the screen has
   // not caught up.
   if (state !== c.state && HOOK_NOW[state]) {
     c.now = HOOK_NOW[state](s.hook);
     c.detail = [];
   }
-  c.needsYou = state === 'permission' || state === 'choice';
+  // A question it stops at before its prompt box, which its hooks say
+  // nothing of: the folder's trust, or any on its way back.
+  const first = state !== 'other' ? null : at.trust ? 'Trust this folder?' : asking.has(s.id) ? (at.dialog?.question ?? null) : null;
+  if (first) c.now = `asks: ${first}`;
+  c.needsYou = state === 'permission' || state === 'choice' || !!first;
   const rec = records[s.id];
   if (rec) {
     const last = lastFromTranscript(s, rec);
@@ -722,7 +728,7 @@ async function cardOf(s) {
     c.restartFailed = restarts.noteShown(rec.restartFailed);
   }
   c.stale = s.stale?.reasons.length ? s.stale.reasons : null;
-  return { ...sessionInfo(s), kind: 'claude', ...c, state, from, since: s.cardSince, staged: s.id === staged, ...heatOf(s, state, s.cardSince) };
+  return { ...sessionInfo(s), kind: 'claude', ...c, state: first ? 'asking' : state, from, since: s.cardSince, staged: s.id === staged, ...heatOf(s, state, s.cardSince) };
 }
 
 // A directory as a card line has room for it: ~ for home, and only its
@@ -851,6 +857,8 @@ function goneCard(rec, state) {
     tail: [],
     detail: [],
     unsent: rec.unsent || rec.unrestored || '',
+    // Beside the draft that goes back, only what is not in it.
+    unrestored: rec.unsent && rec.unsent === rec.unrestored ? null : (rec.unrestored ?? null),
     since: null,
     staged: false,
     ...(claudes ? heatOf(cache, 'gone') : {}),
@@ -1237,6 +1245,16 @@ function releaseHold(id) {
   s.hold = null;
 }
 
+// The same for one that stopped at a question, once nothing is on its way
+// from the keyboard (comeback.quiet).
+async function releaseWhenQuiet(id) {
+  for (const askedAt = Date.now(); ; await sleep(50)) {
+    const hold = sessions.get(id)?.hold;
+    if (!hold?.comingBack) return;
+    if (comeback.quiet(hold, askedAt, Date.now())) return releaseHold(id);
+  }
+}
+
 function restoreShared(rec, opts) {
   let p = inflight.get(rec.id);
   if (!p) {
@@ -1308,15 +1326,18 @@ async function carryOut({ id, auto }) {
   let asked;
   const atQuestion = new Promise((resolve) => (asked = resolve));
   const onAsks = () => {
-    releaseHold(id);
+    asking.add(id);
+    releaseWhenQuiet(id);
     asked({ id, asks: ASKS });
   };
   const whole = restoreShared(rec, { waitMs: READY_MS, onAsks, hold: true });
   const r = await Promise.race([whole, atQuestion]);
   batch.results.push(r);
   whole.then(({ unsent, ...out }) => {
-    const why = out.refused || out.error || out.reason;
-    if (why && records[id]) {
+    asking.delete(id);
+    // One that is back with its draft left on its card has not failed.
+    const why = out.refused || out.error || (out.restored === false ? null : out.reason);
+    if (why && records[id] && !exiting) {
       records[id].restoreFailed = why;
       saveRecords();
     }
@@ -1505,16 +1526,21 @@ async function refill(s, draft, images) {
   const { rows } = s.term;
   const items = drafts.attachments(draft, images, rows);
   let given = [];
+  let holds = '';
   if (items.length) {
     const r = await runRecipe(s, 'attach', { items });
     if (!r.ok) return r;
-    given = drafts.placeholders(claude.classify(r.after).box?.text ?? '') ?? [];
+    holds = claude.classify(r.after).box?.text ?? '';
+    given = drafts.placeholders(holds) ?? [];
     if (given.length !== items.length) return { ok: false, reason: 'its pastes and images did not all attach' };
   }
   const { box, full } = drafts.written(draft, images, given, rows);
   return enqueue(s, async () => {
     s.acting = s.handing = true;
     try {
+      // The order replaces all the box holds. What is typed from here on
+      // waits in this queue.
+      if (claude.classify(await settle(s, 100, 1000)).box?.text !== holds) return { ok: false, reason: 'something else was typed in the box' };
       if ((await draftOrder(s, 'write', box)) == null) return { ok: false, reason: 'its editor did not take the draft' };
       const back = await draftOrder(s, 'read');
       return back?.trimEnd() === full.trimEnd() ? { ok: true } : { ok: false, reason: back == null ? 'it could not be read back' : 'the prompt box does not hold the saved draft' };
@@ -1541,8 +1567,10 @@ const ASKS = 'a question before it goes on';
 async function backToBox(s, text, images, waitMs, t0 = Date.now(), onAsks = null) {
   const rec = records[s.id];
   const draft = text && rec.whole === (rec.unsent ? 'unsent' : 'unrestored') ? drafts.load(path.join(draftsDir, s.id)) : null;
+  // Text an earlier restore could not put back stays kept beside this one's.
+  const older = comeback.olderText(rec);
   const keep = (ok, reason) => {
-    rec.unrestored = ok ? null : text;
+    rec.unrestored = ok ? older : older && !rec.whole ? `${older}\n\n${text}` : text;
     if (ok) dropDraft(rec);
     else if (rec.whole) rec.whole = 'unrestored';
     saveRecords();
@@ -2338,7 +2366,8 @@ async function exitGracefully(why) {
   const wait = async () => {
     await Promise.all(busy);
     while (restarting.size) await sleep(100);
-    await Promise.all(inflight.values());
+    // One waiting for the owner's answer has its draft on its card.
+    await Promise.all([...inflight].filter(([id]) => !asking.has(id)).map(([, p]) => p));
   };
   await Promise.race([wait(), sleep(restarts.EXIT_WAIT_MS)]);
   saveRecords();
@@ -2525,7 +2554,7 @@ async function handle(sock, msg) {
         if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
         const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
-        const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming' } : c));
+        const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming', now: 'coming back' } : c));
         return reply({
           cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),
           gone: comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]),
@@ -2593,7 +2622,7 @@ async function handle(sock, msg) {
         // shell prompt between claude ending and the resume, or in the box
         // the resume draws. Typing is counted and logged (restartSession).
         if (s.hold) {
-          if (!focus) (s.hold.keys++, (s.hold.chars += msg.data.length));
+          if (!focus && !isMouseReport(msg.data)) (s.hold.keys++, (s.hold.chars += msg.data.length), (s.hold.typedAt = Date.now()));
           return reply({ held: true, comingBack: !!s.hold.comingBack });
         }
         // Typing, not a focus report, holds off an automatic restart.
