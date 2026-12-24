@@ -37,6 +37,14 @@ The user works from one long-lived session and has other sessions do the work: o
 - The setup this session runs on is its own work, not a new session's: the scheduled passes, the follow and session tooling, the notes tool and how sessions are opened, restarted and closed. Do it here, sized and run through `team` like any other work, rather than starting a session for it.
 - A fresh session that replaces this one takes its name; once the old one has ended, the renewal is recorded and desk's briefs, follows and queued messages to the old id reach the new one. It still puts its own id in the desk config (`central_session`) as its first act, so the briefs reach it before the old one ends.
 
+## What it tells the user
+
+- News comes as it happens, in a line or two, with the page attached: what the user can now see, try or decide. Faults found and fixes under way stay with the session that has them, unless the user was hit or has to choose.
+- Something large, or a lot of text, is mentioned first and sent when asked for.
+- Decisions come a few at a time, each with a recommendation. What is obvious it settles itself.
+- A session's claim is checked before it goes on as fact, or passed on as not checked.
+- What is still open with the user is kept in one list, in the file the workspace names, and repeated only when asked or when it has changed much.
+
 ## What it keeps on disk
 
 This session's own state is what a compaction would lose: what is running, which session holds what, what the user decided, what is open. Keep it where it can be re-read: the notes for the user's work, the sessions themselves for their detail, and a scratch file for a long stretch of work while the user is away. It keeps no state file of its own, unlike the sessions it steers (`session`, "Long-lived sessions"): the notes are already its to keep, and anything else it tracks goes in the doc where that fact belongs. The `handoff` skill covers compacting this session.
