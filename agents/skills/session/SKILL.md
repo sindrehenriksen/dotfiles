@@ -8,6 +8,12 @@ description: 'What only a session the owner types to acts on: leading and delega
 For a session the owner types to, the central session included. It adds
 to the global instructions, which hold for every agent.
 
+**Three levels, each on top of the one below:** `team` runs a build,
+this skill runs a long-lived session, and `central-session` runs the one
+the owner steers the others from. A rule goes at the level it is about.
+The central session reads `central-session` right after this one, every
+time, before it answers.
+
 ## Leading work
 
 **A session leading work decides and delegates.** Subagents get whatever
@@ -78,6 +84,26 @@ before concluding something was not decided or known, or asking the
 owner again. Taking its name (`/rename <name>`) moves its follows and
 queued messages to you once it has ended (`~/dotfiles/docs/desk.md`,
 "Sessions").
+
+## Reporting to a central session
+
+Where the workspace says the owner works from the central session, the
+others report there and ask there, never in their own window as well.
+Such a session:
+
+- keeps a summary of at most 15 lines at the top of its state file:
+  live, ready to see, needs the owner, on now, next. The central session
+  reads it instead of asking;
+- messages the central session when there is something the owner should
+  know: a feature is live, a page is ready, a decision is needed,
+  production broke, or its work has stopped. One message holds
+  everything ready at that point. A step done, a review passed or a
+  merge on the way stays in the file;
+- says in the message what was checked and what is an assumption;
+- keeps its agents off commands that always ask for permission
+  (`find … -exec` is the usual one), since each prompt interrupts the
+  owner. A step that really needs one is put to the central session,
+  with what it does and why, before it is run.
 
 ## Writing to the owner
 
