@@ -156,11 +156,14 @@ export function parse(raw, now = Date.now()) {
   if (j.version !== VERSION) return { error: `version ${JSON.stringify(j.version ?? null)}, not ${VERSION}` };
   const out = { at: time(j.at) };
   if (text(j.note)) out.note = text(j.note);
+  const tooOld = (at) => at != null && now - at > PART_OLD;
   const h = j.health;
   if (h && typeof h === 'object') {
     out.health = {
       title: text(h.title, 40) ?? 'health',
       status: STATUS.has(h.status) ? h.status : null,
+      at: out.at,
+      old: tooOld(out.at),
       summary: text(h.summary),
       url: link(h.url),
       parts: list(h.parts)
@@ -168,8 +171,9 @@ export function parse(raw, now = Date.now()) {
         .slice(0, 8)
         .map((x) => {
           const status = STATUS.has(x.status) ? x.status : null;
-          const at = time(x.at);
-          return { name: text(x.name, 40), status, level: text(x.level, 40) ?? status ?? 'unknown', at, old: at != null && now - at > PART_OLD };
+          // One with no time of its own was read when the whole was.
+          const at = time(x.at) ?? out.at;
+          return { name: text(x.name, 40), status, level: text(x.level, 40) ?? status ?? 'unknown', at, old: tooOld(at) };
         }),
     };
     if (h.alerts && typeof h.alerts === 'object') out.alerts = alertsOf(h.alerts, now, out.at);

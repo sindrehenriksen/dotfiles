@@ -18,10 +18,10 @@ export function percent(change) {
   return `${p > 0 ? '+' : ''}${p.toLocaleString('en-GB')}%`;
 }
 
-// The worst of what a health says now, "degraded" or "down", or null. A part
-// read too long ago says nothing about now.
+// The worst of what a health says now, "degraded" or "down", or null. A
+// status read too long ago says nothing about now.
 export function trouble(health) {
-  const now = [health.status, ...health.parts.filter((p) => !p.old).map((p) => p.status)];
+  const now = [health.old ? null : health.status, ...health.parts.filter((p) => !p.old).map((p) => p.status)];
   return ['down', 'degraded'].find((s) => now.includes(s)) ?? null;
 }
 

@@ -160,6 +160,14 @@ test('health in parts: a level in the source own words, and one read too long ag
   assert.equal(t.alerts, undefined);
 });
 
+test('a part with no time of its own, and the overall status, are as old as the reading', () => {
+  const read = (minutes, part = {}) => parse(JSON.stringify({ version: 1, at: new Date(now - minutes * 60000).toISOString(), health: { status: 'ok', parts: [{ name: 'a', status: 'ok', ...part }] } }), now).health;
+  assert.deepEqual([read(5).old, read(5).parts[0].old], [false, false]);
+  assert.deepEqual([read(20).old, read(20).parts[0].old], [true, true]);
+  assert.equal(read(20).parts[0].at, now - 20 * 60000);
+  assert.equal(read(20, { at: new Date(now).toISOString() }).parts[0].old, false);
+});
+
 test('alerts read apart stand in for the source own, beside its health and usage', () => {
   const source = parse(JSON.stringify({ version: 1, health: { status: 'ok', alerts: { open: 9 } }, usage: { hours: [] } }), now);
   const slack = parse(JSON.stringify({ version: 1, health: { title: 'alerts', summary: '4 this week', url: 'https://example.com/a', alerts: { open: 1, openLabel: 'unmarked' } } }), now);

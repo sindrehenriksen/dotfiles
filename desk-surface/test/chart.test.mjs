@@ -30,6 +30,7 @@ test('the health is in trouble by its worst part or its whole, not by a reading 
   assert.equal(trouble({ status: 'ok', parts: [part('degraded')] }), 'degraded');
   assert.equal(trouble({ status: 'down', parts: [] }), 'down');
   assert.equal(trouble({ status: null, parts: [part('down', true), part(null)] }), null);
+  assert.equal(trouble({ status: 'down', old: true, parts: [] }), null);
 });
 
 test('a mark is green only for a reading that says so, and never from a missing or old one', () => {
