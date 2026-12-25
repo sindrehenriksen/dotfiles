@@ -1,7 +1,7 @@
-/* The topics view (topics.js): the sessions' line, what they ask, the topics
-   and the bottom line. The colours are style.css's. */
+/* The topics view (topics.js): the sessions' line, what they ask, the topics,
+   and the tiles under the stage. The colours are style.css's. */
 
-#line, #bars, #stage-asks, #topics, #facts { display: none; }
+#line, #bars, #stage-asks, #topics { display: none; }
 body.topics { --soft: #b9bfc5; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -47,19 +47,70 @@ body.topics #line { flex: none; position: relative; display: flex; align-items: 
 #line .drop-over { outline: 2px dashed var(--typing); }
 
 main.topics { padding-top: 7px; position: relative; }
-main.topics #stage-wrap { grid-row: 1 / -1; position: relative; }
+main.topics #stage-wrap { grid-row: 1; position: relative; }
 main.topics #stage-head { display: none; }
-main.topics #topics { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; container: topics / inline-size; position: relative; background: var(--card); border-radius: 7px; }
-main.topics.no-tiles #topics { grid-row: 1 / -1; }
-main.topics #tiles { grid-column: 2; grid-row: 2; }
-/* The charts alone: the rest is in the bottom line. */
-main.topics #tiles > :not(.charts) { display: none; }
-main.topics.no-tiles #tiles { display: none; }
+main.topics #topics { display: flex; flex-direction: column; grid-column: 2; grid-row: 1 / -1; min-width: 0; min-height: 0; overflow: hidden; container: topics / inline-size; position: relative; background: var(--card); border-radius: 7px; }
+
+/* Under the stage, the cards view's tiles in as little height as they are read
+   in. Each part has its height whatever it says, since a change there would
+   resize the stage; only a warning adds to it. With nothing to show there is
+   no such row. */
+main.topics { grid-template-rows: minmax(0, 1fr) auto; row-gap: 6px; }
+main.topics:not(:has(#tiles > *)), main.topics.no-tiles:not(:has(#tiles > .warnings)) { grid-template-rows: minmax(0, 1fr); }
+main.topics #tiles:empty { display: none; }
+main.topics #tiles { container-name: tiles; display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); align-items: baseline; gap: 2px 20px; }
+main.topics #tiles > :is(.charts, .warnings) { grid-column: 1 / -1; }
+main.topics .charts { container-type: normal; flex-wrap: wrap; gap: 6px; min-height: 58px; margin-bottom: 2px; }
+main.topics .charts.dim { align-items: center; padding: 0 2px; }
+main.topics .chart { flex: 1 1 205px; height: 58px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, max-content) minmax(40px, 1fr); column-gap: 10px; padding: 4px 8px; }
+main.topics .chart > .name { line-height: 15px; }
+main.topics .chart > .figs { grid-template-columns: max-content minmax(0, auto); justify-content: start; margin: 0; }
+main.topics .fig { padding-right: 10px; }
+main.topics .chart > .plot { grid-area: 1 / 2 / -1 / 3; }
+main.topics .val { height: 19px; line-height: 19px; }
+main.topics .val b { font-size: 15px; }
+main.topics :is(.axis, .scale) { display: none; }
+main.topics .bars { grid-column: 1 / -1; gap: 1px; background: none; }
+/* In a narrow box what the change is from moves up to the label. */
+main.topics .short { display: none; }
+@container (max-width: 300px) { main.topics .long { display: none; } main.topics .short { display: inline; } }
+@container (max-width: 210px) { main.topics .fig:first-child .val .dim { display: none; } }
+/* With the height for it, and at most four charts, the bars stand under the
+   figures, as wide as the box, with their scale and hours: about 9% of the
+   window's height, over what the words round them take. */
+@media (min-height: 800px) {
+  @container tiles (min-width: 620px) {
+    main.topics .charts:not(:has(> :nth-child(5))) {
+      --h: calc(80px + 9vh);
+      flex-wrap: nowrap;
+      min-height: var(--h);
+      .chart { flex-basis: 0; height: var(--h); display: flex; padding: 5px 10px 4px; }
+      .plot { margin-top: 7px; }
+      .axis { display: flex; }
+      .scale { display: grid; }
+      .bars { grid-column: 2; background: var(--lines); }
+    }
+  }
+}
+/* The health has a line; the alerts and the seats share the next where the
+   stage is wide enough for an alert's title beside them. A state is
+   never cut, and an alert's title before its count. */
+main.topics .lines { display: contents; }
+main.topics .lines .tile { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 6px; height: 19px; padding: 0 2px; border: 0; border-radius: 0; background: none; line-height: 19px; }
+main.topics .lines .alerts { grid-column: 1; }
+main.topics .lines .line { display: contents; }
+main.topics .lines .st { order: 1; margin: 0; }
+main.topics .lines .some, main.topics .lines .part:has(.health) { flex-shrink: 0; }
+main.topics .lines .alert { flex: 0 100 auto; min-width: 0; padding: 0; gap: 6px; }
+main.topics .seats { grid-column: 2; height: 19px; line-height: 19px; }
+main.topics #tiles:not(:has(.alerts)) .seats { grid-column: 1 / -1; }
+@container (max-width: 1000px) { main.topics .lines .alerts, main.topics .seats { grid-column: 1 / -1; } }
+
 /* A second stage, or a card typed into, takes the topics' place. */
 main.topics #places { grid-column: 2; grid-row: 1 / -1; }
 /* A name goes last. */
 main.topics .h:not(.fitting) .st { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-main.topics:not(.beside) #places, main.topics.beside #topics, main.topics.beside #tiles, main.topics.no-cards #topics { display: none; }
+main.topics:not(.beside) #places, main.topics.beside #topics, main.topics.no-cards #topics { display: none; }
 
 /* Over the stage's first rows, which hold its oldest text; the terminal keeps
    its size. */
@@ -165,31 +216,6 @@ main.topics.wide #topics .qt { min-height: 28px; }
 #topics i.waiting { width: 6px; height: 6px; margin: 1px; background: #6d747c; transform: rotate(45deg); }
 #topics i.still { width: 7px; height: 2px; background: var(--down); }
 
-/* The bottom line, one line so the stage over it keeps its size: the rest is
-   cut before a warning is, and warnings too long for the line wrap. */
-body.topics footer { gap: 8px 26px; overflow: visible; }
-body.topics #facts { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 26px; overflow: clip; overflow-clip-margin: 4px; line-height: 18px; white-space: nowrap; }
-#facts > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#facts button { margin: -3px 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-#facts button:hover { color: var(--fg); }
-#facts .warns { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; gap: 4px 26px; white-space: normal; }
-#facts .warn { color: var(--ask); font-weight: 600; overflow-wrap: anywhere; }
-#facts .some { color: var(--ask); }
-#facts .seats { flex: none; max-width: 100%; font: 12px var(--font); white-space: pre; }
-#facts .state { flex: 0 1 auto; display: flex; align-items: center; gap: 26px; }
-#facts .state > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#facts .state > .some { flex: none; }
-/* A narrow window has no room for one line. It has two, the seats on their
-   own, whatever they say: a figure that wrapped would resize the stage. */
-@media (max-width: 1200px) {
-  body.topics #facts { flex-direction: column; align-items: stretch; justify-content: end; gap: 4px; min-height: 40px; }
-  #facts .seats { text-overflow: ellipsis; }
-}
-body.topics #strip-off { display: none; }
-/* The keys' strip, when on, is a line of its own above. */
-body.topics footer:has(#strip:not([hidden])) { flex-wrap: wrap; }
-body.topics #strip { order: -1; flex: 1 0 100%; }
-body.topics #status:empty { display: none; }
 body.topics #view-key { margin-left: auto; }
 
 /* The strip's words that differ between the views. */

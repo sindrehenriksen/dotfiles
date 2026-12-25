@@ -69,15 +69,19 @@ test('a low window lists one alert, a taller one three', () => {
   assert.equal(layout({ width: 2278, height: 1372, screen: 3440 }).alerts, 3);
 });
 
-test('the topics view gives the topics 600 px and the stage the rest, with no charts on a laptop', () => {
-  assert.deepEqual(topicsLayout({ width: 1512, height: 949 }), { stage: 882, cards: 600, tiles: 0, wide: false });
+test('the topics view gives the topics 600 px and the stage the rest', () => {
+  assert.deepEqual(topicsLayout({ width: 1512, height: 949 }), { stage: 882, cards: 600, tiles: true, alerts: 1, wide: false });
 });
 
-test('on a big screen the stage stops at 150 columns, and the topics take the rest, over the charts', () => {
-  assert.deepEqual(topicsLayout({ width: 2278, height: 1400, cell: 7.8 }), { stage: 1188, cards: 1060, tiles: 290, wide: true });
+test('on a big screen the stage stops at 150 columns, and the topics take the rest', () => {
+  assert.deepEqual(topicsLayout({ width: 2278, height: 1400, cell: 7.8 }), { stage: 1188, cards: 1060, tiles: true, alerts: 1, wide: true });
   assert.equal(topicsLayout({ width: 2278, height: 1400, cell: 8.4 }).stage, 1278);
-  // Wide and low: no charts.
-  assert.equal(topicsLayout({ width: 2278, height: 800 }).tiles, 0);
+  assert.equal(topicsLayout({ width: 2278, height: 800 }).wide, false);
+});
+
+test('a low window has no tiles in the topics view either', () => {
+  assert.equal(topicsLayout({ width: 1512, height: 599 }).tiles, false);
+  assert.equal(topicsLayout({ width: 1512, height: 600 }).tiles, true);
 });
 
 test('a smaller window narrows the topics, and the narrowest has none', () => {

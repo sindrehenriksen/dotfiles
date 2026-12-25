@@ -1,8 +1,7 @@
 // The topics view: the sessions on one line over the stage, the work by topic
-// beside it with what the sessions off the screen ask over it, and the
-// dashboard's facts in the bottom line. The rows come from the window
-// (lib/overview-file.mjs); lib/overview.mjs groups and words them, and
-// lib/topics.mjs orders them and says the rest. Loaded after renderer.js,
+// beside it with what the sessions off the screen ask over it. The rows come
+// from the window (lib/overview-file.mjs); lib/overview.mjs groups and words
+// them, and lib/topics.mjs orders them and says the rest. Loaded after renderer.js,
 // whose state and helpers it uses; the stage and the cards a second stage or
 // a typed-into card takes the topics' place with are drawn there.
 'use strict';
@@ -44,7 +43,6 @@
     drawLine();
     drawBars();
     drawPanel(false);
-    drawFacts();
   }
   window.drawTopics = drawView;
 
@@ -377,30 +375,32 @@
     drawView();
   }).observe($('topics'));
 
-  // The bottom line: the warnings first, then the health, what was used (where
-  // no charts show it) and the seats.
-  function drawFacts() {
-    const f = says.facts(tilesNow, hhmm);
-    const { health, alerts } = tilesNow?.data ?? {};
-    // Their words are on hover too, where the line cuts them.
-    const out = (url, words, html = esc(words), cls = '') => {
-      const tag = url ? 'button' : 'span';
-      return `<${tag} class="${cls}" data-tip="${esc(words)}"${url ? ` data-href="${esc(url)}"` : ''}>${html}</${tag}>`;
-    };
-    const warnings = f.warnings.map((w) => `<span class="warn">${esc(w)}</span>`).join('');
-    const level = f.health && chart ? `<span class="mark ${chart.healthMark(f.health.status, false)}" aria-hidden="true"></span>` : '';
-    const state = [
-      f.health && out(health?.url, f.health.words, `${level}${esc(f.health.words)}`),
-      f.alerts && out(alerts?.url, f.alerts, undefined, 'some'),
-      !warnings && !main().classList.contains('wide') && f.usage && out(null, f.usage),
-    ].filter(Boolean).join('');
-    const parts = [
-      warnings && `<span class="warns">${warnings}</span>`,
-      state && `<span class="state">${state}</span>`,
-      f.seats.length && `<span class="seats">Claude left: ${f.seats.map(esc).join('   ')}</span>`,
-    ];
-    put('facts', parts.filter(Boolean).join(''));
-  }
+  // Under the stage: the cards view's tiles (renderer.js, drawTiles) in less
+  // room, so what may be cut there is whole on hover.
+  window.tipTiles = () => {
+    const words = (el) => el.textContent.trim().replace(/\s+/g, ' ');
+    const { health, alerts } = tilesNow.data ?? {};
+    for (const el of $('tiles').querySelectorAll('.chart .name, .seats')) el.dataset.tip = words(el);
+    for (const el of $('tiles').querySelectorAll('.figs')) {
+      const figs = [...el.children].map((fig) => {
+        const of = `${words(fig.querySelector('.of').firstElementChild)}: ${words(fig.querySelector('b'))}`;
+        const change = fig.querySelector('.val > .dim:not(:has(.when))');
+        const said = [of, fig.title, change && words(change)].filter(Boolean).join(' · ');
+        fig.removeAttribute('title');
+        return said;
+      });
+      el.dataset.tip = figs.join('\n');
+    }
+    const said = { health: health?.at ? [`Read ${tileTime(health.at)}`] : [], alerts: (alerts?.newest ?? []).filter((x) => x.impact).map((x) => `Bot's read of "${x.title}": ${x.impact}`) };
+    for (const el of $('tiles').querySelectorAll('.lines .tile')) {
+      for (const x of el.querySelectorAll('[title]')) x.removeAttribute('title');
+      const parts = [...el.querySelectorAll('.line > :not(.st):not(.newest)')].map(words).filter(Boolean);
+      const rows = [...el.querySelectorAll('.alert .what')].map(words);
+      const kind = el.classList.contains('alerts') ? 'alerts' : 'health';
+      el.dataset.tip = [parts.length > 1 ? `${parts[0]}: ${parts.slice(1).join(' · ')}` : words(el), ...rows, ...said[kind]].join('\n');
+    }
+  };
+  $('tiles').addEventListener('mousedown', (e) => inTopics() && press(e));
 
   // Clicks leave the typing where it is. Text is selected as a card's is, and
   // any other press ends the selection.
@@ -409,7 +409,7 @@
     if (!e.target.closest('button') && $('topics').contains(e.target)) startSelect(e);
     else getSelection().removeAllRanges();
   }
-  for (const id of ['topics', 'bars', 'stage-asks', 'facts']) {
+  for (const id of ['topics', 'bars', 'stage-asks']) {
     $(id).addEventListener('mousedown', (e) => {
       // Not the stage's own: a bar lies over it.
       e.stopPropagation();
@@ -418,14 +418,14 @@
   }
 
   function go(el) {
-    const { stage, link, href, open } = el.dataset;
+    const { stage, link, open } = el.dataset;
     if (open) {
       openKey = openKey === open ? null : open;
       drawPanel(true);
       $('topics-scroll').querySelector('.opened, .row.here')?.scrollIntoView({ block: 'nearest' });
       return countMore();
     }
-    if (link || href) return window.desk.openLink(link || href, link ? 'topics' : 'tile');
+    if (link) return window.desk.openLink(link, 'topics');
     // The stage's terminal: asked for by its place, which brings a stopped
     // one back.
     const place = el.dataset.place ?? (stage ? placeAt(d.slots.indexOf(stage)) : null);
@@ -434,7 +434,7 @@
     window.desk.click(Number(place), 'stage');
     focusTyping();
   }
-  for (const id of ['topics', 'stage-asks', 'facts']) {
+  for (const id of ['topics', 'stage-asks']) {
     $(id).addEventListener('click', (e) => {
       // A second press is stray.
       if (e.detail > 1) return;

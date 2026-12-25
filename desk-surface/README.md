@@ -3,7 +3,9 @@
 One window over many terminals. The one in focus is large, on the **stage** at the left, and every terminal has a numbered **place**. The window has two views of them, and Cmd + o goes from one to the other:
 
 - **topics**, the default: the terminals on one line over the stage, and the work under way by topic beside it ("The topics");
-- **cards**: every terminal as a **card** in the column at the right. An open card shows its terminal's screen and can be typed into. Under the stage are **tiles** with a dashboard's figures and the Claude accounts' usage.
+- **cards**: every terminal as a **card** in the column at the right. An open card shows its terminal's screen and can be typed into.
+
+Under the stage, in both, are **tiles** with a dashboard's figures and the Claude accounts' usage.
 
 A terminal runs a Claude Code session ("session" below means one of those), an editor on a file, or a plain shell. A "seat" is a Claude Code config dir, such as `~/.claude`.
 
@@ -265,9 +267,11 @@ Not yet seen: the visible window coming back after a real machine restart.
 
 ## Tiles
 
-In the cards view, under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it. The topics view says the same in its bottom line, and draws the charts under the topics where the window has the room.
+Under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it.
 
-**Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage. In the topics view they lead the bottom line, in amber.
+The topics view has them in less height: a line for the health, one for the alerts and one for the seats, the last two sharing a line where the stage is wide. The charts' height follows the window's; in one under 800 px high, on a narrow stage, or with more than four, they are low, with the figures beside the bars. What is cut there is whole on hover. Their height, and so the stage's, changes only when a warning comes or goes or is worded longer, when a source is set or removed, or when it gives a part or a number of charts it did not before. A reading that lacks a part keeps its room, unless the charts stand in two rows.
+
+**Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage.
 
 `dashboardSource` is one of:
 
@@ -316,7 +320,7 @@ The source is JSON, every field optional but `version`:
 
 **Health** takes up to eight parts. A reading over 15 minutes old, or without a status, has no colour. When the source could not be read again, or has a `note`, nothing in it shows as green.
 
-**Alerts** shows the open count, the oldest one's age, and up to three not done, those that affect end users first. A low window shows one. Hovering gives the `impact`. The count says "reading unknown" when it is missing, over 30 minutes old, or could not be read again.
+**Alerts** shows the open count, the oldest one's age, and up to three not done, those that affect end users first. A low window and the topics view show one. Hovering gives the `impact`, and in the topics view all three. The count says "reading unknown" when it is missing, over 30 minutes old, or could not be read again.
 
 **Alerts from Slack** replace the dashboard's own when `alerts` is set, `{"channels": ["<channel id>"]}`. The other keys are at the top of `claude/desk-alerts`, which the server runs every `alerts.everyMinutes` (10) while a window is open. Each run costs one or two model calls. Which posts count as alerts, and what their reactions mean, is in `claude/desk-lib/alerts-slack.jq`.
 

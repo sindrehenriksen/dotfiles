@@ -106,7 +106,7 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 .scale { display: grid; justify-items: end; font-size: 11px; line-height: 0; font-variant-numeric: tabular-nums; }
 .scale span { grid-area: 1 / 1; align-self: start; }
 .scale span + span { align-self: center; }
-.bars { grid-column: 2; min-height: 0; display: flex; gap: 2px; border-bottom: 1px solid var(--line); background: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat; }
+.bars { grid-column: 2; min-height: 0; display: flex; gap: 2px; border-bottom: 1px solid var(--line); --lines: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat; background: var(--lines); }
 .bars i { flex: 1; position: relative; }
 .bars i > * { position: absolute; bottom: 0; border-radius: 1px 1px 0 0; }
 .bars u { left: 0; right: 0; background: var(--earlier); }

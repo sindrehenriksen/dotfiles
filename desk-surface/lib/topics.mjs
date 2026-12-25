@@ -1,7 +1,7 @@
 // What the topics view says about the desk: each session's mark on the line at
-// the top, what those off the screen ask, the order of the topics, and the
-// bottom line. Pure, for the tests; the page loads it as a
-// module (app/topics.js). The topics themselves are lib/overview.mjs's.
+// the top, what those off the screen ask, and the order of the topics. Pure,
+// for the tests; the page loads it as a module (app/topics.js). The topics
+// themselves are lib/overview.mjs's.
 import { STATES } from './overview.mjs';
 import { placeAt } from './desk.mjs';
 
@@ -61,29 +61,4 @@ export function shortAdvice(r) {
   if (!/^(yes|no)\b(?!['’])/i.test(r.advice ?? '')) return null;
   const s = r.advice.replace(/\.$/, '');
   return `Advice: ${s[0].toLowerCase()}${s.slice(1)}`;
-}
-
-// The bottom line, from the tile area's message (server.mjs, readTiles):
-// `warnings` whole, the health in words with its `status`, the open alerts,
-// what was used in the hours shown, and the seats.
-export function facts(tiles, clock) {
-  const { data, error, source, keys, seats } = tiles ?? {};
-  const warnings = [keys, error && `dashboard: ${error}${source ? ` · ${source}` : ''}`, data?.note].filter(Boolean);
-  const h = data?.health;
-  // Too old, or not read anew: said by when it was read, with no colour.
-  const past = h && (h.old || error);
-  const bad = h?.status && h.status !== 'ok';
-  const health = !h
-    ? null
-    : past
-      ? h.at ? { status: null, words: `health last read ${clock(h.at)}` } : null
-      : { status: h.status ?? null, words: h.summary ? `${bad ? `${h.status}: ` : ''}${h.summary}` : [h.title, h.status].filter(Boolean).join(' ') };
-  // Beside the health and not in it (lib/tiles.mjs, parse and merge). Those
-  // open at the last reading are said, also when it no longer stands.
-  const a = data?.alerts;
-  const open = a?.open ? `${a.open} alert${a.open === 1 ? '' : 's'} ${a.openLabel}` : null;
-  const alerts = !a || a.known ? open : open ? `${open} · reading unknown` : 'alerts: reading unknown';
-  const used = (data?.usage?.series ?? []).filter((s) => s.total);
-  const usage = used.length ? `${used.map((s) => `${s.total.toLocaleString('en-GB')} ${s.name}`).join(', ')} in ${used[0].hours.length} h` : null;
-  return { warnings, health, alerts, usage, seats: seats ?? [] };
 }

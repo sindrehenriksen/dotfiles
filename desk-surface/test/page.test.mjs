@@ -23,11 +23,14 @@ const electron = (() => {
 const skip = !electron && 'electron is not installed';
 
 const IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
+const READING_MS = 1600;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The desk as `saved` in the window, run by `entry` with `args`. The ids in
 // `asking` have a question; `resizes` has each size a terminal was sent.
-async function opened(t, saved, entry, args) {
+// `feed.readings` are the tile area's (server.mjs, readTiles), `feed.at` the one
+// the server gives now.
+async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-page-'));
   const sizes = new Map(IDS.map((id) => [id, '120x40']));
   const resizes = [];
@@ -44,7 +47,7 @@ async function opened(t, saved, entry, args) {
     lines(s, (m) => {
       const reply = (x = {}) => send(s, { re: m.seq, ok: true, ...x });
       if (m.op === 'ping') return reply({ root: '/nowhere', compat: COMPAT, code: {} });
-      if (m.op === 'cards') return reply({ cards: IDS.map(card), tiles: null, asks: [], account: null, gone: null });
+      if (m.op === 'cards') return reply({ cards: IDS.map(card), tiles: feed.readings[feed.at] && m.tilesSeen !== feed.at + 1 ? { version: feed.at + 1, ...feed.readings[feed.at] } : null, asks: [], account: null, gone: null });
       if (m.op === 'watch') send(s, { ev: 'ring', id: m.id, cols: 120, rows: 40, data: m.id });
       if (m.op === 'resize') {
         const size = `${m.cols}x${m.rows}`;
@@ -76,9 +79,13 @@ async function opened(t, saved, entry, args) {
 
 // The desk as `saved`, with one press once every terminal has its size. Gives
 // each one's size before the press (`before`), and those resized after it, by
-// id, each with every size it was sent (`resized`).
-async function pressed(t, saved, press) {
-  const { dir, resizes } = await opened(t, saved, 'app/main.mjs', ['--wait', '2500', '--after', '1500', '--press', press]);
+// id, each with every size it was sent (`resized`). `readings`: the tile
+// area's, the first from the start and the rest one by one after the press;
+// `perReading`: the "id size" resized after each of those.
+async function pressed(t, saved, press, readings = [null]) {
+  const feed = { readings, at: 0 };
+  const after = String(1500 + READING_MS * (readings.length - 1));
+  const { dir, resizes } = await opened(t, saved, 'app/main.mjs', ['--wait', '2500', '--after', after, '--press', press], feed);
   const keyAt = () => {
     const log = fs.existsSync(path.join(dir, 'events.log')) ? fs.readFileSync(path.join(dir, 'events.log'), 'utf8') : '';
     const key = log.split('\n').find((l) => l.includes('"event":"key"'));
@@ -91,13 +98,20 @@ async function pressed(t, saved, press) {
   }
   await sleep(1200);
   const at = keyAt();
+  const perReading = [];
+  while (feed.at < readings.length - 1) {
+    const from = resizes.length;
+    feed.at++;
+    await sleep(READING_MS);
+    perReading.push(resizes.slice(from).map((r) => `${r.id} ${r.size}`));
+  }
   const before = {};
   const resized = {};
   for (const r of resizes) {
     if (r.at < at) before[r.id] = r.size;
     else (resized[r.id] ??= []).push(r.size);
   }
-  return { before, resized };
+  return { before, resized, perReading };
 }
 
 // Ctrl + place 2 (lib/keys.mjs, PLACES).
@@ -152,4 +166,39 @@ test('topics view: with the pointer over the panel, an open topic closes again, 
   await shows('#topics-asks .ask-bar.done');
   asking.add('s2');
   await gone('#topics-asks .ask-bar.done');
+});
+
+test('topics view: only a warning, or a source set or taken away, resizes the stage, and once', { skip }, async (t) => {
+  const HOUR = 3600000;
+  const last = Math.floor(Date.now() / HOUR) * HOUR - HOUR;
+  const reading = ({ count = 3, status = 'ok', open = 0, usage = true, ...more } = {}) => {
+    const hours = Array.from({ length: 24 }, (_, i) => ({ hour: last - (23 - i) * HOUR, count, earlier: 2 }));
+    const newest = Array.from({ length: Math.min(3, open) }, () => ({ at: last, title: 'A pump stopped, and the one beside it is slow to start again', status: 'open', endUsersAffected: true, impact: null, url: null }));
+    const series = ['crossings', 'berths'].map((name) => ({ name, hours, last: hours.at(-1), total: 24 * count, unknown: 0, old: false, earlier: { label: 'last week', total: 48, change: count / 2 - 1 } }));
+    return {
+      source: '/opt/harbour', error: null, keys: null, seats: [`w1 3h:${count}%`],
+      data: {
+        health: { title: 'harbour', status, summary: 'Pumps', at: last, old: false, url: null, parts: [{ name: 'pumps', status, level: status, at: last, old: false }] },
+        alerts: { title: 'alerts', open, openLabel: 'open', oldest: '2 h', advisories: 0, newest, known: true, url: null },
+        ...(usage ? { usage: { title: 'usage', url: null, series } } : {}),
+      },
+      ...more,
+    };
+  };
+  const warned = { keys: 'The Caps keys do nothing' };
+  const { before, perReading } = await pressed(t, { view: 'topics' }, 'Cmd+KeyM', [
+    reading(),
+    reading({ count: 1234567, status: 'down', open: 5 }),
+    reading({ count: 0, usage: false }),
+    reading({ data: null, error: 'gone' }),
+    reading({ ...warned, count: 8, status: 'degraded' }),
+    reading(),
+    { source: null, data: null, error: null, keys: null, seats: [] },
+  ]);
+  const [figures, noUsage, warning, otherWarning, warningGone, noSource] = perReading;
+  assert.deepEqual([figures, noUsage], [[], []]);
+  assert.equal(warning.length, 1);
+  assert.deepEqual(otherWarning, []);
+  assert.deepEqual(warningGone, [`s1 ${before.s1}`]);
+  assert.equal(noSource.length, 1);
 });

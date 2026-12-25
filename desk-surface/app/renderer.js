@@ -389,7 +389,8 @@ window.addEventListener('resize', layout);
 // alerts, the seats' line, and under it what stays wrong until it is put
 // right, a row each. A link opens on a plain click. A low window lists one
 // alert and how many more there are (lib/layout.mjs, alerts), and one with no
-// room for the tiles shows the warnings alone (style.css).
+// room for the tiles shows the warnings alone (style.css). The topics view
+// has the same, drawn lower (topics.css).
 const tileTime = (t) => {
   const d = new Date(t);
   const today = new Date().toDateString() === d.toDateString();
@@ -449,10 +450,13 @@ function usageChart(s, url) {
   const figure = (label, value, before, tip = '') => `<div class="fig"${tip ? ` title="${esc(tip)}"` : ''}><div class="of">${label}</div><div class="val"><b>${n(value)}</b>${before ? `<span class="dim">${before}</span>` : ''}</div></div>`;
   // "last week 64", in a narrow box "vs 64".
   const then = compared ? `<span class="when">${esc(was.label)}</span><span class="vs">vs</span> ${n(last.earlier)}` : '';
-  const change = !was ? '' : was.change == null ? 'no comparison' : `${chart.percent(was.change)} vs ${esc(was.label)}`;
+  // What the change is from; in the topics view a narrow box has it in the
+  // label instead (topics.css).
+  const from = (where, lead) => (inTopics() ? `<span class="${where} dim">${lead}vs ${esc(was.label)}</span>` : where === 'long' ? `${lead}vs ${esc(was.label)}` : '');
+  const change = !was ? '' : was.change == null ? 'no comparison' : `${chart.percent(was.change)}${from('long', ' ')}`;
   const figures =
     figure(`<span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span>`, last.count, then, compared ? `${was.label}: ${n(last.earlier, 'not known')}` : '') +
-    figure(`<span class="dim">last ${s.hours.length} h${s.unknown && s.total !== null ? `, ${s.unknown} not known` : ''}</span>`, s.total, change, was ? `${was.label}: ${n(was.total, 'not known')}` : '');
+    figure(`<span class="dim">last ${s.hours.length} h${s.unknown && s.total !== null ? `, ${s.unknown} not known` : ''}</span>${was && was.change != null ? from('short', ', ') : ''}`, s.total, change, was ? `${was.label}: ${n(was.total, 'not known')}` : '');
   const key = compared ? `<span><u></u> ${esc(was.label)}</span>` : '';
   return `<div class="tile chart">${head}<div class="figs">${figures}</div><div class="plot"><div class="scale dim"><span>${n(top)}</span><span>${n(top / 2)}</span></div><div class="bars${compared ? ' two' : ''}">${bars}</div><div class="axis dim"><span>${hour(s.hours[0].hour)}:00</span>${key}<span>${hour(last.hour)}:00</span></div></div></div>`;
 }
@@ -465,6 +469,14 @@ window.desk.on('tiles', (t) => {
   tilesNow = t;
   drawTiles();
 });
+// The topics view's tile area is as high as what is in it, so what a reading
+// lacks keeps its room there: once shown, or while its source is unread.
+const kept = { charts: false, health: false, alerts: false };
+const KEPT_AS = { charts: 'charts', health: 'tile', alerts: 'tile alerts' };
+const roomFor = (what, html, t, words) => {
+  kept[what] = !!t.source && (kept[what] || !!html || !t.data);
+  return html || !inTopics() || !kept[what] ? html : `<div class="${KEPT_AS[what]} dim">${words}</div>`;
+};
 function drawTiles() {
   if (!chart || !tilesNow) return;
   const t = tilesNow;
@@ -475,19 +487,23 @@ function drawTiles() {
     note && `<span class="some">${esc(note)}</span>`,
   ].filter(Boolean);
   const charts = usage?.series.length ? `<div class="charts">${usage.series.map((s) => usageChart(s, usage.url)).join('')}</div>` : '';
-  const boxes = [];
-  if (health) boxes.push(`<div class="tile ${chart.trouble(health) ?? ''}">${healthLine(health)}</div>`);
-  if (alerts) boxes.push(`<div class="tile ${alerts.open ? 'degraded' : ''}">${alertLines(alerts)}</div>`);
+  const boxes = [
+    roomFor('health', health ? `<div class="tile ${chart.trouble(health) ?? ''}">${healthLine(health)}</div>` : '', t, t.data || t.error ? 'health: no reading' : ''),
+    roomFor('alerts', alerts ? `<div class="tile alerts ${alerts.open ? 'degraded' : ''}">${alertLines(alerts)}</div>` : '', t, t.data || t.error ? 'alerts: no reading' : ''),
+  ].filter(Boolean);
   const lines = boxes.length ? `<div class="lines">${boxes.join('')}</div>` : '';
-  const nothing = t.source ? 'the dashboard has not been read yet' : 'no dashboard source set · dashboardSource in settings.json';
+  const unread = 'the dashboard has not been read yet';
+  const nothing = t.source ? unread : 'no dashboard source set · dashboardSource in settings.json';
   // A source that could not be read says why among the warnings instead.
-  const box = charts || lines ? charts + lines : t.error || note ? '' : `<div class="tile quiet dim">${nothing}</div>`;
+  const box = inTopics()
+    ? roomFor('charts', charts, t, t.data || t.error ? 'no usage in the last reading' : unread) + lines
+    : charts || lines ? charts + lines : t.error || note ? '' : `<div class="tile quiet dim">${nothing}</div>`;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
   const standing = warnings.length ? `<div class="warnings">${warnings.map((w) => `<div>${w}</div>`).join('')}</div>` : '';
   $('tiles').innerHTML = box + seats + standing;
+  if (inTopics()) window.tipTiles?.();
   keysWarned = t.keys ?? null;
   drawNotice();
-  window.drawTopics?.();
 }
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');
@@ -894,6 +910,7 @@ function changeView() {
   if (inTopics()) $('bar-account').appendChild($('account'));
   else document.body.insertBefore($('account'), $('tip'));
   $('view-key').innerHTML = `${inTopics() ? 'Cards' : 'Topics'} <span class="k">Cmd + o</span>`;
+  drawTiles();
   layout();
   measure();
   fitStrip();
@@ -1441,7 +1458,7 @@ const tipMoved = new MutationObserver(() => {
   if (!tipFor || tipFor.isConnected) return;
   tip(pointer && tipAt(document.elementFromPoint(pointer.x, pointer.y)), $('tip').hidden ? {} : { wait: false });
 });
-for (const id of ['places', 'stage-head', 'line']) tipMoved.observe($(id), { childList: true, subtree: true });
+for (const id of ['places', 'stage-head', 'line', 'tiles']) tipMoved.observe($(id), { childList: true, subtree: true });
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
