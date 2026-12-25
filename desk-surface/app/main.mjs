@@ -947,7 +947,9 @@ async function restartFocused() {
   const mine = restartArm;
   const { id, name, losses } = mine;
   restartArm = null;
-  say(`restarting ${name}…`);
+  // Said until it is back, since nothing typed reaches it meanwhile.
+  const restarting = { name };
+  update({ ...d, restarting, said: null });
   const t0 = Date.now();
   try {
     const r = await server.request({ op: 'restart', id, agreed: keysOf(losses) }, RESTART_MAX_MS + 10000);
@@ -959,6 +961,8 @@ async function restartFocused() {
     say(x.outcome === 'restarted' ? `${name} restarted${secs}${draft}` : `restart ${x.outcome}: ${x.why}`);
   } catch (e) {
     say(`restart failed: ${e.message}`);
+  } finally {
+    if (d.restarting === restarting) update({ ...d, restarting: null });
   }
 }
 
@@ -1040,8 +1044,11 @@ const send = (id, data) =>
     .request({ op: 'keys', id, data })
     .then((r) => {
       if (!r.ok) return dropped(id, data, r.error);
-      // Held while it comes back: dropped there, and counted.
-      if (r.comingBack && !FOCUS.test(data) && !isMouseReport(data) && Date.now() - (d.saidAt ?? 0) >= 3000) say(`${lastCards.find((c) => c.id === id)?.name || id} is not back yet: typing goes nowhere`);
+      // Held while it comes back or restarts: dropped there, and counted.
+      if (!r.held || FOCUS.test(data) || isMouseReport(data)) return;
+      const name = lastCards.find((c) => c.id === id)?.name || id;
+      const text = r.comingBack ? `${name} is not back yet: typing goes nowhere` : `${name} is restarting: typing is lost`;
+      if (d.said !== text || Date.now() - d.saidAt >= 2000) say(text);
     })
     .catch((e) => dropped(id, data, e.message));
 

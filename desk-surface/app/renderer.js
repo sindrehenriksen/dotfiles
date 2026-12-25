@@ -1054,7 +1054,7 @@ function said() {
   // The main process words these whole.
   if (d.armed === 'restart' || d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return { asking: true, html: esc(d.armedText || '') };
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
-  if (left <= 0) return null;
+  if (left <= 0) return d.restarting ? { asking: false, html: `restarting ${esc(d.restarting.name)}… type once it is back` } : null;
   clearTimeout(saidTimer);
   saidTimer = setTimeout(draw, left + 50);
   return { asking: false, html: esc(d.said) };
