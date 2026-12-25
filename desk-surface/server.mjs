@@ -2043,6 +2043,8 @@ function queuedIn(rec, pid) {
   }
 }
 
+const NOT_RUNNING = 'its Claude Code is still starting, or has ended';
+
 // Whether a session can be restarted, and all a restart would lose now:
 // { refused } when nothing could resume it, else { losses, reasons, said,
 // pid, command }, the losses from the screen, the hooks, the transcript and
@@ -2053,9 +2055,9 @@ async function examine(s) {
   if (s.exited) return { refused: 'not running' };
   followSessionIds();
   const pid = s.claudePid;
-  if (!pid) return { refused: 'no claude process under its pty' };
+  if (!pid) return { refused: NOT_RUNNING };
   const [r, f, now] = await Promise.all([staleRun(rec, ['--losses', rec.sessionId]), s.terminal ? staleRun(rec, ['--flags', String(pid), rec.cwd]) : null, look(s, rec)]);
-  if (r.code !== 0) return { refused: r.code === 1 ? r.why : `session-stale.sh: ${r.why || `exit ${r.code}`}` };
+  if (r.code !== 0) return { refused: r.code === 1 ? (r.why === 'no live process holds it' ? NOT_RUNNING : r.why) : `session-stale.sh: ${r.why || `exit ${r.code}`}` };
   let command = null;
   const { images } = settings();
   if (s.terminal) {

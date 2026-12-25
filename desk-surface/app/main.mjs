@@ -646,10 +646,16 @@ function act(a, via) {
     return typeInto(a.place);
   }
   // Cmd + r on a stopped terminal brings every stopped one back: there is
-  // nothing to lose by it, so it takes no second press.
-  if (a.type === 'arm' && a.what === 'restart' && stoppedAt(desk.focusedId(d))) {
-    log('key', { action: 'bring-back', via, stage: d.stage });
-    return void bringBack();
+  // nothing to lose by it, so it takes no second press. Going to one has
+  // begun with that one: there it brings back the rest.
+  if (a.type === 'arm' && a.what === 'restart') {
+    const c = lastCards.find((x) => x.id === desk.focusedId(d));
+    const coming = c?.back === 'coming' || c?.back === 'waiting';
+    if (coming || c?.state === 'gone') {
+      log('key', { action: 'bring-back', via, stage: d.stage });
+      if (coming && !lastCards.some((x) => x.back === 'stopped' || x.back === 'failed')) return say(`${c.name || c.id} is on its way back`);
+      return void bringBack();
+    }
   }
   const again = d.armedAgain;
   // While a restart waits, r and Cmd + r again answer what it has shown.

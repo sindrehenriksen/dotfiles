@@ -122,7 +122,7 @@ A click that brings the window forward from another app also does what it does i
 | Cmd + t | a new terminal in the same folder as the one typed into, in the first empty place. Its card opens pinned, with the typing in it |
 | Cmd + w, then Cmd + w | close the terminal typed into and end what runs there. The first press names it, and the draft that would be lost |
 | Cmd + r, then r | restart the session or editor typed into. The first press says what that would lose. If it would lose something, r does nothing and Cmd + r again restarts |
-| Cmd + r on a stopped terminal | bring back every stopped terminal. Ctrl + N, Opt + N or a click brings back just that one |
+| Cmd + r on a stopped terminal | bring back every stopped terminal; on one already on its way, the rest. Ctrl + N, Opt + N or a click brings back just that one |
 | Cmd + u, then u | take in new desk code. The first press says what restarts |
 | Cmd + u, then h, then h | restart the holder too, and with it every session. A third h is asked for while a session is busy |
 

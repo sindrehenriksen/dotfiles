@@ -134,7 +134,7 @@ export function goneLine(gone) {
         `${here.length} ${s(here.length)} stopped.`,
         lost.length ? `Lost: ${lost.join('; ')}.` : 'Nothing lost.',
         saved.length ? `Unsent text is saved for ${saved.join(', ')} and goes back.` : null,
-        `Click here, or Cmd + r on a stopped one, to bring ${here.length === 1 ? 'it' : 'them'} back.`,
+        here.length === 1 ? 'Click here to bring it back.' : 'Click here to bring them all back; going to one by its number or a click brings back that one.',
       ]
         .filter(Boolean)
         .join(' '),
