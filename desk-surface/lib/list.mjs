@@ -18,6 +18,27 @@ export const STILL_MS = 700;
 export const AGAIN_MS = 1000;
 const ANSWERS = new Set(['Escape', 'Enter', 'NumpadEnter']);
 
+// An open message that is read has keys of its own (lib/keys.mjs, readKey), and
+// a sentence is told from them in the same way. One more thing gives it away: i,
+// which starts an edit, right after a key that hardly comes before it but in a
+// word ("give", "old it").
+const NOT_BEFORE_EDIT = new Set(['top', 'gone', 'link', 'page']);
+export function readTyping() {
+  const hand = listTyping();
+  let last = null;
+  return {
+    // Whether a press is one of a sentence's, and does nothing.
+    stray({ key, ...press }, now) {
+      const word = key === 'edit' && NOT_BEFORE_EDIT.has(last?.key) && now - last.at < G_MS;
+      last = { key, at: now };
+      return hand.press({ ...press, key: word ? null : key }, now) === 'stray';
+    },
+    // A chord of the message's among them is one of them.
+    chord: (now) => hand.straying(now) && !hand.refused(now),
+    reset: hand.reset,
+  };
+}
+
 export function listTyping() {
   let waits = false;
   let strayUntil = 0;
@@ -66,6 +87,8 @@ export function listTyping() {
       left = acting == null ? null : { code: acting, at: now, wordUntil: went ? now + STILL_MS - G_MS : 0 };
       reset();
     },
+    // The typing went from an open message, or into its editor, by `code`.
+    movedBy: (code, now) => void (left = { code, at: now, wordUntil: 0 }),
     // Whether a press after that is still of the key that left it: 'again' if
     // held, or pressed again where that would answer; 'word' if that key was a
     // g and this goes on with a word it began. Any other key ends it.

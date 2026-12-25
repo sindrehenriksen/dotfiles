@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listTyping, G_MS, STILL_MS, AGAIN_MS } from '../lib/list.mjs';
+import { listTyping, G_MS, STILL_MS, AGAIN_MS, readTyping } from '../lib/list.mjs';
+import { readKey, typedText } from '../lib/keys.mjs';
 
 const LETTERS = { j: 'down', k: 'up', g: 'go', c: 'comment', G: 'last', '\n': 'open' };
 // Each press of `text`, `every` ms apart, and what it came to; g acts when it
@@ -107,4 +108,27 @@ test('a word that g began, typed slowly, reaches nothing where g went', () => {
   assert.equal(l.again({ code: 'KeyO', types: true }, STILL_MS), false, 'typed once there');
   go();
   assert.equal(l.again({ code: 'Digit1' }, 400), false, 'a chord');
+});
+
+test('a sentence typed with a finished message open is told from its keys', () => {
+  // What of `text`, a letter each `every` ms, would do something.
+  const acts = (text, every, opts) => {
+    const reader = readTyping();
+    return [...text].filter((c, i) => {
+      const input = { code: { '\n': 'Enter', ' ': 'Space' }[c] ?? `Key${c.toUpperCase()}`, key: c === '\n' ? 'Enter' : c, shift: c !== c.toLowerCase() };
+      const key = readKey(input, opts);
+      return !reader.stray({ key, code: input.code, types: typedText(input) != null }, 1000 + i * every) && key;
+    }).join('');
+  };
+  for (const every of [0, 60, 250, 600]) assert.equal(acts('make it shorter please\n', every), '', String(every));
+  assert.equal(acts('give it time\n', 100), 'g');
+  assert.equal(acts('time is it\n', 100), '');
+  assert.equal(acts('t', 100, { unknown: true }), 't');
+  assert.equal(acts('jji', 0), 'jji');
+  assert.equal(acts('ggGoi', 400), 'ggGoi');
+  // The sentence's own Return comes to nothing after a stop too.
+  const reader = readTyping();
+  assert.equal(reader.stray({ key: null, code: 'KeyM', types: true }, 0), true);
+  assert.equal(reader.stray({ key: 'open', code: 'Enter', types: true }, 5000), true);
+  assert.equal(reader.stray({ key: 'open', code: 'Enter', types: true }, 6000), false);
 });

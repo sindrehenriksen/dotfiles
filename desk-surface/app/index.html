@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="topics.css">
+<link rel="stylesheet" href="messages.css">
 </head>
 <body>
 <nav id="line" aria-label="Sessions"><div id="names"></div><button id="names-more" hidden></button><div id="line-note"></div></nav>
@@ -21,6 +22,7 @@
   <section id="tiles"></section>
   <aside id="places"></aside>
   <section id="topics" aria-label="Topics" aria-describedby="topics-keys" tabindex="-1"><div id="topics-top"></div><div id="topics-asks" class="asks" aria-live="polite"></div><div id="topics-scroll"></div><div id="topics-foot"><button id="topics-more" tabindex="-1" hidden></button><div id="topics-keys" hidden></div><div id="topics-note" role="status"></div></div></section>
+  <section id="message" tabindex="-1" hidden><div id="m-top"></div><div id="m-head"></div><div id="m-strip" hidden></div><div id="m-look"></div><div id="m-over"><button id="m-more" tabindex="-1" hidden>More below</button><div id="m-target" role="status" hidden></div></div><div id="m-editor" hidden></div><div id="m-acts" aria-live="polite"></div></section>
 </main>
 <div id="account" hidden></div>
 <div id="tip" hidden></div>
@@ -40,5 +42,6 @@
 <script src="../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"></script>
 <script src="renderer.js"></script>
 <script src="topics.js"></script>
+<script src="messages.js"></script>
 </body>
 </html>

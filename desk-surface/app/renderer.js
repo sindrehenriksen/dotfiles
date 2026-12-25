@@ -15,6 +15,8 @@ let d = { slots: [], stage: null, moving: false, open: [] };
 const placeAt = (i) => (i === 9 ? 0 : i + 1);
 const idAt = (place) => d.slots[place === 0 ? 9 : place - 1] ?? null;
 let cards = new Map();
+// The open message, once messages.js has loaded.
+let openMessage = null;
 // The stage's size, and each terminal's own where the main process gave it
 // one (a card's, lib/stage.mjs, ptySizes): what the page's terminal for it
 // takes, as its pty does.
@@ -24,7 +26,7 @@ let sizes = {};
 const inTopics = () => d.view === 'topics';
 // One not shown in the topics view keeps the size its pty has, which the
 // stage's is not.
-const sizeOf = (id) => sizes[id] ?? (inTopics() && id !== d.stage ? null : grid);
+const sizeOf = (id) => openMessage?.size(id) ?? sizes[id] ?? (inTopics() && id !== d.stage ? null : grid);
 const seenNow = new Map();
 const FRESH_MS = 2400;
 
@@ -217,7 +219,7 @@ function termFor(id) {
   // reports go nowhere.
   term.onData((data) => {
     if (wheeling === id) return window.desk.wheelInput(id, data);
-    if (id !== d.stage && id !== d.typing && input?.isMouseReport(data)) return;
+    if (id !== d.stage && id !== d.typing && !openMessage?.view(id) && input?.isMouseReport(data)) return;
     window.desk.input(id, data);
   });
   term.attachCustomKeyEventHandler((e) => {
@@ -515,7 +517,8 @@ function stageReady(id) {
   return t.cols === grid.cols && t.rows === grid.rows && !settling.has(id);
 }
 function show() {
-  if (finding && finding.id !== (d.typing ?? d.stage)) closeFind(false);
+  const typed = typedId();
+  if (finding && finding.id !== typed) closeFind(false);
   if (d.stage === onStage || stageReady(d.stage)) onStage = d.stage;
   else if (stageWait?.id !== d.stage) {
     clearTimeout(stageWait?.timer);
@@ -528,7 +531,7 @@ function show() {
     // A cursor only where the typing goes, hollow while the focus is
     // elsewhere (another app, the find bar). Set only when it changes: xterm.js
     // draws the whole terminal anew for it.
-    const cursor = id === (d.typing ?? d.stage) && !d.list ? 'outline' : 'none';
+    const cursor = id === typed && !d.list ? 'outline' : 'none';
     if (t.term.options.cursorInactiveStyle !== cursor) t.term.options.cursorInactiveStyle = cursor;
   }
   placeTerms();
@@ -548,7 +551,7 @@ function show() {
 function placeTerms() {
   let moved = false;
   for (const [id, t] of terms) {
-    const view = id !== onStage ? cardEls.get(id)?.view : null;
+    const view = openMessage?.view(id) ?? (id !== onStage ? cardEls.get(id)?.view : null);
     const to = view ?? $('stage');
     if (t.el.parentElement === to) continue;
     to.appendChild(t.el);
@@ -563,7 +566,12 @@ function placeTerms() {
   focusTyping();
 }
 
-const focusTyping = () => (d.list ? window.focusList?.() : everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+// A message comes before the list: going from one to the other, the page hears
+// of the message last.
+const focusTyping = () => (!everywhere && !finding && openMessage?.focus()) || (d.list ? window.focusList?.() : everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(typedId())?.term.focus());
+// The terminal the typing goes to: an open message's editor (messages.js),
+// the card typed into, else the stage's; null while a message is only read.
+const typedId = () => (openMessage?.typing() ? openMessage.editor() : (d.typing ?? d.stage));
 
 // Cmd + F: find in the terminal typed into, the staged one or a card's,
 // the bar over the top right of that terminal. Enter finds the next match,
@@ -575,7 +583,7 @@ const MATCH = { matchBackground: '#5a4a1f', matchOverviewRuler: '#e0b050', activ
 // `at`: a match chosen in the search across terminals (below), { q, nth }.
 function openFind(id = d.typing ?? d.stage, at = null) {
   const t = terms.get(id);
-  if (!t?.search) return;
+  if (!t?.search || (openMessage?.typing() && !at)) return;
   if (everywhere) closeAll(false);
   if (finding && finding.id !== id) closeFind(false);
   finding = { id, timer: null };
@@ -691,6 +699,7 @@ function rowsOf(term) {
   return rows;
 }
 function openAll() {
+  openMessage?.leave();
   if (!searchLib) return;
   if (finding) closeFind(false);
   everywhere = { results: [], at: 0, timer: null };
@@ -813,7 +822,7 @@ $('find-q').addEventListener('keydown', (e) => {
 addEventListener(
   'keydown',
   (e) => {
-    if (finding || everywhere || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (finding || everywhere || openMessage?.typing() || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.length !== 1 && e.key !== 'Enter' && e.key !== 'Backspace') return;
     if (cards.get(d.typing ?? d.stage)?.state === 'gone') window.desk.click(null, 'nowhere');
   },
@@ -906,7 +915,7 @@ window.desk.on('cards', (list) => {
   for (const [id, t] of terms) t.el.classList.toggle('claude', cards.get(id)?.kind === 'claude');
   // A closed terminal's page terminal goes with it.
   for (const [id, t] of terms) {
-    if (cards.has(id)) continue;
+    if (cards.has(id) || openMessage?.view(id)) continue;
     t.term.dispose();
     t.el.remove();
     terms.delete(id);
@@ -969,7 +978,7 @@ $('update').addEventListener('click', () => {
 // key. Entries are listed most needed first; where the line has no room for
 // them all, the least needed go whole, never cut mid-word. The hide key
 // leads and always stays. Shown in the order of the row, by `at`.
-window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey, secondKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
+window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, messageKey, stageKey, secondKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
@@ -986,6 +995,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     [2, `${esc(move.label)}, ${N} or drag a <span class="cards-only">head</span><span class="topics-only">name</span>: move`],
     [8, `Cmd + ${esc(closeKey)} twice: close`],
     [7, `Cmd + ${esc(newKey)}: new terminal`],
+    messageKey && [7.5, `Cmd + ${esc(messageKey)}: message to send`],
     [3, `<span class="cards-only">Opt + ${N}: type there</span><span class="topics-only">Opt + ${N}: stage</span>`],
     [5.5, `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`],
     capsSize && [6.6, `<span class="cards-only">${esc(capsSize)}: resize</span><span class="topics-only">Caps + Shift + h/s: width</span>`],
@@ -1592,11 +1602,14 @@ function draw() {
   const head = staged
     ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
-  if (put('stage-head', head + moveLine())) fitHead();
+  // The topics count these; the cards have only this.
+  const n2 = beside ? 0 : (openMessage?.toSend() ?? 0);
+  const toSend = n2 ? `<span class="to-send" data-drop="4" title="Messages to send: Cmd + n opens the first">${n2} to send</span>` : '';
+  if (put('stage-head', head + toSend + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
   // card.
   // With no card beside it there is nowhere else the typing could be.
-  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null && staged?.state !== 'gone' && beside?.length !== 0);
+  $('stage-wrap').classList.toggle('typing', !d.typing && !d.list && !openMessage?.typing() && d.stage != null && staged?.state !== 'gone' && (beside?.length !== 0 || !!openMessage?.shown()));
   stageNote(staged);
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
@@ -1924,7 +1937,7 @@ document.addEventListener(
 function selectAround(at, what) {
   const node = at.startContainer;
   if (what === 'row') {
-    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.t, .h, .ask, .p, .head');
+    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.t, .h, .ask, .p, .head, #m-look p, #m-look li, .mail-body, .f');
     if (row) getSelection().selectAllChildren(row);
     return;
   }
@@ -1942,7 +1955,7 @@ function selectedIn() {
   if (!s.rangeCount || s.isCollapsed) return null;
   const n = s.getRangeAt(0).commonAncestorContainer;
   const el = n.nodeType === 1 ? n : n.parentElement;
-  return $('places').contains(el) || $('topics').contains(el) ? el : null;
+  return $('places').contains(el) || $('topics').contains(el) || $('message').contains(el) ? el : null;
 }
 // The selection's text as a terminal copies it: rows without their
 // trailing blanks.
@@ -1956,7 +1969,7 @@ function copyOnSelect() {
 let selectedTerm = null;
 function otherSelection() {
   const t = terms.get(selectedTerm);
-  if (!t || selectedTerm === (d.typing ?? d.stage) || !t.term.hasSelection()) return '';
+  if (!t || selectedTerm === typedId() || !t.term.hasSelection()) return '';
   return plain(t.term.getSelection());
 }
 const plain = (text) => images?.withoutCells(text) ?? text;
@@ -1968,7 +1981,7 @@ document.addEventListener(
   (e) => {
     // A search field's own copy, not the match it has selected.
     if (e.target.closest?.('input')) return;
-    const own = terms.get(d.typing ?? d.stage)?.term;
+    const own = terms.get(typedId())?.term;
     const text = selectedText() || otherSelection() || (own?.element.contains(e.target) && own.hasSelection() ? plain(own.getSelection()) : '');
     if (!text) return;
     e.clipboardData.setData('text/plain', text);
@@ -1985,7 +1998,7 @@ document.addEventListener(
   (e) => {
     if (document.activeElement !== document.body) return;
     const text = e.clipboardData?.getData('text/plain');
-    const term = terms.get(d.typing ?? d.stage)?.term;
+    const term = terms.get(typedId())?.term;
     if (!text || !term) return;
     e.preventDefault();
     term.paste(text);
@@ -2010,7 +2023,7 @@ $('stage-wrap').addEventListener('mousedown', () => {
   if (cards.get(d.stage)?.state === 'gone') window.desk.click(null, 'bring-back', d.stage);
   // A selection left in a card would be what Cmd + c copies.
   if (selectedIn()) getSelection().removeAllRanges();
-  if (d.typing || d.list) window.desk.click(null, 'untype');
+  if (d.typing || d.list || openMessage?.typing()) window.desk.click(null, 'untype');
 });
 
 // A drop (from Finder, a screenshot's thumbnail) types what Ghostty types
@@ -2026,8 +2039,8 @@ function dropMark(el) {
   el?.classList.add('drop-over');
 }
 const dropCard = (e) => e.target.closest?.('.card, #line .s') ?? null;
-// The topics are no place to drop into.
-const offDrop = (e) => inTopics() && !dropCard(e) && !e.target.closest?.('#stage-wrap');
+// The topics and a message are no place to drop into.
+const offDrop = (e) => (inTopics() || !!e.target.closest?.('#message')) && !dropCard(e) && !e.target.closest?.('#stage-wrap');
 document.addEventListener(
   'dragover',
   (e) => {

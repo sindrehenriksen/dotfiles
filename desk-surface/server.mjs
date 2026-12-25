@@ -48,6 +48,7 @@ import { sizing } from './lib/sizing.mjs';
 import { IMAGES_ENV, reader, withoutCells } from './lib/images.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
 import { isMouseReport } from './lib/input.mjs';
+import { messageOps, isEditor } from './lib/message-server.mjs';
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require('@xterm/headless');
@@ -152,6 +153,8 @@ try {
   if (x.pid === holderPid) holderInfo = x;
 } catch {}
 const sessions = new Map();
+// The editors of messages, which hold no place (lib/message-server.mjs).
+const aside = new Map();
 // The session the window shows on its stage, as the window last said.
 let staged = null;
 // The session whose card the window types into: the owner may be typing
@@ -345,7 +348,7 @@ function attachLocal(meta, ring) {
       .catch((e) => logError('pty-write-failed', e, { id: s.id, what: 'terminal report' }));
   });
   s.sizing = sizing({ size: () => ({ cols: term.cols, rows: term.rows }), resize: (cols, rows) => resize(s, cols, rows) });
-  sessions.set(s.id, s);
+  (isEditor(s.id) ? aside : sessions).set(s.id, s);
   if (keptPictures[s.id]?.pid === meta.pid) s.pictures.add(keptPictures[s.id].pictures);
   delete keptPictures[s.id];
   s.pictures.feed(ring);
@@ -358,7 +361,7 @@ function attachLocal(meta, ring) {
 }
 
 h.onEvent((msg) => {
-  const s = sessions.get(msg.id);
+  const s = sessions.get(msg.id) ?? aside.get(msg.id);
   if (!s) return;
   if (msg.ev === 'data') {
     s.lastData = Date.now();
@@ -367,6 +370,7 @@ h.onEvent((msg) => {
     s.term.write(msg.data);
   } else if (msg.ev === 'exit') {
     s.exited = { exitCode: msg.exitCode, signal: msg.signal, at: msg.at };
+    if (aside.has(s.id)) return void messageEditors.exited(s.id);
     const rec = records[s.id];
     log('exit', { id: s.id, kind: s.kind, exitCode: msg.exitCode, signal: msg.signal, reason: exitReason(rec, s.exited), upMs: msg.at - s.meta.startedAt });
     if (rec && !rec.exited) {
@@ -382,6 +386,12 @@ async function attach(id) {
   if (!r.ok) throw new Error(r.error);
   return attachLocal(r.session, r.ring);
 }
+
+const typeAside = async (id, data) => {
+  const s = aside.get(id);
+  if (s) await enqueue(s, () => write(s, data));
+};
+const messageEditors = messageOps({ dir, h, attach, aside, type: typeAside, seats: claudeSeats, launch: () => launches.config(dir), log });
 
 const parsed = (s) => new Promise((resolve) => s.term.write('', resolve));
 
@@ -1837,6 +1847,16 @@ async function readSource(src) {
   return body;
 }
 
+// Every account's config dir the desk knows of: its sessions', then those
+// with a usage file.
+function claudeSeats() {
+  let files = [];
+  try {
+    files = fs.readdirSync(seatsDir).map((f) => /^usage-(\.[a-z0-9-]+)\.json$/i.exec(f)?.[1]).filter(Boolean);
+  } catch {}
+  return [...new Set([...Object.values(records).map((r) => r.seat), ...files.map((f) => path.join(os.homedir(), f))])].filter((d) => d && fs.existsSync(d));
+}
+
 // The seats' line: each seat's five-hour and week windows, as the
 // statusline shows them (time left, the week's in the seat's basis, used,
 // "!" ahead of pace by claude/usage-pace.sh), and, when on
@@ -2572,10 +2592,10 @@ function watch(sock, id) {
     lines(v, (m) => {
       if (m.re === 1) {
         if (!m.ok) return send(sock, { ev: 'gone', id, error: m.error });
-        const s = sessions.get(id);
+        const s = sessions.get(id) ?? aside.get(id);
         const sizes = s ? ringSizes(s.sizes, m.session.out, m.ring.length) : [];
         send(sock, { ev: 'ring', id, data: m.ring, cols: m.session.cols, rows: m.session.rows, sizes, exited: m.session.exited, pictures: s && m.session.trimmed ? [...s.pictures.pictures] : undefined });
-        redrawIfTrimmed(sessions.get(id), m.session.trimmed, 'view');
+        redrawIfTrimmed(s, m.session.trimmed, 'view');
         return;
       }
       if (m.ev === 'data' || m.ev === 'exit') send(sock, m);
@@ -2587,7 +2607,7 @@ function watch(sock, id) {
 async function handle(sock, msg) {
   const reply = (body) => send(sock, { re: msg.seq, ok: true, ...body });
   const get = (id) => {
-    const s = sessions.get(id);
+    const s = sessions.get(id) ?? (['watch', 'keys', 'resize', 'screen'].includes(msg.op) ? aside.get(id) : null);
     if (!s) throw new Error(`no such session: ${id}`);
     return s;
   };
@@ -2605,6 +2625,8 @@ async function handle(sock, msg) {
         // A screenshot run says so: one never drives a desk a window is
         // open on (app/main.mjs, attach).
         lastWindow = { pid: msg.pid, code: msg.code, compat: msg.compat ?? null, shot: !!msg.shot, polledAt: Date.now() };
+        sock.window = true;
+        sock.shot = !!msg.shot;
         log('window-hello', { pid: msg.pid, shot: !!msg.shot });
         reply({ asks: asks.map((a) => a.at) });
         if (msg.desk) comeBackUnasked(msg.desk);
@@ -2823,6 +2845,23 @@ async function handle(sock, msg) {
         }
         return reply({});
       }
+      // A message's editor, and placing it (lib/message-server.mjs).
+      case 'message-edit': {
+        const r = await messageEditors.edit(msg);
+        return reply({ result: r });
+      }
+      case 'message-ready':
+        return reply({ result: await messageEditors.ready(msg) });
+      case 'message-done':
+        return reply({ result: await messageEditors.done(msg) });
+      case 'message-place':
+        // On the owner's key or click, so from a connection that said it is
+        // a window: a guard against mistakes, since any program of this user
+        // can say so. A screenshot run only with a stand-in for claude.
+        if (!sock.window || (sock.shot && !process.env.DESK_SURFACE_CLAUDE_BIN)) throw new Error('only the window places a message');
+        return reply({ result: messageEditors.place(msg) });
+      case 'message-tell':
+        return reply({ result: await messageEditors.tell(msg) });
       case 'holder-list': {
         const r = await h.request({ op: 'list' });
         return reply({ sessions: r.sessions });
@@ -2865,7 +2904,7 @@ async function handle(sock, msg) {
 // in the restore file that the holder does not have went with an earlier
 // holder.
 const existing = await h.request({ op: 'list' });
-const firstStart = !existing.sessions.length && !Object.keys(records).length;
+const firstStart = existing.sessions.every((m) => isEditor(m.id)) && !Object.keys(records).length;
 await Promise.all(existing.sessions.map(async (m) => redrawIfTrimmed(await attach(m.id), m.trimmed, 'attach')));
 const attachedAt = Date.now();
 let gone = 0;
@@ -2895,6 +2934,7 @@ try {
 }
 claim.release();
 log('server-start', { pid: process.pid, node, holderStarted, holderMs, attached: existing.sessions.length, attachMs: attachedAt - t0, upMs: Date.now() - t0, gone });
+messageEditors.recover().catch((e) => logError('message-place-error', e));
 adoptOldNotes();
 if (firstStart) await openNotes().catch((e) => log('notes-error', { error: e.message }));
 setInterval(() => tick().catch((e) => logError('tick-error', e)), 1000);

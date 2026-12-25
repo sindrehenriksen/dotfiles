@@ -1,0 +1,1 @@
+{ "name": "desk-draft", "version": "0.1.0", "description": "Places one Slack or Gmail message the desk's owner approved as a draft, with no model turn (../lib/placing.mjs)" }

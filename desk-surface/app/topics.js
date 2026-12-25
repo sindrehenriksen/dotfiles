@@ -20,6 +20,7 @@
   window.desk.on('topics', (m) => {
     file = m;
     drawView();
+    if (openMessage) window.orderMessages();
   });
 
   const svg = (body) => `<svg viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`;
@@ -35,7 +36,11 @@
     link: stroke('M6.5 3.5h-4v10h10v-4M9 2.5h4.5V7M13.2 2.8 7.5 8.5'),
   };
 
+  window.placeIcon = (kind) => ICONS[kind];
+
   const main = () => document.querySelector('main');
+  // The list in its wide form: not beside an open message.
+  const wideList = () => main().classList.contains('wide') && !openMessage?.shown();
   const panelCards = () => deskLib?.panelCards(d) ?? [];
 
   function drawView() {
@@ -205,6 +210,7 @@
     const run = r.session ? lib.runs(r.session, list) : null;
     const at = run?.id != null ? d.slots.indexOf(run.id) : -1;
     const here = at < 0 ? '' : `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
+    if (r.message) return `<button class="at" data-message="${esc(r.message)}" data-tip="Open it here">${ICONS[lib.source(r).kind]}<span class="sr">${esc(r.from)}, open it here</span></button>`;
     const link = lib.href(r.link);
     if (here && !link) return here;
     const away = !here && link && r.session ? `<span class="at" data-tip="${esc(`${r.session}, not in the desk`)}">${ICONS.session}<span class="sr">${esc(r.session)}</span></span>` : '';
@@ -217,6 +223,7 @@
   // A part's words: a click opens its link, or stages its session where there
   // is none, and its tip says what the line leaves out.
   function what(r, list, words) {
+    if (r.message) return `<button class="what" data-key="part ${esc(r.key)}" data-message="${esc(r.message)}">${words} <span class="ready${r.ready ? '' : ' held'}">${esc(r.mark)}</span></button>`;
     const link = lib.href(r.link);
     const run = !link && r.session ? lib.runs(r.session, list) : null;
     const id = run?.id != null && d.slots.includes(run.id) ? run.id : null;
@@ -235,7 +242,7 @@
     const due = lib.deadlineWords(r, now, hhmm);
     const advice = !r.advice ? '' : full ? `<span class="said">${esc(lib.adviceWords(r))}</span>` : says.shortAdvice(r) ? ` <span class="adv">${esc(says.shortAdvice(r))}</span>` : '';
     const words = `<span${lead ? ' class="lead"' : ''}>${esc(r.title)}</span>${due ? ` <span class="due">${esc(due.words)}</span>` : ''}${full ? path(r) : ''}${advice}`;
-    return `<div class="ask"><i class="you" aria-hidden="true"></i>${what(r, list, words)}${where(r, list)}</div>`;
+    return `<div class="ask${r.message && r.message === openMessage?.open() ? ' open' : ''}"><i class="you" aria-hidden="true"></i>${what(r, list, words)}${where(r, list)}</div>`;
   }
 
   // Every part of a topic but those for the owner, under its state's words.
@@ -267,10 +274,30 @@
 
   const toggle = (t) => `data-open="${esc(t.key)}" aria-expanded="${openKey === t.key}"`;
 
-  function row(t, list, now, full) {
-    if (t.alone) return `<section class="row alone" data-row data-key="row ${esc(t.key)}">${ask(t.yours[0], list, now, full, true)}</section>`;
+  function row(t, list, now, full, ended = '') {
+    if (t.alone) return `<section class="row alone" data-row data-key="row ${esc(t.key)}">${ask(t.yours[0], list, now, full, true)}${ended}</section>`;
     const open = openKey === t.key;
-    return `<section class="row${open ? ' here' : ''}" data-row data-key="row ${esc(t.key)}"><button class="name" data-key="name ${esc(t.key)}" ${toggle(t)}>${esc(t.name)}</button><div>${t.yours.map((r) => ask(r, list, now, full || open)).join('')}${open ? groups(t, list) : ''}</div></section>`;
+    return `<section class="row${open ? ' here' : ''}" data-row data-key="row ${esc(t.key)}"><button class="name" data-key="name ${esc(t.key)}" ${toggle(t)}>${esc(t.name)}</button><div>${t.yours.map((r) => ask(r, list, now, full || open)).join('')}${ended}${open ? groups(t, list) : ''}</div></section>`;
+  }
+
+  // A message discarded or placed, until it is taken off the list: under its
+  // topic, and counted nowhere.
+  function endedRow(m) {
+    const does = m.state === 'discarded' ? `<button class="does" data-does="undo-row" data-id="${esc(m.id)}">undo</button>` : m.link ? `<button class="does" data-link="${esc(m.link)}">open</button>` : '';
+    return `<div class="ask ended${m.id === openMessage?.open() ? ' open' : ''}"><button class="what" data-key="ended ${esc(m.id)}" data-message="${esc(m.id)}">${esc(m.title)} · ${esc(m.words)}</button>${does}<button class="off" data-does="clear-row" data-id="${esc(m.id)}" data-tip="Take it off the list" aria-label="Take it off the list">×</button></div>`;
+  }
+  // The rows with a part for the owner, each with its topic's ended messages,
+  // and then the topics that have only those.
+  function mineRows(mine, list, now, full) {
+    const ended = Map.groupBy(openMessage?.ended() ?? [], (m) => m.topic.trim().toLowerCase());
+    const html = mine.map((t) => {
+      const key = t.name.trim().toLowerCase();
+      const its = (ended.get(key) ?? []).map(endedRow).join('');
+      ended.delete(key);
+      return row(t, list, now, full, its);
+    });
+    for (const [key, all] of ended) html.push(all[0].topic === all[0].title ? `<section class="row alone" data-row data-key="ended ${esc(key)}">${all.map(endedRow).join('')}</section>` : `<section class="row" data-row data-key="ended ${esc(key)}"><span class="name">${esc(all[0].topic)}</span><div>${all.map(endedRow).join('')}</div></section>`);
+    return html.join('');
   }
 
   function quietPart(quiet, list, now, cols) {
@@ -287,8 +314,17 @@
 
   // What is over the list, with `asking` sessions counted in, and the list.
   function panelHtml(asking) {
-    const counted = (you, written = '') => `<div class="head"><span class="you"><b>${you + asking}</b> for you</span>${written}</div>`;
-    const bare = (list) => ({ top: asking ? counted(0) : '', list });
+    const list = [...cards.values()];
+    const written = openMessage?.rows() ?? [];
+    const n = written.length;
+    const ready = openMessage?.toSend() ?? 0;
+    const toSend = ready && !openMessage.shown() ? `, ${ready} to send<span class="key">Cmd + n</span>` : '';
+    const damaged = openMessage?.damaged() ?? 0;
+    const unread = damaged ? `<div class="problem">${damaged === 1 ? 'A message\'s file' : `${damaged} messages' files`} can't be read, and ${damaged === 1 ? 'is' : 'are'} left out.</div>` : '';
+    const counted = (you, age = '') => `<div class="head"><span class="you"><b>${you + asking}</b> for you${toSend}</span>${age}</div>`;
+    // Messages are ready whether or not the file is there to list the rest.
+    const alone = lib.topics(written, list);
+    const bare = (html) => ({ top: asking || n ? counted(n) : '', list: `${unread}${mineRows(says.panel(alone).mine, list, Date.now(), false)}${html}` });
     if (!file) return bare('');
     const now = Date.now();
     const { unset, error, data, settings, file: at } = file;
@@ -300,20 +336,26 @@
     const today = new Date(age.at).toDateString() === new Date(now).toDateString();
     const when = `${today ? '' : `${lib.dateWords(age.at)} `}${hhmm(age.at)}`;
     const asOf = `${age.said === 'file' ? 'as of' : 'file changed'} ${when}`;
-    const written = `<span class="asof${age.old ? ' old' : ' dim'}">${esc(age.old ? `Old: ${asOf}, ${lib.agoWords(now - age.at)}` : asOf)}</span>`;
-    const notes = [];
+    const ageMark = `<span class="asof${age.old ? ' old' : ' dim'}">${esc(age.old ? `Old: ${asOf}, ${lib.agoWords(now - age.at)}` : asOf)}</span>`;
+    const notes = [unread];
     if (error) notes.push(`<div class="problem">The file can't be read now: ${esc(error)}. These are from ${esc(when)}.</div>`);
     if (data.problems.length) notes.push(`<div class="problem" data-tip="${esc(data.problems.join('\n'))}">${lib.cantUse(data.problems.length)}</div>`);
-    const list = [...cards.values()];
-    const all = lib.topics(data.rows, list);
+    const all = lib.topics([...data.rows, ...written], list);
     topicsNow = all;
-    const top = counted(lib.counts(all).you, written);
-    if (!data.rows.length) return { top, list: `${notes.join('')}${empty('The file has no rows', code(at))}` };
+    const top = counted(lib.counts(all).you, ageMark);
+    if (!data.rows.length && !n && !openMessage?.ended().length) return { top, list: `${notes.join('')}${empty('The file has no rows', code(at))}` };
     const { mine, quiet } = says.panel(all);
-    const wide = main().classList.contains('wide');
+    const wide = wideList();
     const width = $('topics').clientWidth;
-    return { top, list: `${notes.join('')}${mine.map((t) => row(t, list, now, wide)).join('')}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
+    return { top, list: `${notes.join('')}${mineRows(mine, list, now, wide)}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
   }
+
+  // The messages in the order the list has them, for Cmd + n.
+  window.orderMessages = () => {
+    if (!lib) return;
+    const all = lib.topics([...(file?.data?.rows ?? []), ...openMessage.rows()], [...cards.values()]);
+    openMessage.order(says.panel(all).mine.flatMap((t) => t.yours).filter((r) => r.message).map((r) => r.message));
+  };
 
   // Nothing in the panel moves under the pointer, or under the mark while the
   // list has the typing: a change waits until that leaves, the pointer has lain
@@ -439,12 +481,13 @@
   // right after its own.
   const words = (el) => el.innerText.replace(/\s+/g, ' ').trim();
   function stops() {
-    const all = [...$('topics').querySelectorAll('.ask-bar, .row .name, .qt, .what[data-key]')];
+    const all = [...$('topics').querySelectorAll('.ask-bar, .row .name[data-open], .qt, .what[data-key]')];
     const boxed = all.filter((el) => el.closest('.opened'));
     return all.filter((el) => !boxed.includes(el)).flatMap((el) => (el.matches('.qt.here') ? [el, ...boxed] : [el]));
   }
-  // The same thing whether its topic is among those for the owner or not.
-  const stopKey = (el) => (el.dataset.open ? `topic ${el.dataset.open}` : (el.dataset.key ?? `asks ${el.dataset.id}`));
+  // The same thing whether its topic is among those for the owner or not, and a
+  // message whether it waits or was placed.
+  const stopKey = (el) => (el.dataset.message ? `message ${el.dataset.message}` : el.dataset.open ? `topic ${el.dataset.open}` : (el.dataset.key ?? `asks ${el.dataset.id}`));
 
   // The marked one, by its key, and what stood round it, `among`, in order:
   // when it goes, the nearest of those still there takes the mark.
@@ -491,8 +534,10 @@
     const state = (r) => (lib.isStill(r, list) ? 'stopped' : r.state);
     if (el.dataset.open) return { title: topic.name, states: parts(topic).map(state), sessions: here(parts(topic)) };
     const r = parts(topic).find((x) => `part ${x.key}` === el.dataset.key);
-    const own = here([r]);
-    return { title: r.title, topic: topic.alone ? null : topic.name, state: state(r), waitsFor: r.waitsFor, session: r.session, from: r.from, link: r.link, sessions: own.length ? own : here(parts(topic)) };
+    // A message lives in the session that wrote it, and is named by its id.
+    const session = r.session ?? r.by;
+    const own = here([{ session }]);
+    return { title: r.title, topic: topic.alone ? null : topic.name, state: state(r), waitsFor: r.waitsFor, session, from: r.from, link: r.message ? `message ${r.message} in the desk` : r.link, sessions: own.length ? own : here(parts(topic)) };
   }
   const goesTo = (el) => (el.dataset.link || el.dataset.open ? null : (el.dataset.stage ?? el.dataset.id ?? null));
   const nameOf = (id) => cards.get(id)?.name || id;
@@ -512,7 +557,7 @@
   }
   function keysOn(el) {
     const to = goesTo(el);
-    const enter = el.tagName !== 'BUTTON' ? null : el.dataset.open ? (openKey === el.dataset.open ? 'close' : 'open') : el.dataset.link ? 'open link' : to ? `go to ${nameOf(to)}` : 'open';
+    const enter = el.tagName !== 'BUTTON' ? null : el.dataset.open ? (openKey === el.dataset.open ? 'close' : 'open') : el.dataset.link ? 'open link' : el.dataset.message ? 'open message' : to ? `go to ${nameOf(to)}` : 'open';
     const session = says.sessionToGo(about(el).sessions, cards);
     return says.keyHints({ enter, session: session != null && session !== to, comment: says.noComment(cards.get(d.stage)) ? null : nameOf(d.stage) });
   }
@@ -598,7 +643,7 @@
   addEventListener(
     'keydown',
     (e) => {
-      if (!$('topics').contains(document.activeElement) || e.metaKey || ['Shift', 'Control', 'Alt', 'CapsLock', 'Fn'].includes(e.key)) return;
+      if (openMessage?.typing() || !$('topics').contains(document.activeElement) || e.metaKey || ['Shift', 'Control', 'Alt', 'CapsLock', 'Fn'].includes(e.key)) return;
       const term = terms.get(d.typing ?? d.stage)?.term;
       if (!term) return;
       term.focus();
@@ -616,7 +661,10 @@
   }
 
   function go(el) {
-    const { stage, link, open } = el.dataset;
+    const { stage, link, open, message, does, id } = el.dataset;
+    // The row goes at once, though the pointer is on the list.
+    if (does) return (pointerAt = null), window.desk.message({ what: does, id });
+    if (message) return window.desk.message({ what: 'open', id: message }), focusTyping();
     if (open) {
       openKey = openKey === open ? null : open;
       drawPanel(true);

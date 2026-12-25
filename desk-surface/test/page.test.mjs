@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { COMPAT } from '../lib/compat.mjs';
 import { lines, send } from '../lib/ndjson.mjs';
+import { store } from '../lib/messages-file.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const electron = (() => {
@@ -30,9 +31,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The desk as `saved` in the window, run by `entry` with `args`. The ids in
 // `asking` have a question; `resizes` has each size a terminal was sent.
 // `feed.readings` are the tile area's (server.mjs, readTiles), `feed.at` the one
-// the server gives now.
-async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }, rows = ROWS) {
+// the server gives now. `messages`: those waiting when it opens; `edits` has the
+// message editors asked for.
+async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }, rows = ROWS, messages = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-page-'));
+  for (const m of messages) store(dir).put(m, {});
+  const edits = [];
   const sizes = new Map(IDS.map((id) => [id, '120x40']));
   const resizes = [];
   const asking = new Set();
@@ -52,7 +56,13 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
       if (m.op === 'ping') return reply({ root: '/nowhere', compat: COMPAT, code: {} });
       if (m.op === 'cards') return reply({ cards: IDS.map(card), tiles: feed.readings[feed.at] && m.tilesSeen !== feed.at + 1 ? { version: feed.at + 1, ...feed.readings[feed.at] } : null, asks: [], account: null, gone: null });
       if (m.op === 'watch') send(s, { ev: 'ring', id: m.id, cols: 120, rows: 40, data: m.id });
-      if (m.op === 'resize') {
+      if (m.op === 'message-edit') {
+        edits.push(m);
+        return reply({ result: { pty: `message-${m.id}` } });
+      }
+      if (m.op === 'message-ready') return setTimeout(() => reply({ result: { ready: true, gone: false } }), 300);
+      if (m.op === 'message-done') return reply({ result: {} });
+      if (m.op === 'resize' && IDS.includes(m.id)) {
         const size = `${m.cols}x${m.rows}`;
         if (sizes.get(m.id) === size) return reply({ same: true });
         sizes.set(m.id, size);
@@ -84,7 +94,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
     for (const s of clients) s.destroy();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { dir, resizes, asking, typed, refuses };
+  return { dir, resizes, asking, typed, refuses, edits };
 }
 
 // The desk as `saved`, with one press once every terminal has its size. Gives
@@ -92,10 +102,10 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
 // id, each with every size it was sent (`resized`). `readings`: the tile
 // area's, the first from the start and the rest one by one after the press;
 // `perReading`: the "id size" resized after each of those.
-async function pressed(t, saved, press, readings = [null], size) {
+async function pressed(t, saved, press, readings = [null], size, messages = []) {
   const feed = { readings, at: 0 };
   const after = String(1500 + READING_MS * (readings.length - 1));
-  const { dir, resizes } = await opened(t, saved, 'app/main.mjs', ['--wait', '2500', '--after', after, '--press', press, ...(size ? ['--size', size] : [])], feed);
+  const { dir, resizes, edits } = await opened(t, saved, 'app/main.mjs', ['--wait', '2500', '--after', after, '--press', press, ...(size ? ['--size', size] : [])], feed, ROWS, messages);
   const keyAt = () => {
     const log = fs.existsSync(path.join(dir, 'events.log')) ? fs.readFileSync(path.join(dir, 'events.log'), 'utf8') : '';
     const key = log.split('\n').find((l) => l.includes('"event":"key"'));
@@ -121,7 +131,7 @@ async function pressed(t, saved, press, readings = [null], size) {
     if (r.at < at) before[r.id] = r.size;
     else (resized[r.id] ??= []).push(r.size);
   }
-  return { before, resized, perReading };
+  return { before, resized, perReading, edits };
 }
 
 // Drives a window run by test/fixtures/drive.mjs: `drive` sends it one thing and
@@ -261,8 +271,8 @@ const TOPICS = [
   { state: 'waiting', title: 'Quote', topic: 'Sails', waitsFor: 'the sailmaker', link: 'BOAT-12' },
   { state: 'moving', title: 'Tide tables', topic: 'Tides' },
 ];
-async function listOf(t, { size = '1512x949', saved = {} } = {}) {
-  const run = await opened(t, { view: 'topics', ...saved }, 'test/fixtures/drive.mjs', ['--wait', '120000', '--size', size], undefined, TOPICS);
+async function listOf(t, { size = '1512x949', saved = {}, messages = [] } = {}) {
+  const run = await opened(t, { view: 'topics', ...saved }, 'test/fixtures/drive.mjs', ['--wait', '120000', '--size', size], undefined, TOPICS, messages);
   const { drive, until, caps } = driver(run.dir);
   const words = (sel) => `document.querySelector('${sel}')?.innerText.replace(/\\s+/g, ' ').trim()`;
   const list = {
@@ -273,6 +283,21 @@ async function listOf(t, { size = '1512x949', saved = {} } = {}) {
     file: (rows) => fs.writeFileSync(path.join(run.dir, 'work.json'), JSON.stringify({ written: new Date().toISOString(), rows })),
     note: () => drive({ js: `document.getElementById('topics-note')?.innerText ?? ''` }),
     log: () => fs.readFileSync(path.join(run.dir, 'events.log'), 'utf8'),
+    // Down to the row that starts with `text`.
+    to: async (text) => {
+      await caps(EAST);
+      await until(`d.list && document.querySelector('#topics .marked')`, 'no row is marked');
+      const passed = [];
+      for (let i = 0; i < 12; i++) {
+        const at = await drive({ js: words('#topics .marked') });
+        if (at.startsWith(text)) return;
+        passed.push(at);
+        await drive({ keys: ['j'] });
+        await until(`${words('#topics .marked')} !== ${JSON.stringify(at)}`, `the mark stays on ${at}`);
+      }
+      assert.fail(`the mark is not on ${text}, but passed ${passed.join(' | ')}`);
+    },
+    reads: () => until(`openMessage.typing() && !d.list && document.activeElement.closest('#message')`, 'the typing is not in the message'),
     at: (text) => until(`${words('#topics .marked')}?.startsWith(${JSON.stringify(text)})`, `the mark is not on ${text}`),
     left: () => until(`!d.list && document.activeElement === terms.get(d.typing ?? d.stage)?.term.textarea`, 'the typing is not back'),
     hint: () => drive({ js: `[...document.querySelectorAll('#topics-keys > .key')].filter((x) => x.offsetWidth).map((x) => x.innerText).join(' · ')` }),
@@ -560,7 +585,7 @@ test('the topics\' list: what was typed on the stage just before a switch stays 
 });
 
 test('the topics\' list: what a marked row says can be read, and it is a control to a screen reader', { skip }, async (t) => {
-  const l = await listOf(t);
+  const l = await listOf(t, { messages: TWO });
   l.asking.add('s2');
   await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
   await l.caps(EAST);
@@ -574,7 +599,7 @@ test('the topics\' list: what a marked row says can be read, and it is a control
     const own = (x) => x.offsetWidth > 1 && !x.closest('.sl') && [...x.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
     return [m, ...m.querySelectorAll('*')].filter(own).filter((x) => of(x) < 4.5).map((x) => x.className + ' ' + x.innerText + ' ' + of(x).toFixed(1));
   })()`;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 11; i++) {
     if (await l.drive({ js: `!!document.querySelector('.qt.marked')` })) await l.keys('Enter');
     assert.deepEqual(await l.drive({ js: low }), []);
     assert.equal(await l.drive({ js: `document.activeElement.matches('button, [role]')` }), true);
@@ -591,4 +616,160 @@ test('the topics\' list: with a search open, Caps + s takes the typing from its 
   await l.until(`document.activeElement.closest('#topics')`, 'the search has the focus');
   await l.drive({ click: await l.drive({ js: `(() => { const r = document.getElementById('find-q').getBoundingClientRect(); return [Math.round(r.x + 20), Math.round(r.y + r.height / 2)]; })()` }) });
   await l.until(`!d.list && document.activeElement.id === 'find-q'`, 'the list keeps the typing');
+});
+
+const MESSAGE = { via: 'slack', title: 'Tell the crew', by: 's2', me: 'Kari Vik', channel: { id: 'C1', name: 'north-pontoon' }, text: 'The boat is lifted out on Monday.' };
+
+for (const [name, saved] of Object.entries({
+  'topics view': { view: 'topics' },
+  'topics view, a card beside the stage': { view: 'topics', second: 's2' },
+  'cards view': { view: 'cards', open: ['s2', 's3'] },
+}))
+  test(`${name}: opening a message and editing it resizes no session's terminal`, { skip }, async (t) => {
+    const { resized, edits } = await pressed(t, saved, 'Cmd+KeyN,KeyI', [null], undefined, [MESSAGE]);
+    assert.deepEqual(resized, {});
+    assert.equal(edits.length, 1, 'its editor started');
+    assert.ok(edits[0].cols >= 60 && edits[0].rows >= 10, `${edits[0].cols}x${edits[0].rows}`);
+  });
+
+const TWO = [MESSAGE, { ...MESSAGE, title: 'Answer the yard', topic: 'Berth', text: 'Yes.' }];
+
+test('the topics\' list: a message is a row like the rest, and Return opens it with the typing in it', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  await l.to('Answer the yard');
+  assert.equal(await l.hint(), 'Return open message · g session · c comment to s1 · Esc back');
+  await l.keys('k');
+  await l.at('Order the rope');
+  await l.keys('j', 'Enter');
+  await l.reads();
+  // Its keys, not the list's nor a terminal's.
+  await l.keys('j', 'g', 'c', 'x');
+  assert.deepEqual(await l.typed(0), []);
+  assert.deepEqual(await l.drive({ js: `[d.stage, !!openMessage.shown(), openMessage.editor()]` }), ['s1', true, null]);
+  // Esc closes it, and held does no more; the mark is where it was.
+  await l.drive({ keys: ['Escape', ...Array(20).fill('held Escape')], every: 30 });
+  await l.at('Answer the yard');
+  assert.deepEqual(await l.drive({ js: `[!!d.list, openMessage.shown()]` }), [true, false]);
+  // The session that wrote it, and what a comment says of it.
+  await l.keys('c');
+  const [said] = await l.typed(1);
+  assert.match(said, /^s1 \[About "Answer the yard" \(part of "Berth" in my desk's topics list; waits for me; session s2; message [a-z0-9]{12} in the desk\): \]$/);
+  await l.caps(EAST);
+  await l.at('Answer the yard');
+  await l.keys('g');
+  await l.until(`d.stage === 's2'`, 'did not go');
+});
+
+test('the topics\' list: a message opened from it gets what is typed at once, and nothing else does', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  const id = await l.drive({ js: `openMessage.rows().find((r) => r.title === 'Answer the yard').message` });
+  await l.to('Answer the yard');
+  await l.keys('Enter', 'i', 'h', 'e', 'Escape', 'k');
+  assert.deepEqual(await l.typed(4), ['h', 'e', '\x1b[27u', 'k'].map((x) => `message-${id} ${x}`));
+  await l.keys('Cmd+s');
+  await l.until(`!openMessage.editor()`, 'still edited');
+  await sleep(1100);
+  await l.keys('Escape');
+  await l.at('Answer the yard');
+  // Return held opens it, and does no more.
+  await l.drive({ keys: ['Enter', ...Array(20).fill('held Enter')], every: 30 });
+  await l.reads();
+  assert.deepEqual([await l.typed(0), await l.drive({ js: `openMessage.editor()` })], [[], null]);
+});
+
+test('the topics\' list: a sentence typed there opens no message, and Cmd + n does', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  await l.to('Answer the yard');
+  await l.types('great, go on\n', 30);
+  await l.keys('Cmd+n');
+  await sleep(200);
+  assert.deepEqual(await l.drive({ js: `[!!d.list, openMessage.shown()]` }), [true, false]);
+  await sleep(900);
+  await l.keys('Cmd+n');
+  await l.reads();
+  assert.deepEqual(await l.typed(0), []);
+  // Discarded, then taken off the list, which closes it.
+  await l.keys('Cmd+Backspace');
+  await l.until(`openMessage.ended().length === 1`, 'not discarded');
+  await l.keys('Cmd+Backspace');
+  await l.until(`!!d.list && !openMessage.shown() && !openMessage.ended().length && document.activeElement.closest('#topics')`, 'not back in the list');
+});
+
+test('a message closed gives the typing back to the terminal it came from, and the Esc that did does nothing there', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  const nothing = async (from) => {
+    await l.keys('Cmd+n');
+    await l.reads();
+    await l.drive({ keys: ['Escape', ...Array(10).fill('held Escape')], every: 30 });
+    await l.keys('Escape');
+    assert.deepEqual(await l.typed(0), []);
+    await l.keys('Cmd+n');
+    await l.reads();
+    await l.keys('Escape', 'a', 'b');
+    assert.deepEqual(await l.typed(2), [`${from} a`, `${from} b`]);
+  };
+  await nothing('s1');
+  await l.keys('Ctrl+8', 'Cmd+Enter');
+  await l.until(`d.second === 's1'`, 'no second stage');
+  await l.caps(EAST);
+  await l.until(`d.typing === 's1'`, 'not in the second stage');
+  await nothing('s1');
+});
+
+test('on a big screen an open message lies between the stage and the topics\' list', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO, size: '2278x1400' });
+  await l.to('Answer the yard');
+  await l.keys('Enter');
+  await l.reads();
+  await l.caps(EAST);
+  await l.at('Answer the yard');
+  assert.equal(await l.drive({ js: `openMessage.shown() && !openMessage.typing()` }), true);
+  await l.caps(WEST);
+  await l.reads();
+  await l.caps(WEST);
+  await l.left();
+  await l.caps(EAST);
+  await l.reads();
+  await l.keys('Escape');
+  await l.left();
+});
+
+test('a sentence typed by mistake with a finished message open changes nothing and says so', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  await l.keys('Cmd+n');
+  await l.reads();
+  const top = () => l.drive({ js: `document.getElementById('m-top').innerText` });
+  // Cmd + Backspace, to erase the line as in a prompt, discards nothing.
+  await l.drive({ keys: [...'make it shorter please'].map((c) => (c === ' ' ? 'Space' : c)).concat('Cmd+Backspace', 'Enter'), every: 40 });
+  assert.match(await top(), /your typing is in the message · Esc closes it/);
+  assert.equal(await l.drive({ js: `openMessage.editor()` }), null);
+  await sleep(900);
+  assert.doesNotMatch(await top(), /your typing/);
+  // From the list too, before the page has followed.
+  await l.keys('Escape');
+  await l.to('Answer the yard');
+  await l.types('\nmake it\n', 0);
+  await l.reads();
+  assert.equal(await l.drive({ js: `openMessage.editor()` }), null);
+  await sleep(900);
+  // i held starts the edit and types no more of itself; what follows does.
+  await l.drive({ keys: ['i', ...Array(12).fill('held i'), 'h', 'i'], every: 30 });
+  assert.deepEqual((await l.typed(2)).map((x) => x.split(' ')[1]), ['h', 'i']);
+});
+
+test('Cmd + n from a search closes it, and what is typed is the message\'s', { skip }, async (t) => {
+  const l = await listOf(t, { messages: TWO });
+  for (const [key, box] of [['Cmd+Shift+s', 'all'], ['Cmd+f', 'find']]) {
+    await l.keys(key);
+    await l.until(`document.activeElement.id === '${box}-q'`, 'no search');
+    await l.keys('Cmd+n');
+    await l.reads();
+    assert.equal(await l.drive({ js: `document.getElementById('${box}').hidden` }), true);
+    await l.keys('i', 'h');
+    assert.match((await l.typed(1))[0], /^message-\w+ h$/);
+    await l.keys('Cmd+s');
+    await sleep(1200);
+    await l.keys('Escape');
+    await l.left();
+  }
 });

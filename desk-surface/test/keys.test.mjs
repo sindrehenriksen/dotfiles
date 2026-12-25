@@ -252,3 +252,30 @@ test('what a press types: its character, or Return or Delete', () => {
   assert.equal(typedText(down('Backspace', { key: 'Backspace' })), '\x7f');
   for (const x of [down('ArrowUp', { key: 'ArrowUp' }), down('KeyA', { key: 'a', control: true }), down('KeyA', { key: 'a', meta: true })]) assert.equal(typedText(x), null);
 });
+
+test('Cmd + n opens a message from anywhere; its own keys work only with the typing in it', () => {
+  const next = { type: 'message', what: 'next' };
+  const n = down('KeyL', { key: 'n', meta: true });
+  assert.deepEqual([action(n), action(n, { message: 'read' }), action(n, { message: 'edit' })], [next, next, next]);
+  const keys = [
+    [down('KeyG', { key: 'i' }), 'edit'],
+    [down('KeyS', { key: 'o' }), 'gone'],
+    [down('Escape', { key: 'Escape' }), 'close'],
+    [down('KeyH', { key: 'd', meta: true }), 'place'],
+    [down('Slash', { key: 'z', meta: true }), 'back'],
+    [down('Slash', { key: 'Z', meta: true, shift: true }), 'forward'],
+    [down('Backspace', { key: 'Backspace', meta: true }), 'discard'],
+  ];
+  for (const [k, what] of keys) {
+    assert.deepEqual(action(k, { message: 'read' }), { type: 'message', what });
+    assert.notEqual(action(k)?.type, 'message', `${what} with no message`);
+    assert.notEqual(action(k, { message: 'edit' })?.type, 'message', `${what} is the editor's while it is edited`);
+  }
+});
+
+test('Cmd + s shows an edited message finished, and does nothing twice', () => {
+  const s = down('Semicolon', { key: 's', meta: true });
+  assert.deepEqual(action(s, { message: 'edit' }), { type: 'message', what: 'done' });
+  assert.notEqual(action(s, { message: 'read' })?.type, 'message');
+  assert.notEqual(action(s)?.type, 'message');
+});

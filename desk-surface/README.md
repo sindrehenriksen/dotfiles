@@ -73,6 +73,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `dashboardEverySeconds` | 60 | how often it is read |
 | `alerts` | none | alerts read from Slack ("Tiles") |
 | `overview` | none | the file the topics view shows ("The topics") |
+| `signature` | none | the HTML file that goes under a mail ("Messages") |
 
 `<dir>/launch.json` says how terminals start: `shell` (else `$SHELL`), `env` for every process started, and `args` for every `claude` the desk starts. A terminal gets the environment of a fresh login shell, with `env` on top.
 
@@ -143,6 +144,26 @@ A click that brings the window forward from another app also does what it does i
 
 Both searches see what the terminal holds. For a shell that is 5,000 lines back. For Claude Code and an editor it is only what is on the screen.
 
+**Messages** ("Messages" below)
+
+| Keys | What they do |
+| --- | --- |
+| Cmd + n | open the first message ready to send, then the next, with the typing in it, in either view |
+| i, or a click in the text | edit it in nvim, typing where the text goes on. Cmd + s, `:q`, `:wq` and `ZZ` keep the edit; `:q!` and `ZQ` drop it, what `:w` saved too |
+| Cmd + d | place it as a draft in Slack or Gmail. After no answer it asks first, and Return says yes |
+| Cmd + z, Cmd + Shift + z | go back a version, and forward again: the owner's own edits, dropped ones too, and what sessions changed. After a discard, Cmd + z brings the message back |
+| Cmd + Backspace | discard it; on one discarded or placed, take it off the list |
+| o | show or hide what the session took out, where it stood |
+| j, k, Ctrl + d, Ctrl + u, Space, PageDown, g, G | scroll it |
+| l | open its channel or thread, or the draft once it is placed |
+| t | after no answer: it is there |
+| Tab | go through its buttons and links. A link's target shows here and under the pointer |
+| Esc | close it. In the second after an edit ends it does nothing, since it was meant for nvim |
+
+All but Cmd + n work only while the typing is in the message. A sentence typed there by mistake changes nothing, unless it begins with i. From the first letter that is no key of an open message, or an i right after g, l, o or Space, only Esc and the chords that are not the message's own work until the typing has stopped for 0.7 s, and the message's top line says so.
+
+A click on its row opens it and leaves the typing where it was; Caps + s, or a click in it, moves the typing there, and Caps + h moves it to the stage. From the topics' list, Return or a click opens it with the typing in it. Closing it gives the typing back to where it came from: the list, a card or the stage. On a big screen the list stays beside it, and Caps + s and h go through the stage, the message and the list.
+
 **The window**
 
 | Keys | What they do |
@@ -174,7 +195,7 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, the topics and their parts, then the others. An open topic's parts come after its name |
 | gg, Shift + g | mark the first row or the last |
 | Ctrl + d, u | move half of what the list shows, down or up |
-| Return | what a click there does: open or close a topic, open a part's link, or go to its session when it has no link; on a question, go to the session that asks |
+| Return | what a click there does: open or close a topic, open a part's link, or go to its session when it has no link; open a message; on a question, go to the session that asks |
 | g | go to the row's session, or the topic's. Of several, the first that asks, else the first. It waits 0.3 s, since a word can begin with it |
 | c | write a comment: put what the row is about (its title and topic, its state, its session or source, its link or key) in the prompt of the session on the stage, after any draft there, and type on from it. Nothing is sent. It works in Claude Code at its prompt, at work or not, and else says why |
 | Caps + h, Esc, Tab, a click on the stage | back to the stage. The other keys that go to a terminal, or to a search, leave the list too |
@@ -383,6 +404,26 @@ The panel shows when the file was written, in amber after three hours. With no `
 
 For a phone, `node ~/dotfiles/desk-surface/overview-page.mjs [overview.json [page.html]]` writes the same topics as one HTML file, with no script and nothing loaded from outside, and prints its path. By default it reads the file above and writes `topics.html` beside it. It is a snapshot: it gives dates in place of "today", says nothing of which sessions run, and is never written inside this repo.
 
+## Messages
+
+A session puts the Slack and Gmail messages it writes for the owner in the desk (`cli.mjs message --help`). Each is a row for the owner under its topic, marked "ready to send" or with what holds it, and "changed since you read it" once a session has changed it. In the cards view, the stage's head says how many can be sent. A message opens in the topics' or the cards' place, drawn as Slack or Gmail will show it, with what it answers above. None of its text is left out of the drawing; what the window can't draw as they would stays as typed. "Draft" here means only the kind Slack and Gmail keep.
+
+**Changing one.** The owner edits it in nvim, with their own config and without their save hooks. The text is saved as it is typed, so closing the window, a crash or a server restart loses none of it. What is typed or pasted while nvim starts is held and goes in, in order, once it takes typing, and what follows a paste once the paste is in. If that takes more than five seconds, or never comes, the message says so. For a mail, To, Cc and Subject are the lines on top. Moving the typing elsewhere ends the edit and keeps it. That nvim holds the message and nothing else: a key or command that opens another file fails there. Any session can change a message too, from its current version and not while it is being edited; its new words are green. Every version is kept until the message is deleted. An edit that can't be taken in stays saved and is tried again, and until then the message is neither shown nor placed.
+
+**Placing one** makes it a draft in Slack or Gmail. The desk's server starts one headless `claude` run with a mod (`draft-mod/`) that hands the text to the connector's draft tool, with no model turn: about five seconds. The run can call only the two draft tools, with exactly the text that was shown (`lib/placing.mjs`). A press within a second after something else than the owner changed the text is refused, since it was meant for the text before. The server takes the request from a window only. That stops mistakes; it does not stop a program of the same user that sets out to pose as a window.
+
+The run is on the account of the session that wrote the message. If that account can't place it, another that has the connector does, and the message says which.
+
+It counts as placed only when the answer shows the draft, and as not placed only when the answer is a refusal known to come before a draft is made. Anything else, and no answer within the time limit, means it may be there or not: the message says to look, and nothing is tried again by itself.
+
+One that is placed or discarded keeps a dim row under its topic, with a link to the draft or an undo, until it is taken off the list or a day has passed. Slack holds one draft per channel, and one placed there can only be changed there.
+
+**The desk does not send.** To send a message, tell a session; it marks it as sent.
+
+**The signature** on a mail is an HTML file named by `signature` in `<dir>/settings.json`. It is shown under the text and goes along when the mail is placed; with no setting a mail has none. Simple formatting, tables, links and pictures are kept; the window shows it without its colours. Gmail's draft tool takes out every picture that isn't attached, so for a picture on the web, put a copy with the same file name beside the signature: PNG, JPEG, GIF or WebP, at most 2 MB, and 4.5 MB for all of them. It is attached and shown in its place. Without a copy the mail goes without the picture, and the window says so.
+
+The messages are files in `<dir>/messages`, readable by the owner's user alone. One marked as sent loses its text at once; one placed, withdrawn or discarded is deleted after a day. A file there that isn't a whole message is passed over, and the topics say how many. The log never holds text, names or addresses.
+
 ## For agents
 
 All with `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
@@ -391,6 +432,7 @@ All with `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 - **Close a terminal:** `kill --id <desk id>`, which ends what runs there.
 - **Move a session in or out:** "Moving a session in or out" above.
 - **Move one to another seat, in its place:** `claude/move-session-seat.sh --end <session id|name> <seat>`.
+- **Give the owner a Slack or Gmail message to read, change and place:** `message put --file <file>`, and `message --help` first. To change one, `message read`, then `message write` from the version it gave. `message topics` lists the topics to put one under.
 - **Is it here:** `where --session <session id>`. `show --session <session id>` stages it and brings the window forward.
 - **Restart one:** `restart --session <session id>`. `claude/restart-session.sh` does this by itself for a session the desk hosts.
 

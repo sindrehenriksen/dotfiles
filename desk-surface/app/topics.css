@@ -114,7 +114,7 @@ button.bar { cursor: pointer; }
 main.topics #topics.typing { outline: 2px solid var(--typing); }
 #topics .marked { background: #36444f !important; box-shadow: -4px 0 0 #36444f, -7px 0 0 var(--typing), 4px 0 0 #36444f; }
 #topics .row .name.marked { width: calc(100% - 21px); }
-main.topics.wide #topics .row .name.marked { width: 100%; }
+main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics .ask-bar.marked { background: #55471f !important; box-shadow: inset 5px 0 0 var(--typing); }
 #topics [data-key]:focus-visible, #topics .ask-bar:focus-visible { outline: none; }
 #topics .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; }
@@ -165,17 +165,17 @@ main.topics.wide #topics .row .name.marked { width: 100%; }
 #topics .row > div > .grp { margin-left: 21px; }
 
 /* The big screen: a topic's name beside its questions, advice whole. */
-main.topics.wide #topics-scroll, main.topics.wide #topics-top { padding: 0 16px; }
-main.topics.wide #topics-asks .bar { padding: 6px 16px; }
-main.topics.wide #topics .head { padding: 10px 0 8px; }
-main.topics.wide #topics .row:not(.alone) { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 14px; padding: 9px 0 10px; }
-main.topics.wide #topics .row.alone { padding: 9px 0 10px; }
-main.topics.wide #topics .row.alone .ask { margin-left: 264px; }
-main.topics.wide #topics .row .name { align-self: start; margin: 0; padding-top: 2px; }
-main.topics.wide #topics .row > div > .grp { margin-left: 21px; }
-main.topics.wide #topics .quiet { margin: 0 -16px; padding: 14px 16px; font-size: 13px; }
-main.topics.wide #topics .names { column-gap: 28px; }
-main.topics.wide #topics .qt { min-height: 28px; }
+main.topics.wide:not(.message) #topics-scroll, main.topics.wide:not(.message) #topics-top { padding: 0 16px; }
+main.topics.wide:not(.message) #topics-asks .bar { padding: 6px 16px; }
+main.topics.wide:not(.message) #topics .head { padding: 10px 0 8px; }
+main.topics.wide:not(.message) #topics .row:not(.alone) { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 14px; padding: 9px 0 10px; }
+main.topics.wide:not(.message) #topics .row.alone { padding: 9px 0 10px; }
+main.topics.wide:not(.message) #topics .row.alone .ask { margin-left: 264px; }
+main.topics.wide:not(.message) #topics .row .name { align-self: start; margin: 0; padding-top: 2px; }
+main.topics.wide:not(.message) #topics .row > div > .grp { margin-left: 21px; }
+main.topics.wide:not(.message) #topics .quiet { margin: 0 -16px; padding: 14px 16px; font-size: 13px; }
+main.topics.wide:not(.message) #topics .names { column-gap: 28px; }
+main.topics.wide:not(.message) #topics .qt { min-height: 28px; }
 
 #topics i, .legend i { flex: none; display: inline-block; }
 #topics i.you { width: 11px; height: 11px; border-radius: 3px; background: var(--ask); }

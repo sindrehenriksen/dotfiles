@@ -6,9 +6,9 @@ import { parse } from './overview.mjs';
 
 const MAX_BYTES = 1_000_000;
 
-// `overview` in <dir>/settings.json: the file, absolute or relative to the
-// state dir.
-function where(dir) {
+// The file a setting in <dir>/settings.json names, absolute or relative to the
+// state dir: { settings, file }, { settings, unset } or { settings, error }.
+export function fileSetting(dir, name) {
   const settings = path.join(dir, 'settings.json');
   let s = {};
   try {
@@ -16,9 +16,9 @@ function where(dir) {
   } catch (e) {
     if (e.code !== 'ENOENT') return { settings, error: `settings.json can't be read: ${e.message}` };
   }
-  if (s?.overview == null) return { settings, unset: true };
-  if (typeof s.overview !== 'string' || !s.overview) return { settings, error: '"overview" in settings.json is not the path of a file' };
-  return { settings, file: path.resolve(dir, s.overview) };
+  if (s?.[name] == null) return { settings, unset: true };
+  if (typeof s[name] !== 'string' || !s[name]) return { settings, error: `"${name}" in settings.json is not the path of a file` };
+  return { settings, file: path.resolve(dir, s[name]) };
 }
 
 // The rows of `file`, with its own time (`mtime`); `st` when it has been
@@ -40,7 +40,7 @@ export function reader(dir) {
   let last = null;
   let failed = 0;
   return () => {
-    const at = where(dir);
+    const at = fileSetting(dir, 'overview');
     if (!at.file) return at;
     if (last?.file !== at.file) (last = null), (failed = 0);
     try {

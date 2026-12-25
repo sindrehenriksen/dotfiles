@@ -45,13 +45,13 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
+import { action, chord, readKey, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY, MESSAGE_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS, LIST } from '../lib/spatial.mjs';
 import { noComment } from '../lib/topics.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
-import { listTyping, G_MS, STILL_MS } from '../lib/list.mjs';
+import { listTyping, G_MS, STILL_MS, readTyping } from '../lib/list.mjs';
 import { isReport, fit, typeahead, ptySizes, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS, LIMITS, armText, keysOf, lossText, restartStep } from '../lib/restart.mjs';
 import { logger, logFile, pageNote } from '../lib/log.mjs';
@@ -59,6 +59,7 @@ import { hourCycle } from '../lib/clock.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
 import { feed } from '../lib/overview-file.mjs';
+import { messagesMain, isEditor } from './messages-main.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -311,6 +312,8 @@ function windowMoved() {
   winTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return;
     applySizes('window');
+    // In a window made narrow an open message covers the list.
+    if (d.list) update(d);
     const bounds = win.getBounds();
     d = { ...d, win: { bounds, display: screen.getDisplayMatching(bounds).id } };
     save();
@@ -324,6 +327,38 @@ const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.se
 const topicsFile = feed({ dir, toPage });
 const FILE_EVERY_MS = 1000;
 setInterval(() => d.view === 'topics' && topicsFile.check(), FILE_EVERY_MS);
+
+// The messages sessions wrote for Slack and Gmail (messages-main.mjs).
+const messages = messagesMain({
+  dir,
+  toPage,
+  request: (msg, ms) => (server ? server.request(msg, ms) : Promise.reject(new Error('the desk\'s server is not there'))),
+  say: (text) => say(text),
+  // The typing goes into a message, from the list or a card, and when that is
+  // closed back to where it was.
+  untype() {
+    reader.reset();
+    beforeMessage = d.list ? { type: 'list' } : d.typing != null ? { id: d.typing } : null;
+    if (beforeMessage) update(desk.apply(d, { type: 'untype' }));
+  },
+  back() {
+    if (messageKey && Date.now() - messageKey.at < LEFT_MS) hand.movedBy(messageKey.code, Date.now());
+    const to = beforeMessage;
+    beforeMessage = null;
+    if (to?.type === 'list' && listRows) act({ type: 'list' }, 'message');
+    else if (to?.id && !untypable().includes(to.id) && d.slots.includes(to.id)) act({ type: 'type', place: desk.placeOfId(d, to.id) }, 'message');
+  },
+  inList: () => !!d.list,
+  openLink: (uri) => openLink(uri, 'message'),
+  log,
+});
+setInterval(() => messages.check(), FILE_EVERY_MS);
+ipcMain.on('message', (_e, m) => messages.page(m));
+let beforeMessage = null;
+// The last key that acted on a message.
+let messageKey = null;
+// Whether an open message lies over the topics, rather than beside them.
+const overTopics = () => messages.open() != null && !layout(shared()).wide;
 ipcMain.on('view', () => act({ type: 'view' }, 'click'));
 
 // Applies a change to the desk and tells the page and, when the stage or a
@@ -331,8 +366,9 @@ ipcMain.on('view', () => act({ type: 'view' }, 'click'));
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
-  if (next.list && !desk.listable(next)) next = { ...next, list: false };
+  if (next.list && (!desk.listable(next) || overTopics())) next = { ...next, list: false };
   if (next.stray && !next.list) next = { ...next, stray: null };
+  if ((next.typing != null && next.typing !== was.typing) || (next.list && !was.list)) messages.leave();
   // When a pin was said, so the page shows it over its card for a moment.
   if (next.pinNote && next.pinNote !== was.pinNote) next = { ...next, pinNoteAt: Date.now() };
   d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }), { focused: isFocused() });
@@ -467,6 +503,7 @@ async function connectServer() {
 
 // Server events are the pty views asked for with `watch`: a ring, then data.
 function onServerEvent(m) {
+  messages.event(m);
   if (m.ev === 'ring' || m.ev === 'data' || m.ev === 'exit' || m.ev === 'gone') toPage('pty', m);
 }
 
@@ -499,6 +536,7 @@ async function attach() {
   }
   await server.request({ op: 'window-hello', pid: process.pid, code: ownCode, compat: pageCompat, shot: !!shot, desk: { stage: d.stage, typing: d.typing, pinned: d.open } }).catch(() => {});
   await tellServer();
+  await messages.attached();
   await listenKeys();
 }
 let reconnecting = false;
@@ -595,13 +633,21 @@ function onInput(event, input) {
   }
   // The key that left the topics' list, held or pressed again.
   if (input.type === 'keyDown' && !d.list && chord(input) && afterList(input)) return event.preventDefault();
-  let a = action(input, { moving: d.moving, armed: d.armed, list: !!d.list });
+  let a = action(input, { moving: d.moving, armed: d.armed, list: !!d.list, message: messages.mode() });
   if (d.list && a && a.type !== 'list' && a.type !== 'none') {
     // A chord of the window's among keys gone astray is one of them.
     if (hand.straying(Date.now())) a = { type: 'list', key: null };
     else hand.reset();
   }
   if (a && !a.pass) event.preventDefault();
+  if (strayInMessage(input, a)) {
+    event.preventDefault();
+    if (a?.type === 'cancel') act(a);
+    return;
+  }
+  // What had the typing changed, and the page has yet to follow.
+  if (!a && input.type === 'keyDown' && messages.behind() && typedAhead(input)) return event.preventDefault();
+  if (a?.type === 'message') pressedInMessage(a, input);
   // The page never sees an Esc taken here, and may have a drag to end.
   if (a?.type === 'cancel' && !a.pass) toPage('esc');
   if (a?.type === 'list') listKey(a.key, input);
@@ -650,6 +696,41 @@ function afterList(input) {
   if (of === 'word') say('what you typed right after g went nowhere');
   return !!of;
 }
+// A press with nothing on the page to take it yet: typed where the typing is.
+// Whether it types anything.
+function typedAhead(input) {
+  const mode = messages.mode();
+  const data = mode === 'edit' && chord(input) === 'Esc' ? '\x1b[27u' : typedText(input);
+  if (data == null) return false;
+  if (mode === 'edit') messages.type(data);
+  else if (!mode && !d.list) typedInto(desk.focusedId(d), data);
+  return true;
+}
+function pressedInMessage(a, input) {
+  messageKey = { code: input.code, at: Date.now() };
+  // Held, it types nothing in the editor it opened.
+  if (a.what === 'edit') hand.movedBy(input.code, Date.now());
+}
+// A sentence typed with a finished message open is no use of its keys, and
+// must not edit it, and a chord of the message's in the middle of it (Cmd +
+// Backspace, to erase the line) must not discard or place it. Esc and the
+// window's other chords are no part of one.
+const reader = readTyping();
+let readerTimer = null;
+function strayInMessage(input, a) {
+  if (input.type !== 'keyDown' || messages.mode() !== 'read' || (a && a.type !== 'message' && !a.pass)) return false;
+  if (!chord(input)) return false;
+  if (input.control || input.alt || input.meta) {
+    if (a?.type !== 'message' || !reader.chord(Date.now())) return false;
+  } else {
+    const key = readKey(input, { unknown: messages.unknown() });
+    if (!reader.stray({ key, code: input.code, types: typedText(input) != null, held: !!input.isAutoRepeat }, Date.now())) return false;
+  }
+  clearTimeout(readerTimer);
+  readerTimer = setTimeout(() => messages.stray(null), STILL_MS);
+  messages.stray('your typing is in the message · Esc closes it');
+  return true;
+}
 // Said for as long as such keys keep coming.
 function stray() {
   clearTimeout(strayTimer);
@@ -668,8 +749,11 @@ function listDone({ say: words, comment: text, refused }) {
   for (const [key, input] of keys) {
     if (d.list) listKey(key, input);
     else if (input && !afterList(input)) {
-      const data = typedText(input);
-      if (data) typedInto(desk.focusedId(d), data);
+      // In a message, its keys; each acts before the next is read.
+      const a = messages.mode() ? action(input, { message: messages.mode() }) : null;
+      if (strayInMessage(input, a)) continue;
+      if (a?.type === 'message') (pressedInMessage(a, input), act(a));
+      else typedAhead(input);
     }
   }
 }
@@ -705,7 +789,7 @@ async function comment(text) {
     return;
   }
   if (typed.length) dropped(id, typed.join(''), 'no comment put in');
-  if (d.stage === id && d.typing == null) act({ type: 'list' }, 'list');
+  if (d.stage === id && d.typing == null && !messages.mode()) act({ type: 'list' }, 'list');
   refuse(`${why}${typed.length ? '. What you typed after it is lost' : ''}`);
   if (typed.length && d.list) stray();
 }
@@ -738,9 +822,21 @@ function nowhere(c) {
   say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · ${click} to bring it back`);
 }
 
+const OF_A_TERMINAL = new Set(['second', 'swap', 'pin', 'mark', 'height', 'restart', 'close']);
+const GOES = new Set(['focus', 'open', 'cycle', 'type', 'untype', 'list', 'new']);
 // One of the window's keys, pressed (onInput), sent by Hammerspoon (capsKey,
 // `via`) or done with the mouse in the card column.
 function act(a, via) {
+  if (a.type === 'message') {
+    log('key', { action: 'message', what: a.what, via, stage: d.stage });
+    return void messages.act(a.what, { key: !via });
+  }
+  // From an open message, a key that acts on the terminal typed in has none,
+  // and one that goes somewhere leaves the message.
+  if (messages.mode()) {
+    if (OF_A_TERMINAL.has(a.type) || (a.type === 'arm' && a.what !== 'update') || (a.type === 'move' && a.id == null)) return say('that key is for a terminal, and the typing is in a message');
+    if (GOES.has(a.type)) messages.leave();
+  }
   // Opt + N types into that terminal where it is, and refuses one that
   // cannot take typing (typeInto). The topics view types into what it shows
   // and stages the rest (lib/desk.mjs, goTo).
@@ -886,12 +982,26 @@ function capsKey(m) {
   if (m?.pid != null && m.pid !== process.pid) return { ok: true, edge: true, why: 'another window' };
   // A chord ends typing gone astray in the topics' list, and is no key of its.
   hand.reset();
+  reader.reset();
   if (d.stray) update({ ...d, stray: null });
   if (m?.key === 'review') {
     reviewKey();
     return { ok: true, done: true };
   }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
+    // An open message lies east of the stage, where the topics are, or on a big
+    // screen between the two.
+    const inside = !!messages.mode();
+    const toList = inside && m.dir === 'east' && listRows > 0 && desk.listable(d) && !overTopics();
+    if (inside && m.dir !== 'west' && !toList) return { ok: true, edge: true };
+    const enters = messages.open() && (d.list ? m.dir === 'west' : m.dir === 'east' && d.typing == null);
+    if (inside || enters) {
+      log('caps-go', { dir: m.dir, from: inside ? 'message' : d.list ? 'list' : 'stage', to: toList ? 'list' : inside ? 'stage' : 'message' });
+      if (toList) act({ type: 'list' }, 'caps');
+      else if (inside) messages.leave();
+      else messages.enter();
+      return { ok: true, done: true };
+    }
     const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown(), list: listRows > 0 });
     log('caps-go', { dir: m.dir, from: d.list ? 'list' : (d.typing ?? 'stage'), to: target == null ? null : target === LIST ? 'list' : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
@@ -1220,6 +1330,7 @@ function typedInto(id, data) {
   // Only the staged session and the one whose card is typed into take
   // typing; the other terminals only replay.
   if (isReport(data)) return;
+  if (isEditor(id)) return messages.input(id, data);
   const focus = FOCUS.test(data);
   const mouse = isMouseReport(data);
   // On its way through the page as a comment was refused, whose words it is of.
@@ -1268,6 +1379,7 @@ ipcMain.on('level', (_e, id) => {
 // takes nothing typed.
 ipcMain.on('wheel-input', (_e, { id, data } = {}) => {
   if (!isWheelData(data)) return dropped(id, String(data ?? ''), 'not wheel input');
+  if (isEditor(id)) return messages.input(id, data);
   if (!server) return dropped(id, data, 'no server');
   if (!watched.has(id)) return dropped(id, data, 'session not shown');
   const c = lastCards.find((x) => x.id === id);
@@ -1315,7 +1427,7 @@ ipcMain.on('click', (_e, { place, kind, at }) => {
   if (kind === 'type') typeInto(place);
   // A card dragged by its head to that place (`at`: its terminal).
   if (kind === 'move') act({ type: 'move', place, id: at }, 'drag');
-  if (kind === 'untype') update(desk.apply(d, { type: 'untype' }));
+  if (kind === 'untype') messages.leave(), update(desk.apply(d, { type: 'untype' }));
   // The line over the stopped terminals, for all, or the stage, for its own.
   if (kind === 'bring-back') bringBack(at ? [at] : undefined);
   if (kind === 'nowhere') {
@@ -1358,7 +1470,7 @@ function typeInto(place) {
 // A link Cmd + clicked in a terminal, opened in the default browser or mail
 // app when it is http, https or mailto (lib/input.mjs, openable). Logged by
 // scheme and host, never the rest of it. A screenshot run only logs it.
-ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
+function openLink(uri, kind) {
   const to = typeof uri === 'string' ? openable(uri) : null;
   if (!to) {
     let scheme = null;
@@ -1369,7 +1481,8 @@ ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
   }
   log('link-open', { kind, ...to, shot: !!shot });
   if (!shot) shell.openExternal(uri).catch((e) => logError('link-open-failed', e));
-});
+}
+ipcMain.on('open-link', (_e, { uri, kind } = {}) => openLink(uri, kind));
 
 // A drop from the page (app/renderer.js): what Ghostty would type, already
 // encoded for the session dropped on, typed into it. On a card neither
@@ -1499,7 +1612,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     sendLook();
     tilesSeen = null;
-    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
+    toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, messageKey: MESSAGE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     listRows = 0;
     toPage('desk', d);
     topicsFile.loaded();
@@ -1542,7 +1655,7 @@ function checkPlaced() {
 // "Ctrl+Opt+Digit9" as sendInputEvent wants it: modifiers, and the key as
 // the US layout names it, from which Chromium derives the physical code.
 // "Text:abc" types abc as characters.
-const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
+const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Backspace: 'Backspace' };
 async function press(spec) {
   // Caps:key, a Caps chord as Hammerspoon sends it on window.sock (capsKey):
   // Caps:review, Caps:bell, Caps:open, and Caps:go:east.

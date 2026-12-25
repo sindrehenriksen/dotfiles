@@ -2,10 +2,11 @@
 // started with, file by file; `cli.mjs update` compares that with what is
 // on disk now and does the least that takes the change in:
 //
-//   page    app/index.html, renderer.js, style.css, the topics view's two
-//           beside them, and lib/input.mjs, lib/layout.mjs, lib/chart.mjs,
-//           lib/desk.mjs, lib/overview.mjs, lib/topics.mjs and lib/compat.mjs,
-//           which the page imports as it runs: the window reloads
+//   page    app/index.html, renderer.js, style.css, the topics view's and
+//           the messages' two each beside them, and lib/input.mjs,
+//           lib/layout.mjs, lib/chart.mjs, lib/desk.mjs, lib/overview.mjs,
+//           lib/topics.mjs, lib/messages.mjs and lib/compat.mjs, which the
+//           page imports as it runs: the window reloads
 //   window  app/main.mjs and what it imports: the window starts again
 //   server  server.mjs and what it imports: the server starts again in
 //           place; the holder keeps every session running
@@ -36,7 +37,7 @@ const ENTRIES = {
   holder: ['holder.mjs'],
   server: ['server.mjs'],
   window: ['app/main.mjs', 'app/preload.cjs'],
-  page: ['app/index.html', 'lib/layout.mjs', 'lib/chart.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/images.mjs', 'lib/desk.mjs', 'lib/compat.mjs', 'app/topics.js', 'app/topics.css', 'lib/overview.mjs', 'lib/topics.mjs'],
+  page: ['app/index.html', 'lib/layout.mjs', 'lib/chart.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/images.mjs', 'lib/desk.mjs', 'lib/compat.mjs', 'app/topics.js', 'app/topics.css', 'lib/overview.mjs', 'lib/topics.mjs', 'app/messages.js', 'app/messages.css', 'lib/messages.mjs'],
 };
 // The packages each part loads, by the version the lockfile pins.
 const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless', '@xterm/addon-unicode-graphemes'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search', '@xterm/addon-unicode-graphemes'] };

@@ -27,6 +27,10 @@
 //   cli.mjs restore --dir D [--ids X,Y]         bring back what the restore file
 //                                               has and the holder does not,
 //                                               unsent text included
+//   cli.mjs message put|topics|read|write|sent|placed|withdraw|list
+//                                               a Slack or Gmail message for the
+//                                               owner to read, change and place:
+//                                               `cli.mjs message --help` first
 //   cli.mjs log    --dir D [--n 40]             the last events, one per line
 //   cli.mjs update --dir D [--dry-run] [--holder | --auto]
 //                                               take in new code after a pull
@@ -73,6 +77,7 @@ import * as restore from './lib/restore.mjs';
 import { EXIT_WAIT_MS, RESTART_MAX_MS } from './lib/restart.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
 import { iconFiles, brand } from './lib/bundle.mjs';
+import { run as message } from './lib/message-cli.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = {};
@@ -85,7 +90,7 @@ for (let i = 0; i < rest.length; i++) {
   else opt[rest[i].slice(2)] = rest[i + 1], i++;
 }
 // Before anything runs: an update asked for its help would restart the window.
-if (opt.help || cmd === 'help') {
+if ((opt.help && cmd !== 'message') || cmd === 'help') {
   const lines = fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1);
   console.log(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
@@ -105,6 +110,12 @@ function printScreen(r) {
   console.log(JSON.stringify(state));
 }
 
+if (cmd === 'message') {
+  const r = message(rest[0]?.startsWith('--') ? null : rest[0], opt, { dir: opt.dir });
+  if (r.out) console.log(r.out);
+  if (r.err) console.error(`${{ 0: 'note', 3: 'refused' }[r.code] ?? 'error'}: ${r.err}`);
+  process.exit(r.code);
+}
 if (cmd === 'log') {
   for (const e of tail(logFile(opt.dir), Number(opt.n || 40))) console.log(format(e));
   process.exit(0);

@@ -2,7 +2,7 @@
 // and a dropped file's path, which the sandboxed page cannot read itself.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
-const CHANNELS = new Set(['pty', 'cards', 'desk', 'sizes', 'legend', 'status', 'account', 'update', 'look', 'tiles', 'esc', 'topics', 'list']);
+const CHANNELS = new Set(['pty', 'cards', 'desk', 'sizes', 'legend', 'status', 'account', 'update', 'look', 'tiles', 'esc', 'topics', 'list', 'messages']);
 
 contextBridge.exposeInMainWorld('desk', {
   on(channel, fn) {
@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('desk', {
   // The topics' list: how many rows it has, that it was given the focus, or
   // what a key of it came to (app/main.mjs, listKey).
   list: (msg) => ipcRenderer.send('list', msg),
+  // An open message's (app/messages-main.mjs, page).
+  message: (msg) => ipcRenderer.send('message', msg),
   // To the other view (Cmd + o).
   view: () => ipcRenderer.send('view'),
   // What the page declares it runs (lib/compat.mjs), once it has loaded it.
