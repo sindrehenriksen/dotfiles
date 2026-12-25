@@ -290,6 +290,10 @@
       "WebFetch(domain:docs.github.com)"
     ],
     "deny": [
+      "Read(~/.claude/remote-settings.json)",
+      "Read(~/.claude-work/remote-settings.json)",
+      "Read(~/.claude-work-2/remote-settings.json)",
+      "Read(~/.claude-work-3/remote-settings.json)",
       "Bash(mise env)",
       "Bash(mise env *)",
       "Bash(mise -C * env)",

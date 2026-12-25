@@ -50,6 +50,7 @@ package-lock.json
 mise*.local.toml
 *secrets*.env
 *credentials.json
+remote-settings.json
 *.pem
 *.key
 
