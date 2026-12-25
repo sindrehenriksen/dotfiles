@@ -1,6 +1,5 @@
 // What the tile area works out before it draws: a chart's scale, a change in
-// words, and whether the health is in trouble. Pure, for the tests; the page
-// loads it as a module (app/renderer.js).
+// words. Pure, for the tests; the page loads it as a module (app/renderer.js).
 
 // The top of a chart's scale: the first tidy number from `max` up whose half
 // is a whole number, since the line halfway is labelled as well.
@@ -16,13 +15,6 @@ export function scaleTop(max) {
 export function percent(change) {
   const p = Math.round(change * 100) || 0; // never -0
   return `${p > 0 ? '+' : ''}${p.toLocaleString('en-GB')}%`;
-}
-
-// The worst of what a health says now, "degraded" or "down", or null. A
-// status read too long ago says nothing about now.
-export function trouble(health) {
-  const now = [health.old ? null : health.status, ...health.parts.filter((p) => !p.old).map((p) => p.status)];
-  return ['down', 'degraded'].find((s) => now.includes(s)) ?? null;
 }
 
 // The mark beside a service: its own colour, or 'none' where the reading is

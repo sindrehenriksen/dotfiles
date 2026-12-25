@@ -6,11 +6,11 @@ const LAPTOP = { width: 1512, height: 949 };
 const MONITOR = { width: 2278, height: 1400 };
 
 test('the column beside the stage takes 600 px and the stage the rest', () => {
-  assert.deepEqual(layout(LAPTOP), { stage: 882, cards: 600, tiles: 228, alerts: 1, wide: false });
+  assert.deepEqual(layout(LAPTOP), { stage: 882, cards: 600, tiles: true, wide: false });
 });
 
 test('on a big screen the stage stops at 150 columns, and the column takes the rest', () => {
-  assert.deepEqual(layout({ ...MONITOR, cell: 7.8 }), { stage: 1188, cards: 1060, tiles: 290, alerts: 3, wide: true });
+  assert.deepEqual(layout({ ...MONITOR, cell: 7.8 }), { stage: 1188, cards: 1060, tiles: true, wide: true });
   assert.equal(layout({ ...MONITOR, cell: 8.4 }).stage, 1278);
   assert.equal(layout({ ...MONITOR, height: 800 }).wide, false);
 });
@@ -23,11 +23,9 @@ test('a smaller window narrows the column, and the narrowest has none', () => {
   }
 });
 
-test('a low window has no tiles, and lists one alert', () => {
-  assert.equal(layout({ width: 1512, height: 599 }).tiles, 0);
-  assert.equal(layout({ width: 1512, height: 600 }).tiles, 150);
-  assert.equal(layout(LAPTOP).alerts, 1);
-  assert.equal(layout(MONITOR).alerts, 3);
+test('a low window has no tiles', () => {
+  assert.equal(layout({ width: 1512, height: 599 }).tiles, false);
+  assert.equal(layout({ width: 1512, height: 600 }).tiles, true);
 });
 
 test('a split moves the line by a twentieth of the shared width, either way', () => {

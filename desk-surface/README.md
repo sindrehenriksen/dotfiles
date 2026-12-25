@@ -282,9 +282,9 @@ Not yet seen: the visible window coming back after a real machine restart.
 
 ## Tiles
 
-Under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it.
+Under the stage, the same in both views: a chart per thing counted, a line for the dashboard's health, one for the alerts and one for the Claude seats' usage, the last two sharing a line where the stage is wide. A window under 600 px high shows none of it.
 
-The topics view has them in less height: a line for the health, one for the alerts and one for the seats, the last two sharing a line where the stage is wide. The charts' height follows the window's; in one under 800 px high, on a narrow stage, or with more than four, they are low, with the figures beside the bars. What is cut there is whole on hover. Their height, and so the stage's, changes only when a warning comes or goes or is worded longer, when a source is set or removed, or when it gives a part or a number of charts it did not before. A reading that lacks a part keeps its room, unless the charts stand in two rows.
+The charts' height follows the window's; in one under 800 px high, on a narrow stage, or with more than four, they are low, with the figures beside the bars. What is cut there is whole on hover. Their height, and so the stage's, changes only when a warning comes or goes or is worded longer, when a source is set or removed, or when it gives a part or a number of charts it did not before. A reading that lacks a part keeps its room, unless the charts stand in two rows.
 
 **Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage.
 
@@ -335,7 +335,7 @@ The source is JSON, every field optional but `version`:
 
 **Health** takes up to eight parts. A reading over 15 minutes old, or without a status, has no colour. When the source could not be read again, or has a `note`, nothing in it shows as green.
 
-**Alerts** shows the open count, the oldest one's age, and up to three not done, those that affect end users first. A low window and the topics view show one. Hovering gives the `impact`, and in the topics view all three. The count says "reading unknown" when it is missing, over 30 minutes old, or could not be read again.
+**Alerts** shows the open count, the oldest one's age, and one not done, those that affect end users first. Hovering gives up to three, each with its `impact`. The count says "reading unknown" when it is missing, over 30 minutes old, or could not be read again.
 
 **Alerts from Slack** replace the dashboard's own when `alerts` is set, `{"channels": ["<channel id>"]}`. The other keys are at the top of `claude/desk-alerts`, which the server runs every `alerts.everyMinutes` (10) while a window is open. Each run costs one or two model calls. Which posts count as alerts, and what their reactions mean, is in `claude/desk-lib/alerts-slack.jq`.
 
@@ -410,7 +410,7 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 **The window**
 
-- The stage has the same size in both views, so Cmd + o redraws no session on it. The topics view sets the height, and the cards view's tiles give the stage that much (`app/renderer.js`, `layout`). With no tiles, as in a window under 600 px high, there is nothing to give it from.
+- The stage has the same size in both views, so Cmd + o redraws no session on it. The two share their rows, and the tiles under them (`app/style.css`).
 - Only a terminal that is shown is resized: one on the stage or in an open card. The rest take their size when they come into sight (`lib/stage.mjs`, `ptySizes`).
 - The topics view has no card to open, so a key that would open one stages the terminal instead, and typing never goes to a terminal that is not on the screen.
 - Cards stay in place order, and opening one moves none. A terminal is where its number says, whatever runs in it.

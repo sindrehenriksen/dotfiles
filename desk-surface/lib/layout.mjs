@@ -1,5 +1,5 @@
-// How the window's width and height are shared out: the stage, the column
-// beside it (the topics or the cards), and the tile area under the stage.
+// How the window is shared out between the stage and the column beside it (the
+// topics or the cards), and whether the tiles have room under the stage.
 // Pure, for the tests; the page loads it as a module (app/renderer.js).
 //
 //   width, height   the page's size
@@ -18,12 +18,7 @@
 // (320 to 600 px, 200 in one under 760), and the stage 30% of the width they
 // share, or where it starts when that is less.
 //
-// The tile area takes 24% of the height under the stage (150 to 290 px) in the
-// cards view, near which the page brings the stage to the height it has in the
-// topics view (app/renderer.js, layout), where the tiles are as high as they
-// need (app/topics.css). A window under 600 px high has none, where every row
-// goes to the stage. `alerts` is how many alerts the cards view's lists:
-// three, or one where it is under 240 px, so the charts keep theirs.
+// A window under 600 px high has no tiles, where every row goes to the stage.
 
 const PAD = 10; // main's padding left and right, and the gap between
 const COLUMN = 600;
@@ -34,16 +29,15 @@ const WIDE = 900;
 const between = (low, n, high) => Math.min(high, Math.max(low, n));
 
 export function layout({ width, height, cell = 7.8, split = 0 }) {
-  const tiles = height < 600 ? 0 : between(150, Math.round(height * 0.24), 290);
-  const alerts = tiles < 240 ? 1 : 3;
-  if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles, alerts, wide: false };
+  const tiles = height >= 600;
+  if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles, wide: false };
   const room = width - 3 * PAD;
   const share = (part) => between(320, Math.round(width * part), COLUMN);
   const [column, least] = width < 760 ? [240, 200] : [share(0.42), share(0.3)];
   const most = Math.min(room - least, Math.round(STAGE_COLS * cell) + STAGE_EDGES);
   const base = Math.min(room - column, most);
   const stage = Math.round(between(Math.min(base, room * 0.3), base + (Number.isInteger(split) ? split : 0) * (room / 20), most));
-  return { stage, cards: room - stage, tiles, alerts, wide: room - stage >= WIDE && height >= WIDE };
+  return { stage, cards: room - stage, tiles, wide: room - stage >= WIDE && height >= WIDE };
 }
 
 // The split one step `dir` (1 wider stage, -1 wider column) from `split` in a

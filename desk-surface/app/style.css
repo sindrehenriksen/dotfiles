@@ -21,14 +21,14 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.35 -apple-system, system-ui, sans-serif; overflow: hidden; }
 body { display: flex; flex-direction: column; }
-/* The stage's width and the tile area's height are the page's to set
-   (lib/layout.mjs), the tiles under the stage. */
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--stage-w, minmax(0, 1fr)) var(--cards-w, clamp(320px, 30%, 620px)); grid-template-rows: minmax(0, 1fr) var(--tiles-h, 0px); gap: 10px; padding: 10px 10px 0; }
-main.no-tiles { grid-template-rows: minmax(0, 1fr); }
+/* The stage's width is the page's to set (lib/layout.mjs). The tiles under it
+   are as high as they need. Both views have the same rows and the same height
+   over the stage's terminal, so going between them resizes none. */
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--stage-w, minmax(0, 1fr)) var(--cards-w, clamp(320px, 30%, 620px)); grid-template-rows: minmax(0, 1fr) auto; gap: 6px 10px; padding: 10px 10px 0; }
+main:not(:has(#tiles > *)), main.no-tiles:not(:has(#tiles > .warnings)) { grid-template-rows: minmax(0, 1fr); }
+#tiles:empty { display: none; }
 /* A window with no room for the tiles still shows their warnings. */
 main.no-tiles #tiles > :not(.warnings), main.no-tiles #tiles:not(:has(> .warnings)), main.no-cards #places { display: none; }
-/* The cards go on down beside them. */
-main.no-tiles:has(#tiles > .warnings) #places { grid-row: 1 / span 2; }
 main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 #places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
@@ -51,42 +51,91 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #all-list .ar.on { background: #2f353d; color: var(--fg); }
 #all-list .ar.on mark { background: #e0b050; color: #000; }
 
-/* The tile area: a box per usage chart, side by side, over boxes for health
-   and alerts, then the seats' line and the warnings under it. Short of
-   height, the charts give way first and then the boxes, never the warnings. */
-#tiles { container-type: inline-size; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+/* The tile area: a box per usage chart, then a line for the health, one for the
+   alerts and one for the seats, and the warnings. Each part has its height
+   whatever it says, since a change there would resize the stage; only a warning
+   adds to it. With nothing to show there is no such row. */
+#tiles { container: tiles / inline-size; display: grid; grid-template-columns: minmax(0, 1fr) fit-content(60%); align-items: baseline; gap: 2px 20px; font-size: 12px; }
+#tiles > :is(.charts, .warnings) { grid-column: 1 / -1; }
 .tile { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.lines { flex: 0 1 auto; min-height: 0; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
-.lines .tile { flex: 1 1 0; padding: 4px 10px; }
-.tile.quiet { background: none; border: none; }
-.lines .tile.degraded, .lines .tile.down { border-left-width: 3px; padding-left: 8px; }
-.lines .tile.degraded { border-color: var(--ask); }
-.lines .tile.down { border-color: var(--stopped); }
 .tile a { color: var(--fg); cursor: pointer; text-decoration: underline dotted; }
 .tile a.out { color: var(--dim); text-decoration: none; }
 .tile a:hover { color: var(--typing); }
-.charts { container-type: size; flex: 1; min-height: 0; display: flex; gap: 8px; }
-.chart { container-type: inline-size; flex: 1 1 0; gap: 0; }
-.chart .name, .line, .alert .what { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* All of one width, in as many rows as they need. */
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 6px; min-height: 58px; margin-bottom: 2px; }
+.charts.dim { align-items: center; padding: 0 2px; }
+.chart { container-type: inline-size; height: 58px; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, max-content) minmax(40px, 1fr); gap: 0 10px; padding: 4px 8px; }
+.chart .name, .line, .alert .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart > .name { line-height: 15px; }
 /* The latest hour and the sum, a divider between. What each was before wraps
    under its number, out of sight, where the cell has no room for all of it. */
-.figs { flex: none; display: grid; grid-template-columns: 1fr 1fr; margin: 4px 0 8px; }
-.fig { min-width: 0; padding-right: 6px; white-space: nowrap; }
+.figs { display: grid; grid-template-columns: max-content minmax(0, auto); justify-content: start; }
+.fig { min-width: 0; padding-right: 10px; white-space: nowrap; }
 .fig + .fig { border-left: 1px solid var(--line); padding: 0 0 0 10px; }
 .of { font-size: 11px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; }
-.val { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; height: 21px; line-height: 21px; overflow: hidden; }
-.val b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.val { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; height: 19px; line-height: 19px; overflow: hidden; }
+.val b { font-size: 15px; font-variant-numeric: tabular-nums; }
+/* In a narrow box what the change is from moves up to the label, and the
+   hour's own is said short. */
+.short, .vs { display: none; }
+@container (max-width: 300px) { .long, .when { display: none; } .short, .vs { display: inline; } .fig + .fig { padding-left: 7px; } .val { column-gap: 5px; } .val .dim { font-size: 11px; } }
+@container (max-width: 210px) { .fig:first-child .val .dim { display: none; } }
+/* The scale's labels are centred on the lines they name, at the top and
+   halfway, which are drawn behind the bars. */
+.plot { grid-area: 1 / 2 / -1 / 3; min-height: 12px; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); column-gap: 5px; }
+.scale { display: none; justify-items: end; font-size: 11px; line-height: 0; font-variant-numeric: tabular-nums; }
+.scale span { grid-area: 1 / 1; align-self: start; }
+.scale span + span { align-self: center; }
+.bars { grid-column: 1 / -1; min-height: 0; display: flex; gap: 1px; border-bottom: 1px solid var(--line); }
+.bars i { flex: 1; position: relative; }
+.bars i > * { position: absolute; bottom: 0; border-radius: 1px 1px 0 0; }
+.bars u { left: 0; right: 0; background: var(--earlier); }
+.bars b { left: 0; right: 0; background: var(--usage); }
+.bars.two b { left: 20%; right: 20%; }
+.bars u.unknown { top: 0; }
+.bars .unknown { background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 5px); }
+.axis u { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: var(--earlier); }
+.axis { grid-column: 2; display: none; justify-content: space-between; font-size: 11px; }
+/* With the height for it, and at most four charts, the bars stand under the
+   figures, as wide as the box, with their scale and hours: about 9% of the
+   window's height, over what the words round them take. */
+@media (min-height: 800px) {
+  @container tiles (min-width: 620px) {
+    .charts:not(:has(> :nth-child(5))) {
+      --h: calc(80px + 9vh);
+      --lines: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat;
+      grid-template-columns: none;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      min-height: var(--h);
+      .chart { height: var(--h); display: flex; padding: 5px 10px 4px; }
+      .figs, .name { flex: none; }
+      .plot { flex: 1; margin-top: 7px; }
+      .axis { display: flex; }
+      .scale { display: grid; }
+      .bars { grid-column: 2; background: var(--lines); }
+    }
+  }
+}
+/* The health has a line; the alerts and the seats share the next where the
+   stage is wide enough for an alert's title beside them. A state is
+   never cut, and an alert's title before its count. */
+.lines { display: contents; }
+.lines .tile { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 6px; height: 19px; padding: 0 2px; border: 0; border-radius: 0; background: none; line-height: 19px; }
+.lines .alerts { grid-column: 1; }
 /* Where a line is too wide, its words are cut, the dim and the bad first,
    never its title or the link at its end. */
-.line { display: flex; align-items: baseline; gap: 6px; }
+.line { display: contents; }
 .line > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .line > .dim, .line > .bad { flex-shrink: 100; }
 .line > b, .line > .st { flex: none; }
-.line .st { margin-left: auto; }
-.alert { flex: none; display: flex; gap: 10px; padding-left: 1em; }
+.line .st { order: 1; margin: 0; }
+.lines .some, .lines .part:has(.health) { flex-shrink: 0; }
+.alert { flex: 0 100 auto; min-width: 0; display: flex; gap: 6px; }
 .alert .what { flex: 0 1 auto; min-width: 0; }
 .rest { flex: none; }
-main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { display: none; }
+/* The rest are in the tip. */
+.alert ~ .alert { display: none; }
 .health { padding: 0 5px; border-radius: 4px; font-size: 11px; }
 .health.degraded { background: #4a3d1b; color: var(--ask); }
 .health.down { background: #4a1f1f; color: var(--down); }
@@ -99,42 +148,15 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 .some { color: var(--ask); }
 .hurt { color: var(--down); font-weight: 600; }
 .bad { color: var(--down); }
-/* The scale's labels are centred on the lines they name, at the top and
-   halfway, which are drawn behind the bars. */
-.plot { flex: 1; min-height: 12px; display: grid; grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); column-gap: 5px; }
-.scale { display: grid; justify-items: end; font-size: 11px; line-height: 0; font-variant-numeric: tabular-nums; }
-.scale span { grid-area: 1 / 1; align-self: start; }
-.scale span + span { align-self: center; }
-.bars { grid-column: 2; min-height: 0; display: flex; gap: 2px; border-bottom: 1px solid var(--line); --lines: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat; background: var(--lines); }
-.bars i { flex: 1; position: relative; }
-.bars i > * { position: absolute; bottom: 0; border-radius: 1px 1px 0 0; }
-.bars u { left: 0; right: 0; background: var(--earlier); }
-.bars b { left: 0; right: 0; background: var(--usage); }
-.bars.two b { left: 20%; right: 20%; }
-.bars u.unknown { top: 0; }
-.bars .unknown { background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 5px); }
-.axis u { display: inline-block; width: 8px; height: 8px; border-radius: 1px; background: var(--earlier); }
-.axis { grid-column: 2; display: flex; justify-content: space-between; font-size: 11px; }
-/* Where little height is left, such as beside alerts in a low window, the bars
-   get the axis' row and the lines, too close to label, go. */
-@container (max-height: 110px) { .axis, .scale { display: none; } .bars { grid-column: 1 / -1; background: none; } .chart { padding-block: 3px; } .figs { margin: 0 0 1px; } }
-/* Under several warnings the figures stay whole, without their labels and
-   the bars. */
-@container (max-height: 66px) { .of, .plot { display: none; } }
-@container (max-height: 40px) { .chart { display: none; } }
-/* In a narrow box the sum's change, which says what it is a change from,
-   gets its room before the hour's, whose own is said short. */
-.vs { display: none; }
-@container (max-width: 300px) { .when { display: none; } .vs { display: inline; } .figs { grid-template-columns: minmax(min-content, 1fr) fit-content(72%); } .fig + .fig { padding-left: 7px; } .val { column-gap: 5px; } .val .dim { font-size: 11px; } }
-/* Side by side, a narrow stage's boxes have no room for their words. */
-@container (max-width: 900px) { .lines .tile { flex-basis: 100%; } }
-.seats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px var(--font); }
+.seats { grid-column: 2; height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px/19px var(--font); }
 .seats .sep { color: var(--line); }
+#tiles:not(:has(.alerts)) .seats { grid-column: 1 / -1; }
+@container (max-width: 1000px) { .lines .alerts, .seats { grid-column: 1 / -1; } }
 /* Wrapped, never cut: a warning may end in the command to run. */
 .warnings { flex: none; padding: 0 2px; overflow-wrap: anywhere; }
 
 #stage-wrap { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--line); border-radius: 6px; }
-#stage-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
+#stage-head { flex: none; height: 29px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line); color: var(--dim); }
 #stage-head b { color: var(--fg); font-weight: 600; }
 #stage { flex: 1; min-height: 0; position: relative; }
 /* Over whatever a stopped terminal last showed. */

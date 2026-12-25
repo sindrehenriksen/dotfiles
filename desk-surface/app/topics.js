@@ -388,8 +388,8 @@
     drawView();
   }).observe($('topics'));
 
-  // Under the stage: the cards view's tiles (renderer.js, drawTiles) in less
-  // room, so what may be cut there is whole on hover.
+  // What may be cut in the tiles under the stage (renderer.js, drawTiles) is
+  // whole on hover.
   window.tipTiles = () => {
     const words = (el) => el.textContent.trim().replace(/\s+/g, ' ');
     const { health, alerts } = tilesNow.data ?? {};

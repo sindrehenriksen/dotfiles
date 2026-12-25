@@ -191,6 +191,27 @@ for (const size of ['1512x949', '2278x1400']) {
   });
 }
 
+test('a warning that comes in the cards view, or no tiles at all, leaves nothing for Cmd + o to resize', { skip }, async (t) => {
+  const feed = { readings: [reading(), reading({ keys: 'The Caps keys do nothing' })], at: 0 };
+  const run = await opened(t, { view: 'cards' }, 'test/fixtures/drive.mjs', ['--wait', '60000'], feed);
+  const { drive, until } = driver(run.dir);
+  await until(`!!grid && !!document.querySelector('.chart')`, 'no tiles');
+  await sleep(1000);
+  feed.at = 1;
+  await until(`!!document.querySelector('.warnings')`, 'no warning');
+  await sleep(500);
+  const from = run.resizes.length;
+  for (const view of ['topics', 'cards']) {
+    await drive({ keys: ['Cmd+o'] });
+    await until(`d.view === '${view}'`, 'no change of view');
+    await sleep(500);
+  }
+  assert.deepEqual(run.resizes.slice(from), []);
+  const low = await pressed(t, { view: 'topics' }, 'Cmd+KeyO', [READING], '1512x580');
+  assert.deepEqual(low.resized, {});
+  assert.deepEqual((await pressed(t, { view: 'topics' }, 'Cmd+KeyO')).resized, {}, 'with no source');
+});
+
 test('topics view: with the pointer over the panel, an open topic closes again, and a question asked again is not left faded', { skip }, async (t) => {
   const { dir, asking } = await opened(t, { view: 'topics' }, 'test/fixtures/drive.mjs', ['--wait', '60000']);
   const { drive, until } = driver(dir);

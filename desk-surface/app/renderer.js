@@ -357,8 +357,8 @@ function measure() {
 }
 new ResizeObserver(measure).observe($('stage'));
 
-// The stage, the column beside it and the tile area share the window by
-// lib/layout.mjs. Until it has loaded, the style sheet's shares stand.
+// The stage and the column beside it share the window by lib/layout.mjs, with
+// the tiles under the stage as high as they need (style.css). Until it has loaded, the style sheet's shares stand.
 let cellWidth = null;
 let shares = null;
 import('../lib/layout.mjs')
@@ -372,37 +372,18 @@ function layout() {
   main.classList.toggle('wide', !!l.wide);
   main.style.setProperty('--stage-w', `${l.stage}px`);
   main.style.setProperty('--cards-w', 'minmax(0, 1fr)');
-  main.style.setProperty('--tiles-h', `${l.tiles}px`);
   main.classList.toggle('no-cards', !l.cards);
   main.classList.toggle('no-tiles', !l.tiles);
-  main.classList.toggle('one-alert', inTopics() || l.alerts === 1);
-  if (!inTopics() && l.tiles) main.style.setProperty('--tiles-h', `${Math.max(0, l.tiles - tallerInTopics(main))}px`);
 }
 window.addEventListener('resize', layout);
 
-// How much higher the stage is in the topics view, which draws the tiles as
-// high as they need: laid out as that view for a moment, never painted. The
-// cards view's tiles give the stage that much, so a change of view resizes no
-// terminal.
-let asTopics = false;
-function tallerInTopics(main) {
-  const as = (topics) => {
-    asTopics = topics;
-    for (const el of [document.body, main]) el.classList.toggle('topics', topics);
-    drawTiles();
-    return $('stage-room').getBoundingClientRect().height;
-  };
-  const there = as(true);
-  return there - as(false);
-}
-
 // The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
-// usage per hour, a box per series, over a box for its health and one for the
+// usage per hour, a box per series, over a line for its health and one for the
 // alerts, the seats' line, and under it what stays wrong until it is put
-// right, a row each. A link opens on a plain click. A low window lists one
-// alert and how many more there are (lib/layout.mjs, alerts), and one with no
-// room for the tiles shows the warnings alone (style.css). The topics view
-// has the same, drawn lower (topics.css).
+// right, a row each. A link opens on a plain click. One alert is shown, with
+// how many more there are, and what is cut is whole on hover (topics.js,
+// tipTiles). A window with no room for the tiles shows the warnings alone
+// (style.css).
 const tileTime = (t) => {
   const d = new Date(t);
   const today = new Date().toDateString() === d.toDateString();
@@ -433,10 +414,9 @@ function alertLines(a) {
     return `<div class="alert"${x.impact ? ` title="bot's read: ${esc(x.impact)}"` : ''}><span class="what"><span class="dim">${bits}</span> ${hurt}${title}</span>${rest}</div>`;
   });
   const count = `${a.open} ${esc(a.openLabel)}${a.open && a.oldest ? ` · oldest ${esc(a.oldest)}` : ''}${a.known ? '' : ' · reading unknown'}`;
-  const more = a.open > rows.length && rows.length ? `<span class="dim newest">${rows.length} shown</span>` : '';
   const advisories = a.advisories ? `<span class="dim">${a.advisories} ${a.advisories === 1 ? 'advisory' : 'advisories'} to read</span>` : '';
   const summary = a.summary && !a.open ? `<span class="dim">${esc(a.summary)}</span>` : '';
-  return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${mark(chart.alertsMark(a))}${count}</span>${more}${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
+  return `<div class="line"><b>${esc(a.title ?? 'alerts')}</b><span class="${a.open ? 'some' : 'dim'}">${mark(chart.alertsMark(a))}${count}</span>${advisories}${summary}<span class="st">${outLink(a.url, 'open')}</span></div>${rows.join('')}`;
 }
 // A bar per hour, over the hour it is compared with where the source gives
 // one, both on the one scale. Over them the latest full hour and the sum, each
@@ -462,9 +442,9 @@ function usageChart(s, url) {
   const figure = (label, value, before, tip = '') => `<div class="fig"${tip ? ` title="${esc(tip)}"` : ''}><div class="of">${label}</div><div class="val"><b>${n(value)}</b>${before ? `<span class="dim">${before}</span>` : ''}</div></div>`;
   // "last week 64", in a narrow box "vs 64".
   const then = compared ? `<span class="when">${esc(was.label)}</span><span class="vs">vs</span> ${n(last.earlier)}` : '';
-  // What the change is from; in the topics view a narrow box has it in the
-  // label instead (topics.css).
-  const from = (where, lead) => (lowTiles() ? `<span class="${where} dim">${lead}vs ${esc(was.label)}</span>` : where === 'long' ? `${lead}vs ${esc(was.label)}` : '');
+  // What the change is from; a narrow box has it in the label instead
+  // (style.css).
+  const from = (where, lead) => `<span class="${where} dim">${lead}vs ${esc(was.label)}</span>`;
   const change = !was ? '' : was.change == null ? 'no comparison' : `${chart.percent(was.change)}${from('long', ' ')}`;
   const figures =
     figure(`<span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span>`, last.count, then, compared ? `${was.label}: ${n(last.earlier, 'not known')}` : '') +
@@ -478,19 +458,16 @@ import('../lib/chart.mjs')
   .then((m) => ((chart = m), drawTiles()))
   .catch((e) => ($('status').textContent = `chart: ${e.message}`));
 window.desk.on('tiles', (t) => {
-  const first = !tilesNow;
   tilesNow = t;
   drawTiles();
-  if (first) layout();
 });
-// The topics view's tile area is as high as what is in it, so what a reading
-// lacks keeps its room there: once shown, or while its source is unread.
+// The tile area is as high as what is in it, so what a reading lacks keeps its
+// room: once shown, or while its source is unread.
 const kept = { charts: false, health: false, alerts: false };
 const KEPT_AS = { charts: 'charts', health: 'tile', alerts: 'tile alerts' };
-const lowTiles = () => inTopics() || asTopics;
 const roomFor = (what, html, t, words) => {
   kept[what] = !!t.source && (kept[what] || !!html || !t.data);
-  return html || !lowTiles() || !kept[what] ? html : `<div class="${KEPT_AS[what]} dim">${words}</div>`;
+  return html || !kept[what] ? html : `<div class="${KEPT_AS[what]} dim">${words}</div>`;
 };
 function drawTiles() {
   if (!chart || !tilesNow) return;
@@ -503,19 +480,15 @@ function drawTiles() {
   ].filter(Boolean);
   const charts = usage?.series.length ? `<div class="charts">${usage.series.map((s) => usageChart(s, usage.url)).join('')}</div>` : '';
   const boxes = [
-    roomFor('health', health ? `<div class="tile ${chart.trouble(health) ?? ''}">${healthLine(health)}</div>` : '', t, t.data || t.error ? 'health: no reading' : ''),
-    roomFor('alerts', alerts ? `<div class="tile alerts ${alerts.open ? 'degraded' : ''}">${alertLines(alerts)}</div>` : '', t, t.data || t.error ? 'alerts: no reading' : ''),
+    roomFor('health', health ? `<div class="tile">${healthLine(health)}</div>` : '', t, t.data || t.error ? 'health: no reading' : ''),
+    roomFor('alerts', alerts ? `<div class="tile alerts">${alertLines(alerts)}</div>` : '', t, t.data || t.error ? 'alerts: no reading' : ''),
   ].filter(Boolean);
   const lines = boxes.length ? `<div class="lines">${boxes.join('')}</div>` : '';
-  const unread = 'the dashboard has not been read yet';
-  // A source that could not be read says why among the warnings instead.
-  const box = lowTiles()
-    ? roomFor('charts', charts, t, t.data || t.error ? 'no usage in the last reading' : unread) + lines
-    : charts || lines ? charts + lines : t.source && !t.error && !note ? `<div class="tile quiet dim">${unread}</div>` : '';
+  const box = roomFor('charts', charts, t, t.data || t.error ? 'no usage in the last reading' : 'the dashboard has not been read yet') + lines;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
   const standing = warnings.length ? `<div class="warnings">${warnings.map((w) => `<div>${w}</div>`).join('')}</div>` : '';
   $('tiles').innerHTML = box + seats + standing;
-  if (inTopics()) window.tipTiles?.();
+  window.tipTiles?.();
   keysWarned = t.keys ?? null;
   drawNotice();
 }
@@ -920,7 +893,6 @@ function changeView() {
   if (inTopics()) $('bar-account').appendChild($('account'));
   else document.body.insertBefore($('account'), $('tip'));
   $('view-key').innerHTML = `${inTopics() ? 'Cards' : 'Topics'} <span class="k">Cmd + o</span>`;
-  drawTiles();
   layout();
   measure();
   fitStrip();
