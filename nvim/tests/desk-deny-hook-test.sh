@@ -38,6 +38,34 @@ rc=0
 echo "$send" | "$HOOK" --pinned "$ROOT/does-not-exist.json" -- SendMessage > /dev/null 2>&1 || rc=$?
 assert_eq "a missing pinned file denies, rather than skipping the check" "2" "$rc"
 
+pinned_rc() { # <hook input file> <pinned file> [option...]: the hook's exit code
+	local rc=0
+	"$HOOK" --pinned "$2" "${@:3}" -- SendMessage < "$1" > /dev/null 2>&1 || rc=$?
+	echo "$rc"
+}
+head -c 3000000 /dev/zero | tr '\0' 'A' > "$ROOT/picture"
+jq -n --rawfile p "$ROOT/picture" '[{to: "central", files: [$p]}]' > "$ROOT/big-pinned.json"
+jq -c '{tool_name: "SendMessage", tool_input: .[0]}' "$ROOT/big-pinned.json" > "$ROOT/big.json"
+assert_eq "a call larger than a command line may be is compared, and allowed" "0" "$(pinned_rc "$ROOT/big.json" "$ROOT/big-pinned.json")"
+jq -c '.tool_input.files[0] |= .[1:] + "B"' "$ROOT/big.json" > "$ROOT/big-off.json"
+assert_eq "one character off in it is denied" "2" "$(pinned_rc "$ROOT/big-off.json" "$ROOT/big-pinned.json")"
+echo "$send" > "$ROOT/send.json"
+printf '%s\n' '[{"to":"x"}]' '[{"to":"central","message":"hi"}]' > "$ROOT/two-pins.json"
+assert_eq "two values in the pinned file deny" "2" "$(pinned_rc "$ROOT/send.json" "$ROOT/two-pins.json")"
+cat "$ROOT/send.json" "$ROOT/send.json" > "$ROOT/two-calls.json"
+assert_eq "two calls at once deny" "2" "$(pinned_rc "$ROOT/two-calls.json" "$ROOT/pinned.json")"
+: > "$ROOT/empty.json"
+assert_eq "an empty pinned file denies" "2" "$(pinned_rc "$ROOT/send.json" "$ROOT/empty.json")"
+echo '[{"to":"central"' > "$ROOT/broken.json"
+assert_eq "a broken one denies" "2" "$(pinned_rc "$ROOT/send.json" "$ROOT/broken.json")"
+jq -c '.tool_input.summary = "s"' "$ROOT/send.json" > "$ROOT/more.json"
+assert_eq "an extra key denies" "2" "$(pinned_rc "$ROOT/more.json" "$ROOT/pinned.json")"
+assert_eq "unless it is one to ignore" "0" "$(pinned_rc "$ROOT/more.json" "$ROOT/pinned.json" --ignore-keys summary)"
+jq -n '{SendMessage: [{to: "central", message: "hi"}], Other: []}' > "$ROOT/by-tool.json"
+assert_eq "pinned by tool" "0" "$(pinned_rc "$ROOT/send.json" "$ROOT/by-tool.json")"
+jq -n '{Other: [{to: "central", message: "hi"}]}' > "$ROOT/other-tool.json"
+assert_eq "pinned for another tool only" "2" "$(pinned_rc "$ROOT/send.json" "$ROOT/other-tool.json")"
+
 echo
 echo "=== any other way out of the hook is a deny, never a non-blocking error ==="
 rc=0

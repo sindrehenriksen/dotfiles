@@ -127,10 +127,15 @@ if [ -n "$pinned_file" ]; then
 		echo "desk deny-hook: --pinned file is missing ($pinned_file) — denying" >&2
 		exit 2
 	fi
-	tool_input="$(printf '%s' "$input" | jq -c --arg ign "$ignore_keys" \
-		'(.tool_input // {}) | if $ign == "" then . else delpaths([$ign | split(",")[] | [.]]) end' 2>/dev/null)"
-	if ! jq -e --argjson want "$tool_input" --arg tool "$tool_name" \
-		'(if type == "object" then (.[$tool] // []) else . end) | any(.[]?; . == $want)' "$pinned_file" > /dev/null 2>&1; then
+	# Both sides are read by jq itself, never put on its command line: a mail
+	# with pictures is over what one may hold. More than one JSON value on
+	# either side is no answer to compare, so it denies.
+	# shellcheck disable=SC2016
+	if ! printf '%s' "$input" | jq -es --slurpfile pins "$pinned_file" --arg ign "$ignore_keys" --arg tool "$tool_name" '
+		if length != 1 or ($pins | length) != 1 then false else
+			((.[0].tool_input // {}) | if $ign == "" then . else delpaths([$ign | split(",")[] | [.]]) end) as $want
+			| $pins[0] | (if type == "object" then (.[$tool] // []) else . end) | any(.[]?; . == $want)
+		end' > /dev/null 2>&1; then
 		echo "desk deny-hook: '$tool_name' tool_input isn't one of the pinned set ($pinned_file)" >&2
 		exit 2
 	fi
