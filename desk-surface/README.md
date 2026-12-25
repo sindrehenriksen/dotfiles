@@ -79,7 +79,7 @@ The font, colours, cursor, padding, copy-on-select, bell and scroll speed come f
 
 These are the window's own keys. Every other press goes to the terminal being typed into: the one on the stage, or a card's.
 
-N is a place's key. On Programmer Dvorak it is the key whose Shift gives that digit: 1 to 9, then 0 for the tenth (`lib/keys.mjs`). Places from 11 up have no key. Caps is held as a modifier by Hammerspoon (`hammerspoon/init.lua`, `DeskKeys`). When Hammerspoon is installed and has not run for 15 seconds, a line above the key strip says so and how to start it, until it is back (`lib/hammerspoon.mjs`).
+N is a place's key. On Programmer Dvorak it is the key whose Shift gives that digit: 1 to 9, then 0 for the tenth (`lib/keys.mjs`). Places from 11 up have no key. Caps is held as a modifier by Hammerspoon (`hammerspoon/init.lua`, `DeskKeys`). When Hammerspoon is installed and has not run for 15 seconds, a warning under the seats' line says so and how to start it, until it is back ("Tiles"; `lib/hammerspoon.mjs`).
 
 A key in two steps waits as long as it takes. Esc cancels it. Any other key cancels it too, and then does what it always does.
 
@@ -243,6 +243,8 @@ Not yet seen: the visible window coming back after a real machine restart.
 ## Tiles
 
 Under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it.
+
+**Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage. The overview covers them, as it covers the tiles, but for the Hammerspoon line, which stands above the key strip while the overview is open.
 
 `dashboardSource` is one of:
 

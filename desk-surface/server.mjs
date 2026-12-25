@@ -1772,8 +1772,11 @@ function settings() {
 // The tile area (lib/tiles.mjs): the dashboard source, read every
 // dashboardEverySeconds, and the seats' usage, read as often. The window
 // gets it with a cards poll when it has changed (tilesSeen). A command
-// source is read from the file its last run left (runDashboard).
-let tileState = { version: 0, source: null, data: null, error: null, readAt: null, seats: null };
+// source is read from the file its last run left (runDashboard). `keys` is the
+// Hammerspoon line, set by the window's polls. The version starts at the
+// server's start, so a window that has seen a former server's tiles takes this
+// one's.
+let tileState = { version: Date.now(), source: null, data: null, error: null, readAt: null, seats: null, keys: null };
 let tilesRunning = false;
 let tilesReadAt = 0;
 const seatsDir = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'claude');
@@ -1883,10 +1886,10 @@ async function readTiles(force = false) {
     }
     const seats = await readSeats().catch((e) => (log('seats-failed', { error: e.message }), null));
     const next = { source: src ? (src.url ?? src.file ?? src.command?.join(' ') ?? 'dashboardSource') : set.alerts ? 'alerts' : null, data, error, seats };
-    const { version, readAt, ...was } = tileState;
+    const { version, readAt, keys, ...was } = tileState;
     if (JSON.stringify(next) !== JSON.stringify(was)) {
       if (next.error !== was.error) log('tiles', { source: next.source, error: next.error ?? undefined });
-      tileState = { ...next, version: version + 1, readAt: Date.now() };
+      tileState = { ...next, keys, version: version + 1, readAt: Date.now() };
     } else tileState.readAt = Date.now();
   } finally {
     tilesRunning = false;
@@ -2636,9 +2639,12 @@ async function handle(sock, msg) {
         const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
         const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming', now: 'coming back' } : c));
-        // Only the window is told. It shows the restore's account over `gone`
-        // until clicked away, so the account waits while the keys are dead.
+        // Only the window is told that the keys are dead. The page draws it
+        // with the tiles' warnings and takes it out of `gone`. A page that
+        // draws no warnings shows `gone`, which its window puts under the
+        // restore's account, so the account waits meanwhile.
         const keysDown = msg.window ? keysWatch.line() : null;
+        if (msg.window && keysDown !== tileState.keys) tileState = { ...tileState, keys: keysDown, version: tileState.version + 1 };
         const goneText = comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]);
         return reply({
           cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),

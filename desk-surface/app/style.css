@@ -26,7 +26,10 @@ body { display: flex; flex-direction: column; }
    the tiles under the stage. */
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--stage-w, minmax(0, 1fr)) var(--cards-w, clamp(320px, 30%, 620px)); grid-template-rows: minmax(0, 1fr) var(--tiles-h, 0px); gap: 10px; padding: 10px 10px 0; }
 main.no-tiles { grid-template-rows: minmax(0, 1fr); }
-main.no-tiles #tiles, main.no-cards #places { display: none; }
+/* A window with no room for the tiles still shows their warnings. */
+main.no-tiles #tiles > :not(.warnings), main.no-tiles #tiles:not(:has(> .warnings)), main.no-cards #places { display: none; }
+/* The cards go on down beside them. */
+main.no-tiles:has(#tiles > .warnings) #places { grid-row: 1 / span 2; }
 main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #tiles { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
 #places { grid-column: 2; grid-row: 1 / -1; min-width: 0; }
@@ -50,11 +53,11 @@ main.no-cards { grid-template-columns: minmax(0, 1fr); }
 #all-list .ar.on mark { background: #e0b050; color: #000; }
 
 /* The tile area: a box per usage chart, side by side, over boxes for health
-   and alerts, which keep their height, and the seats' line under. */
+   and alerts, then the seats' line and the warnings under it. Short of
+   height, the charts give way first and then the boxes, never the warnings. */
 #tiles { container-type: inline-size; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .tile { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
-.lines { flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
-.said { flex: 1 0 100%; padding: 0 10px; }
+.lines { flex: 0 1 auto; min-height: 0; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; }
 .lines .tile { flex: 1 1 0; padding: 4px 10px; }
 .tile.quiet { background: none; border: none; }
 .lines .tile.degraded, .lines .tile.down { border-left-width: 3px; padding-left: 8px; }
@@ -116,6 +119,10 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 /* Where little height is left, such as beside alerts in a low window, the bars
    get the axis' row and the lines, too close to label, go. */
 @container (max-height: 110px) { .axis, .scale { display: none; } .bars { grid-column: 1 / -1; background: none; } .chart { padding-block: 3px; } .figs { margin: 0 0 1px; } }
+/* Under several warnings the figures stay whole, without their labels and
+   the bars. */
+@container (max-height: 66px) { .of, .plot { display: none; } }
+@container (max-height: 40px) { .chart { display: none; } }
 /* In a narrow box the sum's change, which says what it is a change from,
    gets its room before the hour's, whose own is said short. */
 .vs { display: none; }
@@ -124,6 +131,8 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 @container (max-width: 900px) { .lines .tile { flex-basis: 100%; } }
 .seats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; font: 12px var(--font); }
 .seats .sep { color: var(--line); }
+/* Wrapped, never cut: a warning may end in the command to run. */
+.warnings { flex: none; padding: 0 2px; overflow-wrap: anywhere; }
 
 #stage-wrap { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--line); border-radius: 6px; }
 #stage-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--dim); }

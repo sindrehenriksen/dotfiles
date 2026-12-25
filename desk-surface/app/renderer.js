@@ -369,8 +369,10 @@ window.addEventListener('resize', layout);
 
 // The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
 // usage per hour, a box per series, over a box for its health and one for the
-// alerts, and the seats' line. A link opens on a plain click. A low window
-// lists one alert and how many more there are (lib/layout.mjs, alerts).
+// alerts, the seats' line, and under it what stays wrong until it is put
+// right, a row each. A link opens on a plain click. A low window lists one
+// alert and how many more there are (lib/layout.mjs, alerts), and one with no
+// room for the tiles shows the warnings alone (style.css).
 const tileTime = (t) => {
   const d = new Date(t);
   const today = new Date().toDateString() === d.toDateString();
@@ -450,19 +452,24 @@ function drawTiles() {
   if (!chart || !tilesNow) return;
   const t = tilesNow;
   const { note, health, alerts, usage } = t.data ?? {};
-  const said = [];
-  if (t.error) said.push(`<div class="line"><span class="bad">dashboard: ${esc(t.error)}</span><span class="dim">${esc(t.source)}</span></div>`);
-  if (note) said.push(`<div class="line"><span class="some">${esc(note)}</span></div>`);
+  const warnings = [
+    t.keys && `<span class="some">${esc(t.keys)}</span>`,
+    t.error && `<span class="bad">dashboard: ${esc(t.error)}</span> <span class="dim">${esc(t.source)}</span>`,
+    note && `<span class="some">${esc(note)}</span>`,
+  ].filter(Boolean);
   const charts = usage?.series.length ? `<div class="charts">${usage.series.map((s) => usageChart(s, usage.url)).join('')}</div>` : '';
   const boxes = [];
   if (health) boxes.push(`<div class="tile ${chart.trouble(health) ?? ''}">${healthLine(health)}</div>`);
   if (alerts) boxes.push(`<div class="tile ${alerts.open ? 'degraded' : ''}">${alertLines(alerts)}</div>`);
-  if (said.length) boxes.unshift(`<div class="said">${said.join('')}</div>`);
   const lines = boxes.length ? `<div class="lines">${boxes.join('')}</div>` : '';
   const nothing = t.source ? 'the dashboard has not been read yet' : 'no dashboard source set · dashboardSource in settings.json';
-  const box = charts || lines ? charts + lines : `<div class="tile quiet dim">${nothing}</div>`;
+  // A source that could not be read says why among the warnings instead.
+  const box = charts || lines ? charts + lines : t.error || note ? '' : `<div class="tile quiet dim">${nothing}</div>`;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
-  $('tiles').innerHTML = box + seats;
+  const standing = warnings.length ? `<div class="warnings">${warnings.map((w) => `<div>${w}</div>`).join('')}</div>` : '';
+  $('tiles').innerHTML = box + seats + standing;
+  keysWarned = t.keys ?? null;
+  drawNotice();
 }
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');
@@ -873,9 +880,22 @@ window.desk.on('status', (s) => {
   $('status').title = s;
 });
 
+// The restore's account, or what is stopped (`gone`).
 let account = null;
+let notice = null;
 let noticeHtml = null;
+// The Hammerspoon line, once the tiles show it as a warning.
+let keysWarned = null;
 window.desk.on('account', (a) => {
+  notice = a;
+  drawNotice();
+});
+function drawNotice() {
+  // `gone` carries the Hammerspoon line too, for a page without warnings. It
+  // stays here while the overview covers the tiles' one.
+  const covered = !$('overview').hidden;
+  const gone = notice?.gone?.split(' · ').filter((part) => covered || part !== keysWarned).join(' · ');
+  const a = notice?.gone ? (gone ? { gone } : null) : notice;
   account = a?.gone ? null : a;
   $('account').hidden = !a;
   if (!a) return;
@@ -883,7 +903,8 @@ window.desk.on('account', (a) => {
   // Polled like the cards: an unchanged line is not drawn again.
   if (html !== noticeHtml) $('account').innerHTML = noticeHtml = html;
   $('account').title = a.gone ?? a.line;
-});
+}
+new MutationObserver(drawNotice).observe($('overview'), { attributeFilter: ['hidden'] });
 $('account').addEventListener('click', () => {
   if (account) window.desk.click(null, 'account', account.at);
   else window.desk.click(null, 'bring-back');
