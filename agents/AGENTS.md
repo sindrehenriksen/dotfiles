@@ -12,6 +12,14 @@ design, and at any judgement call where you'd otherwise invent a rule.
 Cite a principle by name when a choice leans on it. A workspace may
 add its own `principles.md` layering on top of it — read that too.
 
+## Dictated messages
+
+The owner often dictates, so a word that doesn't fit is usually one that
+sounds like it, a name or a word in another language most of all. Read it
+as what was meant. The first time, say so in a few words and offer to add
+it to the workspace's word list; once it is on the list, read it without a
+mention. Ask only when two readings would lead to different work.
+
 ## Calibrating what surfaces
 
 Assume a reader who can follow any level of detail, with product and
