@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { classify, plan, card, asks, titleFromTranscript, nameFromScreen } from '../lib/claude.mjs';
+import { classify, plan, card, asks, titleFromTranscript, nameFromScreen, commentKeys, hasComment, commentCame } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -479,4 +479,38 @@ test('a draft taller than its box is recognised in a named session', () => {
     const c = classify(fixture(name));
     assert.deepEqual([c.state, c.cut, c.turn], ['other', true, 'idle'], `${name}: ${c.reason}`);
   }
+});
+
+const REF = 'Re "Order the rope" (BOAT-12): ';
+test('a comment goes after what the box holds, on a line of its own where a paste may hold one', () => {
+  for (const mode of ['insert', 'normal']) {
+    assert.ok(commentKeys(REF, fixture(`idle-empty-${mode}`)).keys.endsWith(`\x1b[200~${REF}\x1b[201~`));
+    assert.ok(commentKeys(REF, fixture(`idle-text-${mode}`)).keys.endsWith(`\x1b[F\x1b[200~\r${REF}\x1b[201~`));
+  }
+  assert.ok(commentKeys(REF, { ...fixture('idle-text-insert'), rows: 10 }).keys.endsWith(`\x1b[200~ ${REF}\x1b[201~`));
+  assert.ok(commentKeys(REF, fixture('working-text-insert')).keys);
+  assert.ok(commentKeys(REF, fixture('title-long-tall-120')).keys);
+});
+
+test('no comment goes where something else would take it', () => {
+  for (const name of ['permission-bash', 'permission-write-2.1.355', 'choice-question', 'other-question-multi-2.1.355', 'other-trust-this-folder', 'behind-permission-draft-2.1.355']) {
+    const r = commentKeys(REF, fixture(name));
+    assert.equal(r.keys, undefined, name);
+    assert.ok(r.reason, name);
+  }
+  assert.match(commentKeys(REF, edit('idle-text-insert', { rows: { 38: '  [V] w1 | haiku' } })).reason, /selected/);
+});
+
+test('a comment is there once the box ends with it', () => {
+  const s = fixture('idle-text-insert');
+  assert.equal(hasComment('half typed text', s), true);
+  assert.equal(hasComment('typed text', s), true);
+  assert.equal(hasComment('half', s), false);
+  assert.equal(hasComment(REF, fixture('title-long-tall-120')), false);
+});
+
+test('a comment not seen is refused where something else took the box\'s place', () => {
+  assert.deepEqual(commentCame('half typed text', fixture('idle-text-insert')), { ok: true });
+  assert.deepEqual(commentCame(REF, fixture('idle-text-insert')), { ok: true, unseen: true });
+  for (const name of ['permission-bash', 'choice-question']) assert.ok(commentCame(REF, fixture(name)).refused, name);
 });

@@ -536,6 +536,37 @@ function planAttach({ items }, now) {
   return { ok: true, steps };
 }
 
+// Text put after what the prompt box holds, unsent, with the cursor behind it
+// (server.mjs, comment): { keys } or { reason }. `o` and Delete leave the
+// draft as it was and the box in INSERT, from INSERT and NORMAL alike, so the
+// mode letter, which lags, has no say; each End then goes to a row's end and on
+// to the next, as no one key goes to the draft's.
+const END = '\x1b[F';
+const ENDS_CUT = 500;
+export function commentKeys(text, screen) {
+  const now = classify(screen);
+  if (now.dialog || now.asksBehind) return { reason: 'it asks something first' };
+  if (now.state === 'other' && !now.cut) return { reason: `it is not at its prompt (${now.reason})` };
+  if (readVim(screen.lines.slice(-8)) === 'VISUAL') return { reason: 'its prompt has text selected' };
+  const draft = now.cut || !now.box.empty;
+  const between = !draft ? '' : drafts.pasteNewlines(screen.rows) ? '\r' : ' ';
+  return { keys: `o\x7f${END.repeat(now.cut ? ENDS_CUT : screen.rows)}${pasted(between + text)}` };
+}
+// Whether the box, or what shows of a tall one, ends with that text.
+export function hasComment(text, screen) {
+  const flat = (t) => t.replace(/\s+/g, '');
+  const now = classify(screen);
+  return now.box ? flat(now.box.text).endsWith(flat(text)) : !!now.cut && flat(screen.lines.join('')).includes(flat(text));
+}
+// What came of one once written: { ok }, `unseen` where the box does not show
+// it, or { refused } where something else has the box's place, and may have
+// taken it.
+export function commentCame(text, screen) {
+  if (hasComment(text, screen)) return { ok: true };
+  const { reason } = commentKeys(text, screen);
+  return reason ? { refused: reason } : { ok: true, unseen: true };
+}
+
 // Session identity. Sessions are started with `--session-id <uuid>`, so
 // the transcript's place is known before the first message, and resumed
 // with `--resume <uuid>`. A session that never sent a message has no

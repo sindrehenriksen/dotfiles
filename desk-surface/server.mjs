@@ -1521,6 +1521,44 @@ async function draftOrder(s, what, text = '') {
   return got;
 }
 
+// The comment key's reference, put after what the box of the session on the
+// stage holds, unsent (lib/claude.mjs, commentKeys): { ok }, `unseen` where the
+// box does not show it, or { refused }, also where something else has taken the
+// box's place by then and may have taken the text.
+// Read and written with the terminal's queue held, so what is typed next
+// follows it. A session at work writes all the time, and one write in between
+// has the screen read again.
+const COMMENT_TRIES = 40;
+const COMMENT_SHOWN_MS = 2000;
+function comment(s, text) {
+  if (s.kind !== 'claude' || s.exited) return { refused: 'no Claude Code session runs there' };
+  if (typeof text !== 'string' || !text.trim() || /[\x00-\x1f\x7f-\x9f]/.test(text)) return { refused: 'it is not plain text' };
+  return enqueue(s, async () => {
+    s.acting = true;
+    try {
+      for (let i = 0; ; i++) {
+        if (s.hold || restarting.has(s.id)) return { refused: 'it is restarting' };
+        const screen = i ? await readScreen(s) : await settle(s, 40, 200);
+        const { keys, reason } = claude.commentKeys(text, screen);
+        if (!keys) return { refused: reason };
+        try {
+          await write(s, keys, screen.out);
+          break;
+        } catch (e) {
+          if (!/output since read/.test(e.message)) throw e;
+          if (i >= COMMENT_TRIES) return { refused: 'its screen does not hold still' };
+          await sleep(10);
+        }
+      }
+      s.typedAt = Date.now();
+      for (const until = Date.now() + COMMENT_SHOWN_MS; Date.now() < until; await sleep(20)) if (claude.hasComment(text, await readScreen(s))) return { ok: true };
+      return claude.commentCame(text, await readScreen(s));
+    } finally {
+      s.acting = false;
+    }
+  });
+}
+
 // The draft in a session's box as the session itself hands it over, every
 // row and each folded paste in full: { full, draft, at }, `draft` with its
 // pastes told apart (drafts.whole) when `carry` asks for it, null where that
@@ -2729,6 +2767,13 @@ async function handle(sock, msg) {
         if (!focus) s.typedAt = Date.now();
         await enqueue(s, async () => write(s, await pasteAt(s, msg.data)));
         return reply({});
+      }
+      case 'comment': {
+        const s = get(msg.id);
+        const t = Date.now();
+        const r = await comment(s, msg.text);
+        log('comment', { id: s.id, chars: msg.text?.length, ...r, ms: Date.now() - t });
+        return reply({ result: r });
       }
       case 'act': {
         const s = get(msg.id);
