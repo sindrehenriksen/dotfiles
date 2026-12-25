@@ -828,6 +828,10 @@ test('a split is kept as given, and one that goes no further says so', () => {
   assert.equal(apply(d, { type: 'split', dir: 1, to: 2 }).split, 2);
   assert.equal(apply(d, { type: 'split', dir: 1, to: null }).said, 'the stage is as wide as it goes');
   assert.equal(apply(d, { type: 'split', dir: -1, to: null }).said, 'the cards are as wide as they go');
+  // The one width is both views'.
+  const t = { ...d, view: 'topics' };
+  assert.equal(apply(apply(t, { type: 'split', dir: -1, to: -2 }), { type: 'view' }).split, -2);
+  assert.equal(apply(t, { type: 'split', dir: -1, to: null }).said, 'the topics are as wide as they go');
 });
 
 test('the staged terminal closing gives the stage to place 1, else the lowest place left', () => {
@@ -974,13 +978,10 @@ test('in the topics view a pin on the stage says whose pins are, and the cards v
   assert.equal(pinned.pinNote.what, 'pinned-cards');
 });
 
-test('in the topics view widths and heights stay as they are, and it says so', () => {
+test('in the topics view heights stay as they are, and it says so', () => {
   const tall = press(topics({ typing: 'b', second: 'b' }), 'height', { dir: 1 });
   assert.equal(tall.heights, undefined);
   assert.match(tall.said, /cards view/);
-  const next = press(topics(), 'split', { dir: 1, to: 1 });
-  assert.equal(next.split, undefined);
-  assert.match(next.said, /cards view/);
 });
 
 test('in the topics view a new terminal takes the stage, pinned for the cards view', () => {

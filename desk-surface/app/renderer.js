@@ -16,7 +16,7 @@ const placeAt = (i) => (i === 9 ? 0 : i + 1);
 const idAt = (place) => d.slots[place === 0 ? 9 : place - 1] ?? null;
 let cards = new Map();
 // The stage's size, and each terminal's own where the main process gave it
-// one (a card's, lib/stage.mjs, ptySize): what the page's terminal for it
+// one (a card's, lib/stage.mjs, ptySizes): what the page's terminal for it
 // takes, as its pty does.
 let grid = null;
 let sizes = {};
@@ -347,32 +347,27 @@ function measure() {
   const t = [terms.get(d.stage), ...terms.values()].find((x) => x?.el.offsetWidth);
   if (!t) return;
   const cell = cellSize(t.term);
-  // The topics view's stage is so many columns at most.
+  // The stage is so many columns at most.
   if (cell.width !== cellWidth) {
     cellWidth = cell.width;
-    if (inTopics()) layout();
+    layout();
   }
   const { width, height } = $('stage-room').getBoundingClientRect();
   if (width && height) window.desk.size({ width, height }, cell, d.view ?? 'cards');
 }
 new ResizeObserver(measure).observe($('stage'));
 
-// The stage, the cards and the tile area share the window by
-// lib/layout.mjs, against the screen the window is on, which the window says
-// (the page's own window.screen until it does). Until it has loaded, the
-// style sheet's shares stand.
-let screenWidth = null;
+// The stage, the column beside it and the tile area share the window by
+// lib/layout.mjs. Until it has loaded, the style sheet's shares stand.
 let cellWidth = null;
 let shares = null;
-let topicsShares = null;
 import('../lib/layout.mjs')
-  .then((m) => ((shares = m.layout), (topicsShares = m.topicsLayout), layout()))
+  .then((m) => ((shares = m.layout), layout()))
   .catch((e) => ($('status').textContent = `layout: ${e.message}`));
 function layout() {
   if (!shares) return;
   const main = document.querySelector('main');
-  const size = { width: window.innerWidth, height: window.innerHeight };
-  const l = inTopics() ? topicsShares({ ...size, cell: cellWidth ?? undefined }) : shares({ ...size, screen: screenWidth ?? window.screen.availWidth, split: d.split ?? 0 });
+  const l = shares({ width: window.innerWidth, height: window.innerHeight, cell: cellWidth ?? undefined, split: d.split ?? 0 });
   main.classList.toggle('topics', inTopics());
   main.classList.toggle('wide', !!l.wide);
   main.style.setProperty('--stage-w', `${l.stage}px`);
@@ -380,9 +375,27 @@ function layout() {
   main.style.setProperty('--tiles-h', `${l.tiles}px`);
   main.classList.toggle('no-cards', !l.cards);
   main.classList.toggle('no-tiles', !l.tiles);
-  main.classList.toggle('one-alert', l.alerts === 1);
+  main.classList.toggle('one-alert', inTopics() || l.alerts === 1);
+  if (!inTopics() && l.tiles) main.style.setProperty('--tiles-h', `${Math.max(TILES_LEAST, l.tiles - tallerInTopics(main))}px`);
 }
 window.addEventListener('resize', layout);
+
+// How much higher the stage is in the topics view, which draws the tiles as
+// high as they need: laid out as that view for a moment, never painted. The
+// cards view's tiles give the stage that much, so a change of view resizes no
+// terminal. They keep room for a line and the seats.
+const TILES_LEAST = 64;
+let asTopics = false;
+function tallerInTopics(main) {
+  const as = (topics) => {
+    asTopics = topics;
+    for (const el of [document.body, main]) el.classList.toggle('topics', topics);
+    drawTiles();
+    return $('stage-room').getBoundingClientRect().height;
+  };
+  const there = as(true);
+  return there - as(false);
+}
 
 // The tile area (lib/tiles.mjs, from the server's reads): the dashboard's
 // usage per hour, a box per series, over a box for its health and one for the
@@ -452,7 +465,7 @@ function usageChart(s, url) {
   const then = compared ? `<span class="when">${esc(was.label)}</span><span class="vs">vs</span> ${n(last.earlier)}` : '';
   // What the change is from; in the topics view a narrow box has it in the
   // label instead (topics.css).
-  const from = (where, lead) => (inTopics() ? `<span class="${where} dim">${lead}vs ${esc(was.label)}</span>` : where === 'long' ? `${lead}vs ${esc(was.label)}` : '');
+  const from = (where, lead) => (lowTiles() ? `<span class="${where} dim">${lead}vs ${esc(was.label)}</span>` : where === 'long' ? `${lead}vs ${esc(was.label)}` : '');
   const change = !was ? '' : was.change == null ? 'no comparison' : `${chart.percent(was.change)}${from('long', ' ')}`;
   const figures =
     figure(`<span class="${s.old ? 'some' : 'dim'}">${day}${span(last.hour)}</span>`, last.count, then, compared ? `${was.label}: ${n(last.earlier, 'not known')}` : '') +
@@ -466,16 +479,19 @@ import('../lib/chart.mjs')
   .then((m) => ((chart = m), drawTiles()))
   .catch((e) => ($('status').textContent = `chart: ${e.message}`));
 window.desk.on('tiles', (t) => {
+  const first = !tilesNow;
   tilesNow = t;
   drawTiles();
+  if (first) layout();
 });
 // The topics view's tile area is as high as what is in it, so what a reading
 // lacks keeps its room there: once shown, or while its source is unread.
 const kept = { charts: false, health: false, alerts: false };
 const KEPT_AS = { charts: 'charts', health: 'tile', alerts: 'tile alerts' };
+const lowTiles = () => inTopics() || asTopics;
 const roomFor = (what, html, t, words) => {
   kept[what] = !!t.source && (kept[what] || !!html || !t.data);
-  return html || !inTopics() || !kept[what] ? html : `<div class="${KEPT_AS[what]} dim">${words}</div>`;
+  return html || !lowTiles() || !kept[what] ? html : `<div class="${KEPT_AS[what]} dim">${words}</div>`;
 };
 function drawTiles() {
   if (!chart || !tilesNow) return;
@@ -495,7 +511,7 @@ function drawTiles() {
   const unread = 'the dashboard has not been read yet';
   const nothing = t.source ? unread : 'no dashboard source set · dashboardSource in settings.json';
   // A source that could not be read says why among the warnings instead.
-  const box = inTopics()
+  const box = lowTiles()
     ? roomFor('charts', charts, t, t.data || t.error ? 'no usage in the last reading' : unread) + lines
     : charts || lines ? charts + lines : t.error || note ? '' : `<div class="tile quiet dim">${nothing}</div>`;
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
@@ -508,10 +524,6 @@ function drawTiles() {
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');
   if (a) window.desk.openLink(a.dataset.href, 'tile');
-});
-window.desk.on('screen', (s) => {
-  screenWidth = s.width;
-  layout();
 });
 layout();
 
@@ -1005,7 +1017,7 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
     `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
-    ...(capsSize ? [`<span class="cards-only">${esc(capsSize)}: resize</span>`] : []),
+    ...(capsSize ? [`<span class="cards-only">${esc(capsSize)}: resize</span><span class="topics-only">Caps + Shift + h/s: width</span>`] : []),
     ...(markKey ? [`${esc(markKey)}: 🔔 on / off`] : []),
     ...(reviewKey ? [`${esc(reviewKey)}: suggestions`] : []),
     ...armed,

@@ -111,7 +111,7 @@ A click that brings the window forward from another app also does what it does i
 | Caps + Return | pin the card typed into, so it stays open when the typing leaves, or unpin it. On the stage, open or close the terminal that was there before |
 | Click a card's pin | pin and open the card, or unpin and close it. The card typed into stays open until the typing leaves |
 | Cmd + Return | make the card typed into the second stage, with the whole column to itself; again, from either stage, to end it. On the stage, it takes the card typed into last. From another card, that one takes over. Unpinning it ends it too |
-| Caps + Shift + h, s | move the line between the stage and the cards a step |
+| Caps + Shift + h, s | move the line between the stage and the cards a step. The width is the topics view's too |
 | Caps + Shift + t, n | make the card typed into a step shorter or taller, three steps either way. Kept until the card closes |
 | Cmd + m, then N | move the terminal typed into to place N, swapping with the one there |
 | Drag a card's head onto another card | swap their places. Esc, or letting go elsewhere, leaves them |
@@ -160,7 +160,8 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | Caps + p | the notes' card takes the topics' place while typed into |
 | Caps + h, t, n, s | to and from a card beside the stage; with none, to the next window |
 | Caps + Return | pins a card beside the stage; with none, says pins are for the cards view |
-| Caps + Shift + h, s and t, n | say that widths and heights are for the cards view |
+| Caps + Shift + h, s | move the line between the stage and the topics a step |
+| Caps + Shift + t, n | say that heights are for the cards view |
 | Cmd + t | the new terminal takes the stage |
 | Drag a name on the top line | onto another, to swap their places |
 | Drop files | on the stage or on a name |
@@ -394,7 +395,8 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 **The window**
 
-- The topics view sizes only what it shows: the stage and a card beside it. The other terminals keep their size, so a change of view redraws those shown, and in the cards view also what was staged in the other (`lib/stage.mjs`, `ptySizes`).
+- The stage has the same size in both views, so Cmd + o redraws no session on it. The topics view sets the height, and the cards view's tiles give the stage that much (`app/renderer.js`, `layout`). A window under 600 px high has no tiles to give it from.
+- Only a terminal that is shown is resized: one on the stage or in an open card. The rest take their size when they come into sight (`lib/stage.mjs`, `ptySizes`).
 - The topics view has no card to open, so a key that would open one stages the terminal instead, and typing never goes to a terminal that is not on the screen.
 - Cards stay in place order, and opening one moves none. A terminal is where its number says, whatever runs in it.
 - A card opens only because the owner opened it or is in it. Opening those that run would fill the column with cards nobody is reading.

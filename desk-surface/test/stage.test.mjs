@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead, ptySize, ringSizes, backlog, ptySizes } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ringSizes, backlog, ptySizes } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -38,17 +38,6 @@ test('typing between Cmd + t and the new slot is held for the new slot, in order
   assert.deepEqual(t.end(), ['l', 's\r']);
   assert.equal(t.hold('x'), false);
   assert.deepEqual(t.end(), []);
-});
-
-test("a pty takes its card's size while the card shows its screen, and the stage's on the stage", () => {
-  const grid = { cols: 140, rows: 60 };
-  const card = { cols: 150, rows: 20 };
-  assert.deepEqual(ptySize({ id: 'n', stage: 'a', grid, card }), card);
-  assert.deepEqual(ptySize({ id: 'n', stage: 'n', grid, card }), grid);
-  // A card not measured, or not showing its screen (a session's summary),
-  // keeps the stage's size.
-  assert.deepEqual(ptySize({ id: 'n', stage: 'a', grid, card: null }), grid);
-  assert.equal(ptySize({ id: 'n', stage: 'a', grid: null, card }), null);
 });
 
 test("a ring replays at the sizes it was written at, as far as the server's record of them reaches", () => {
@@ -102,8 +91,8 @@ function ptys(sizes) {
   const terms = () => Object.entries(sizes).map(([id, s]) => ({ id, ...s }));
   return {
     // The ids whose pty changed size.
-    step({ stage, grid, cards = {}, keep = false }) {
-      const { send } = ptySizes({ terms: terms(), stage, grid, cards, keep });
+    step({ stage, grid, cards = {} }) {
+      const { send } = ptySizes({ terms: terms(), stage, grid, cards });
       const changed = Object.entries(send).filter(([id, s]) => s.cols !== sizes[id].cols || s.rows !== sizes[id].rows);
       for (const [id, s] of changed) sizes[id] = s;
       return changed.map(([id]) => id);
@@ -112,31 +101,30 @@ function ptys(sizes) {
   };
 }
 
-test('the topics view resizes the terminal on the stage and leaves the others at their size', () => {
-  const cardsGrid = { cols: 91, rows: 39 };
-  const topicsGrid = { cols: 111, rows: 49 };
+test('a terminal takes its size as it comes into sight, and one that is not shown is left as it is', () => {
+  const grid = { cols: 111, rows: 49 };
+  const wider = { cols: 120, rows: 49 };
+  const old = { cols: 91, rows: 39 };
   const open = { cols: 73, rows: 20 };
-  const p = ptys({ a: cardsGrid, b: cardsGrid, c: open });
-  const topics = (stage, cards) => p.step({ stage, grid: topicsGrid, cards, keep: true });
-  const cards = (stage) => p.step({ stage, grid: cardsGrid, cards: { c: open } });
-  assert.deepEqual(topics('a'), ['a']);
-  // Back and forth: the staged one alone.
-  assert.deepEqual(cards('a'), ['a']);
-  assert.deepEqual(topics('a'), ['a']);
+  const p = ptys({ a: old, b: old, c: old });
+  assert.deepEqual(p.step({ stage: 'a', grid, cards: { c: open } }), ['a', 'c']);
   // Staging takes one resize, the first time, and none back.
-  assert.deepEqual(topics('b'), ['b']);
-  assert.deepEqual(topics('a'), []);
-  assert.deepEqual(topics('b'), []);
-  // A card's size is kept, too, until it is staged.
+  assert.deepEqual(p.step({ stage: 'b', grid, cards: { c: open } }), ['b']);
+  assert.deepEqual(p.step({ stage: 'a', grid, cards: { c: open } }), []);
+  // A card that closes keeps its size until it is staged.
+  assert.deepEqual(p.step({ stage: 'a', grid }), []);
   assert.deepEqual(p.size('c'), open);
-  // The cards view brings those staged meanwhile to its own stage size.
-  assert.deepEqual(cards('b').sort(), ['a', 'b']);
+  // The line moved: the staged one alone.
+  assert.deepEqual(p.step({ stage: 'a', grid: wider }), ['a']);
+  assert.deepEqual(p.step({ stage: 'c', grid: wider }), ['c']);
+  // On the stage its card's size has no say.
+  assert.deepEqual(p.step({ stage: 'c', grid: wider, cards: { c: open } }), []);
 });
 
 test('the page is told what size each terminal has, resized or not', () => {
   const grid = { cols: 111, rows: 49 };
   const terms = [{ id: 'a', cols: 91, rows: 39 }, { id: 'b', cols: 120, rows: 40 }, { id: 'c', cols: 91, rows: 39 }];
-  const r = ptySizes({ terms, stage: 'a', grid, cards: { c: { cols: 73, rows: 20 } }, keep: true });
+  const r = ptySizes({ terms, stage: 'a', grid, cards: { c: { cols: 73, rows: 20 } } });
   assert.deepEqual(r.send, { a: grid, c: { cols: 73, rows: 20 } });
   assert.deepEqual(r.show, { a: grid, b: { cols: 120, rows: 40 }, c: { cols: 73, rows: 20 } });
 });

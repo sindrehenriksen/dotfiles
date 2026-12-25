@@ -4,7 +4,7 @@
 // holder, and it reattaches when started again.
 //
 //   electron app/main.mjs [--dir D] [--size WxH] [--log-keys F] [--pid-file F]
-//   electron app/main.mjs --dir D --shot F.png --size WxH [--screen WxH] [--scale 2] [--wait ms] [--open 2,3] [--live]
+//   electron app/main.mjs --dir D --shot F.png --size WxH [--scale 2] [--wait ms] [--open 2,3] [--live]
 //                         [--press Cmd+KeyM,Digit8,Text:abc,Click:x:y,...] [--gap ms]
 //                         [--after ms] [--frames DIR] [--frame-times MS] [--clipboard ROW] [--copy] [--paste TEXT]
 //   electron app/main.mjs --dir D --shot F.png --placement [--set-bounds x,y,w,h]
@@ -19,8 +19,7 @@
 // the action it made; plain typing and lone modifiers are never logged. The
 // log goes to the file only, never on screen.
 // --shot draws the window at WxH (in CSS px; --scale sets the pixels per
-// px, 1 by default), as on a screen of --screen WxH (the primary screen's
-// by default), saves it and quits. With --placement it
+// px, 1 by default), saves it and quits. With --placement it
 // opens where desk.json says instead and prints where that was; with
 // --set-bounds it then moves there and saves that to desk.json, as a move
 // by hand would. --press first sends
@@ -49,7 +48,7 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
-import { layout, splitStep, topicsLayout } from '../lib/layout.mjs';
+import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { isReport, fit, typeahead, ptySizes, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS, LIMITS, armText, keysOf, lossText, restartStep } from '../lib/restart.mjs';
@@ -306,7 +305,6 @@ function windowMoved() {
   clearTimeout(winTimer);
   winTimer = setTimeout(() => {
     if (!win || win.isDestroyed()) return;
-    sendScreen();
     applySizes('window');
     const bounds = win.getBounds();
     d = { ...d, win: { bounds, display: screen.getDisplayMatching(bounds).id } };
@@ -322,22 +320,6 @@ const topicsFile = feed({ dir, toPage });
 const FILE_EVERY_MS = 1000;
 setInterval(() => d.view === 'topics' && topicsFile.check(), FILE_EVERY_MS);
 ipcMain.on('view', () => act({ type: 'view' }, 'click'));
-
-// The screen the window is on, for the page's layout (app/layout.js); a
-// screenshot run's --screen WxH stands in for it.
-let screenSent = null;
-function screenSize() {
-  const given = typeof opt.screen === 'string' && /^\d+x\d+$/.test(opt.screen) ? opt.screen.split('x').map(Number) : null;
-  return given ? { width: given[0], height: given[1] } : screen.getDisplayMatching(win.getBounds()).workArea;
-}
-function sendScreen() {
-  if (!win || win.isDestroyed()) return;
-  const s = screenSize();
-  const msg = { width: s.width, height: s.height };
-  if (JSON.stringify(msg) === screenSent) return;
-  screenSent = JSON.stringify(msg);
-  toPage('screen', msg);
-}
 
 // Applies a change to the desk and tells the page and, when the stage or a
 // place moved, the server (which keeps card answers off the staged session
@@ -368,9 +350,9 @@ function update(next) {
 // the stage's, or its card's. Every one is sent its size on each change of
 // layout (the window's size, the stage, the cards, a new terminal, a page
 // load), whatever it was last sent, so one resized behind the window's back
-// is put right by the next; the server skips one already at its size. In the
-// topics view one that is not shown is sent none. The page is told the sizes
-// its own terminals take.
+// is put right by the next; the server skips one already at its size. One
+// that is not shown is sent none. The page is told the sizes its own terminals
+// take.
 // A window being dragged to a new size, or a card column settling, resizes
 // once it has held still for a moment (applySoon), not on every frame.
 let sizing = Promise.resolve();
@@ -392,7 +374,7 @@ async function sizeNow(why) {
     // The size it was last sent, which the cards may not show yet.
     return [{ id, ...(applied.get(id) ?? { cols: c.cols, rows: c.rows }) }];
   });
-  const { send, show } = ptySizes({ terms, stage: d.stage, grid, cards: cardGrids, keep: d.view === 'topics' });
+  const { send, show } = ptySizes({ terms, stage: d.stage, grid, cards: cardGrids });
   for (const [id, size] of Object.entries(show)) applied.set(id, size);
   const sized = Object.entries(send);
   // The page's terminals take their sizes first, so what a program draws
@@ -739,8 +721,8 @@ function reviewKey() {
 //   { key: 'open' }      Caps + Return: pin or unpin the card typed into
 //                        (lib/desk.mjs, keepOpen)
 //   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
-//                        and the cards a step west or east (lib/layout.mjs);
-//                        the topics view says its widths stay
+//                        and the column beside it a step west or east
+//                        (lib/layout.mjs), in both views
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
 //                        less or more height (lib/desk.mjs, height)
 //   { key: 'bell' }      Caps + b: the 🔔 on the terminal typed in put on by hand,
@@ -792,8 +774,7 @@ function capsKey(m) {
   }
   if (m?.key === 'split' && (m.dir === 'west' || m.dir === 'east')) {
     const dir = m.dir === 'east' ? 1 : -1;
-    const { width, height } = win && !win.isDestroyed() ? win.getContentBounds() : { width: 0, height: 0 };
-    act({ type: 'split', dir, to: splitStep({ width, height, screen: win ? screenSize().width : width }, d.split ?? 0, dir) }, 'caps');
+    act({ type: 'split', dir, to: splitStep(shared(), d.split ?? 0, dir) }, 'caps');
     return { ok: true, done: true };
   }
   if (m?.key === 'height' && (m.dir === 'north' || m.dir === 'south')) {
@@ -808,14 +789,14 @@ function capsKey(m) {
   return { ok: false, error: `unknown key ${JSON.stringify(m?.key)}` };
 }
 
-// Whether the window shows the card column (lib/layout.mjs), as the page
-// lays it out.
-function columnShown() {
-  if (!win || win.isDestroyed()) return true;
+// What the page shares out between the stage and the column beside it
+// (lib/layout.mjs), and whether there is such a column.
+let cellWidth;
+function shared() {
   const { width, height } = win.getContentBounds();
-  if (d.view === 'topics') return topicsLayout({ width, height }).cards > 0;
-  return layout({ width, height, screen: screenSize().width, split: d.split }).cards > 0;
+  return { width, height, cell: cellWidth };
 }
+const columnShown = () => !win || win.isDestroyed() || layout(shared()).cards > 0;
 
 // Cmd + t: a new terminal, a shell in the typed-in terminal's folder, in
 // the first empty place, opened as a card typed into once the next poll
@@ -1161,10 +1142,11 @@ ipcMain.on('page-hello', (_e, m) => {
   checkCode().catch((e) => logError('code-check-error', e));
 });
 
-// The stage's size: every pty not shown in its card takes it, so a session
-// comes on the stage without a redraw at a new width.
+// The stage's size, which a session takes as it comes there (lib/stage.mjs,
+// ptySizes).
 ipcMain.on('size', (_e, { box, cell, view }) => {
   grid = fit(box, cell);
+  cellWidth = cell.width;
   gridView = view ?? d.view;
   applySoon('stage');
 });
@@ -1377,8 +1359,6 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     sendLook();
     tilesSeen = null;
-    screenSent = null;
-    sendScreen();
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
     topicsFile.loaded();
@@ -1720,7 +1700,6 @@ app.whenReady().then(async () => {
     setTimeout(reattach, 1000);
   }
   createWindow();
-  screen.on('display-metrics-changed', sendScreen);
   win.webContents.once('did-finish-load', async () => {
     if (noServer && !server) toPage('status', `no server: ${noServer}`);
     await poll();

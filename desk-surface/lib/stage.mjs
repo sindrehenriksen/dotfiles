@@ -31,36 +31,24 @@ export function fit(box, cell) {
 // fills it from the top rather than showing the stage's screen re-flowed,
 // and a session's screen shows whole: any terminal while its card is open
 // (lib/desk.mjs, isOpen). The page measures a card only while it is open
-// (app/renderer.js, measureCards), so a measured card is one that is; a
-// closed card's pty keeps the stage's size, ready to be staged without a
-// redraw. On the stage, and without a measured card, it is the stage's
-// size.
+// (app/renderer.js, measureCards), so a measured card is one that is. The
+// one on the stage has the stage's size. One shown in neither place is sent
+// nothing and stays as it is: a resize disturbs what runs there, and it takes
+// its size when it comes into sight.
 //
-//   grid     the stage's { cols, rows }
-//   card     its card's { cols, rows } as the page measured them, or null
-export function ptySize({ id, stage, grid, card }) {
-  if (!grid) return null;
-  return id === stage || !card ? grid : card;
-}
-
-// What each running terminal's pty is sent (`send`, by id), and the size the
-// page's terminal for it takes (`show`). With `keep` (the topics view, which
-// shows no closed cards), a terminal neither on the stage nor in a shown card
-// is sent nothing and stays as it is: a resize disturbs what runs there, and
-// it takes the stage's size when it is staged.
+// `send`: what each pty is sent, by id; `show`: the size the page's terminal
+// for it takes.
 //
 //   terms    the running terminals, each { id, cols, rows } as its pty is now
+//   grid     the stage's { cols, rows }
 //   cards    { id: { cols, rows } } of the cards shown, as the page measured
-export function ptySizes({ terms, stage, grid, cards, keep = false }) {
+export function ptySizes({ terms, stage, grid, cards }) {
   const send = {};
   const show = {};
   for (const { id, cols, rows } of terms) {
-    const card = cards[id] ?? null;
-    if (keep && id !== stage && !card) show[id] = { cols, rows };
-    else {
-      const size = ptySize({ id, stage, grid, card });
-      if (size) send[id] = show[id] = size;
-    }
+    const size = id === stage ? grid : cards[id];
+    if (size) send[id] = size;
+    show[id] = size ?? { cols, rows };
   }
   return { send, show };
 }

@@ -66,7 +66,8 @@
 //                               while it was not typed into, said on its
 //                               card until it is typed into or staged
 //     split: n                  steps the line between the stage and the
-//                               cards has moved, positive for a wider stage
+//                               column beside it has moved in both views,
+//                               positive for a wider stage
 //                               (lib/layout.mjs); saved
 //     heights: { id: n }        steps a card's height has been given, more
 //                               or less than its share (Caps + Shift + t/n);
@@ -695,8 +696,7 @@ export function apply(d, a) {
         return { ...rest, view, stage: was.typing, typing: null, fromCard: { stage: was.stage, card: was.typing } };
       }
       case 'split':
-        if (was.view === 'topics') return { ...was, said: 'the topics view keeps its widths: Caps + Shift + h, s move the line in the cards view' };
-        return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
+        return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : `the ${was.view === 'topics' ? 'topics' : 'cards'} are as wide as they go` } : { ...was, split: a.to };
       case 'height':
         return height(was, a.dir);
       case 'cancel':

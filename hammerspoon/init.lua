@@ -1683,7 +1683,7 @@ end
 
 -- Caps + h/t/n/s: the typing that way inside the desk, else (another app in
 -- front, the desk's edge, no answer) the window focus. With Shift, inside
--- the desk: h/s move the line between its stage and its cards, t/n give
+-- the desk: h/s move the line between its stage and what is beside it, t/n give
 -- the card typed into less or more height, and nothing falls through.
 -- Outside it, Shift changes nothing, as before.
 function DeskKeys.go(dir, focus_window, mods)

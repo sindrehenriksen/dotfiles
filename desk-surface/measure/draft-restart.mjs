@@ -401,7 +401,7 @@ const parts = {
           await sleep(400);
         }
       })();
-      const { stdout } = await promisify(execFile)(path.join(ROOT, 'node_modules', '.bin', 'electron'), [path.join(ROOT, 'app', 'main.mjs'), '--dir', stateDir, '--shot', path.join(ev.dir, name), '--size', '1500x900', '--screen', '1500x900', '--wait', '5000', '--frame-times', '500', ...more], { timeout: 240000 }).finally(() => (up = false));
+      const { stdout } = await promisify(execFile)(path.join(ROOT, 'node_modules', '.bin', 'electron'), [path.join(ROOT, 'app', 'main.mjs'), '--dir', stateDir, '--shot', path.join(ev.dir, name), '--size', '1500x900', '--wait', '5000', '--frame-times', '500', ...more], { timeout: 240000 }).finally(() => (up = false));
       await trusting;
       holder.close();
       return JSON.parse(stdout.trim().split('\n').at(-1));
