@@ -20,9 +20,11 @@ command -v jq > /dev/null 2>&1 || { echo "register-mcp: jq is not installed, ski
 # idle minutes.
 # On macOS it runs Playwright's own Chrome for Testing, never Google Chrome
 # (the browser skill has why). The path pins the browser revision this
-# version's playwright expects (1259 for 0.0.87): bump both together, and
+# version's playwright expects (1259 for 0.0.88): bump both together, and
 # install the browser with the playwright the MCP ships:
-#   npx -y playwright@1.66.0-alpha-2026-12-10 install chromium
+#   PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y playwright@1.67.0-alpha-2026-12-17 install chromium
+# Without that variable, a Playwright install can delete browsers other
+# versions use, this one included.
 # On Linux it runs the installed Google Chrome: Ubuntu's AppArmor denies a
 # downloaded Chrome its sandbox, so Chrome for Testing does not start there.
 case "$(uname)" in
@@ -33,7 +35,7 @@ case "$(uname)" in
 		exit 0
 		;;
 esac
-playwright_args=(-y @playwright/mcp@0.0.87 --headless --executable-path "$chrome" --idle-timeout 600000)
+playwright_args=(-y @playwright/mcp@0.0.88 --headless --executable-path "$chrome" --idle-timeout 600000)
 
 dirs=("$@")
 if [ "${#dirs[@]}" -eq 0 ]; then
