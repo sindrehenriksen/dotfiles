@@ -545,7 +545,8 @@ async function recipe(s, kind, params) {
 }
 
 function sessionInfo(s) {
-  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells, cols: s.term.cols, rows: s.term.rows };
+  // `held`: typing to it is dropped now (`hold`).
+  return { id: s.id, pid: s.meta.pid, cwd: s.meta.cwd, exited: s.exited, startedAt: s.meta.startedAt, bells: s.bells, cols: s.term.cols, rows: s.term.rows, held: !!s.hold };
 }
 
 // A session's name from its transcript (lib/claude.mjs,

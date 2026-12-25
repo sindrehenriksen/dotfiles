@@ -957,8 +957,8 @@ async function restartFocused() {
   const mine = restartArm;
   const { id, name, losses } = mine;
   restartArm = null;
-  // Said until it is back, since nothing typed reaches it meanwhile.
-  const restarting = { name };
+  // Said until it is back.
+  const restarting = { id, name };
   update({ ...d, restarting, said: null });
   const t0 = Date.now();
   try {

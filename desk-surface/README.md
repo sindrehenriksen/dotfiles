@@ -224,7 +224,7 @@ Cmd + r, r, or `node cli.mjs restart --id <desk id>`, moves a session onto a new
 
 The first press lists everything a restart would lose now: a turn in progress, a question it waits at, queued messages, subagents, background shells, wakeups, and parts of the draft. If something new would be lost by the time it is confirmed, it asks again. The command refuses with the same list, and `--force` goes ahead. After a restart in the middle of a turn, the session goes on from its last finished step.
 
-A session is refused outright when nothing could resume it: one started with a flag a resume cannot carry, or without the `claude` function. What is typed during a restart is dropped, and the desk says so until the session is back.
+A session is refused outright when nothing could resume it: one started with a flag a resume cannot carry, or without the `claude` function. What is typed is dropped from when the restart ends the old `claude`, some seconds in, until the session is back, and the desk says so meanwhile.
 
 **On its own.** A card says `restart for <version>` when a restart would bring in a new Claude Code or another account. Such a session restarts by itself after an hour at its prompt, if it is off the stage, has not been typed into, and would lose nothing. This happens to one session at a time, and to the same one at most every six hours. The card says so for an hour or until the next turn.
 
