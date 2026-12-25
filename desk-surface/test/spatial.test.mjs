@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { empty, place } from '../lib/desk.mjs';
-import { goTarget } from '../lib/spatial.mjs';
+import { goTarget, LIST } from '../lib/spatial.mjs';
 
 // Place 1 holds 'a' on the stage; the cards are b, c, d.
 const desk = (over = {}) => ({ ...place(empty(), ['a', 'b', 'c', 'd']), ...over });
@@ -57,4 +57,19 @@ test('in the topics view only a card that is shown can be gone to', () => {
   assert.equal(goTarget(desk({ view: 'topics', second: 'c' }), 'east', { last: 'b' }), 'c');
   assert.equal(goTarget(desk({ view: 'topics', second: 'c', typing: 'c' }), 'west'), 'a');
   assert.equal(goTarget(desk({ view: 'topics', second: 'c', typing: 'c' }), 'south'), null);
+});
+
+test('in the topics view with nothing beside the stage, east goes into the list, while it has a row', () => {
+  const topics = (over) => desk({ view: 'topics', ...over });
+  assert.equal(goTarget(topics(), 'east', { list: true }), LIST);
+  assert.equal(goTarget(topics(), 'east', { list: false }), null);
+  assert.equal(goTarget(topics({ second: 'c' }), 'east', { list: true }), 'c');
+  // One beside the stage that takes no typing has the list's place all the same.
+  assert.equal(goTarget(topics({ second: 'c' }), 'east', { list: true, skip: ['c'] }), null);
+  assert.equal(goTarget(desk(), 'east', { list: true, skip: ['b', 'c', 'd'] }), null);
+});
+
+test('from the list, west is the stage, east an edge, and north and south its rows', () => {
+  const at = (dir) => goTarget(desk({ view: 'topics', list: true }), dir, { list: true });
+  assert.deepEqual([at('west'), at('east'), at('north'), at('south')], ['a', null, LIST, LIST]);
 });

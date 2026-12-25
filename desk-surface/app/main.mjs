@@ -45,11 +45,13 @@ import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
+import { action, chord, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
-import { goTarget, DIRS } from '../lib/spatial.mjs';
+import { goTarget, DIRS, LIST } from '../lib/spatial.mjs';
+import { noComment } from '../lib/topics.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
+import { listTyping, G_MS, STILL_MS } from '../lib/list.mjs';
 import { isReport, fit, typeahead, ptySizes, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS, LIMITS, armText, keysOf, lossText, restartStep } from '../lib/restart.mjs';
 import { logger, logFile, pageNote } from '../lib/log.mjs';
@@ -271,6 +273,9 @@ let watching = false;
 // go where they were typed.
 const LEFT_MS = 500;
 const leftAt = new Map();
+// The stage the topics' list was last left from, where leaving it put another
+// terminal there, with that one and when.
+let leftList = null;
 let grid = null;
 // The view the page measured that stage in: no pty takes a size until the page
 // has measured the stage of the view shown.
@@ -326,6 +331,8 @@ ipcMain.on('view', () => act({ type: 'view' }, 'click'));
 // and each session's place in the restore file).
 function update(next) {
   const was = d;
+  if (next.list && !desk.listable(next)) next = { ...next, list: false };
+  if (next.stray && !next.list) next = { ...next, stray: null };
   // When a pin was said, so the page shows it over its card for a moment.
   if (next.pinNote && next.pinNote !== was.pinNote) next = { ...next, pinNoteAt: Date.now() };
   d = desk.unmark(desk.remember(was, next.armed ? next : { ...next, armedText: null, armedAgain: false }), { focused: isFocused() });
@@ -333,6 +340,12 @@ function update(next) {
   toPage('desk', d);
   marks();
   for (const id of [was.typing, was.stage]) if (id != null && id !== d.typing && id !== d.stage) leftAt.set(id, Date.now());
+  if (was.list && !d.list) {
+    const to = desk.focusedId(d);
+    leftList = to === was.stage ? null : { stage: was.stage, to, at: Date.now() };
+    clearTimeout(goTimer);
+    hand.leave(Date.now());
+  }
   if (d.typing !== was.typing) typingChanged(was.typing);
   if (d.second !== was.second) {
     log('second-stage', { id: d.second, from: was.second });
@@ -566,7 +579,7 @@ async function poll() {
 
 function logKey(input, a) {
   if (!opt['log-keys'] || input.type !== 'keyDown') return;
-  if (!(input.control || input.alt || input.meta || input.code === 'Tab' || (a && !a.pass))) return;
+  if (!(input.control || input.alt || input.meta || input.code === 'Tab' || (a && !a.pass && a.type !== 'list'))) return;
   const name = chord(input);
   if (!name) return;
   const { type, code, key, control, alt, shift, meta, isAutoRepeat } = input;
@@ -580,12 +593,115 @@ function onInput(event, input) {
     typedAt = Date.now();
     updateLine();
   }
-  const a = action(input, { moving: d.moving, armed: d.armed });
+  // The key that left the topics' list, held or pressed again.
+  if (input.type === 'keyDown' && !d.list && chord(input) && hand.again(input, Date.now())) return event.preventDefault();
+  let a = action(input, { moving: d.moving, armed: d.armed, list: !!d.list });
+  if (d.list && a && a.type !== 'list' && a.type !== 'none') {
+    // A chord of the window's among keys gone astray is one of them.
+    if (hand.straying(Date.now())) a = { type: 'list', key: null };
+    else hand.reset();
+  }
   if (a && !a.pass) event.preventDefault();
   // The page never sees an Esc taken here, and may have a drag to end.
   if (a?.type === 'cancel' && !a.pass) toPage('esc');
-  if (a && a.type !== 'none') act(a);
+  if (a?.type === 'list') listKey(a.key, input);
+  else if (a && a.type !== 'none') act(a);
   logKey(input, a);
+}
+
+// The topics' list while it has the typing (lib/desk.mjs, list): its keys
+// come here, so none reaches a terminal, and go to the page, which holds the
+// marked row (app/topics.js). `listRows`: how many the page has to mark; with
+// none left the list keeps the typing all the same, since a hand on its keys
+// would otherwise go on in a terminal. What each press comes to is
+// lib/list.mjs's.
+//
+// A key that acts there may end with the typing in a terminal, so the keys
+// after it wait for the page to say what it came to (`listWaits`): for the
+// list again, or typed where the typing then is.
+const LIST_WAITS_MS = 1000;
+const LIST_MOVES = new Set(['down', 'up', 'halfdown', 'halfup', 'first', 'last']);
+const STRAY = 'your typing is in the topics · Esc goes back';
+const hand = listTyping();
+let listRows = 0;
+let listWaits = null;
+let goTimer = null;
+let strayTimer = null;
+function listKey(key, input = null) {
+  if (listWaits) return void listWaits.keys.push([key, input]);
+  clearTimeout(goTimer);
+  const does = hand.press({ key, code: input?.code, types: !!input && typedText(input) != null, held: !!input?.isAutoRepeat, empty: !listRows }, Date.now());
+  if (does === 'stray') return stray();
+  if (does === 'wait') goTimer = setTimeout(() => hand.due() && toList('go'), G_MS);
+  else if (does === 'leave' || does === 'out') act({ type: 'untype' }, 'list');
+  else if (does != null) toList(does);
+}
+function toList(key) {
+  // What was said gives the keys their line back.
+  if (d.said) update({ ...d, said: null });
+  toPage('list', { key });
+  if (LIST_MOVES.has(key)) return;
+  log('list-key', { key });
+  listWaits = { keys: [], timer: setTimeout(() => listDone({}), LIST_WAITS_MS) };
+}
+// Said for as long as such keys keep coming.
+function stray() {
+  clearTimeout(strayTimer);
+  strayTimer = setTimeout(() => d.stray && update({ ...d, stray: null }), STILL_MS);
+  if (!d.stray) update({ ...d, stray: STRAY });
+}
+function listDone({ say: words, comment: text, refused }) {
+  if (!listWaits) return;
+  const { keys, timer } = listWaits;
+  clearTimeout(timer);
+  listWaits = null;
+  if (typeof words === 'string') say(words);
+  if (refused) hand.refused(Date.now());
+  if (typeof text === 'string' && d.list) comment(text);
+  if (d.list) hand.stayed();
+  for (const [key, input] of keys) {
+    if (d.list) listKey(key, input);
+    else if (input && !hand.again(input, Date.now())) {
+      const data = typedText(input);
+      if (data) typedInto(desk.focusedId(d), data);
+    }
+  }
+}
+ipcMain.on('list', (_e, m) => {
+  if (Number.isInteger(m?.rows)) listRows = m.rows;
+  if (m?.enter && !d.list && listRows) update(desk.apply(d, { type: 'list' }));
+  if (m?.done) listDone(m);
+});
+
+// The comment key: a reference to the marked row into the prompt box of the
+// session on the stage (server.mjs, comment), and the typing with it. What is
+// typed until it is there waits, and goes in after it. Where it could not be
+// put, that typing goes nowhere, nor what follows it: what took the prompt's
+// place could act on it, and so could the list.
+let commenting = null;
+async function comment(text) {
+  const id = d.stage;
+  const refuse = (why) => {
+    say(`no comment put in: ${why}`);
+    hand.refused(Date.now());
+  };
+  const no = noComment(lastCards.find((c) => c.id === id)) ?? (server && watching ? null : 'the server is away');
+  if (no) return refuse(no);
+  act({ type: 'untype' }, 'list');
+  commenting = { id, typed: typeahead() };
+  commenting.typed.start();
+  const r = await server.request({ op: 'comment', id, text }).catch((e) => ({ ok: false, error: e.message }));
+  const typed = commenting.typed.end();
+  commenting = null;
+  const why = r.ok ? r.result.refused : /unknown op/.test(r.error) ? 'the server is older than this window; Cmd + u, then u, brings it up to date' : r.error;
+  if (!why) {
+    for (const data of typed) deliver(id, data);
+    return;
+  }
+  if (typed.length) dropped(id, typed.join(''), 'no comment put in');
+  if (d.stage === id && d.typing == null) act({ type: 'list' }, 'list');
+  refuse(`${why}${typed.length ? '. What you typed after it is lost' : ''}`);
+  if (typed.length && d.list) stray();
 }
 
 // The terminals that cannot take typing (ended, gone with the holder, not
@@ -715,7 +831,8 @@ function reviewKey() {
 // Caps + h/t/n/s moving the window focus, and a typed key that nobody took
 // would reach the terminal instead.
 //
-//   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs);
+//   { key: 'go', dir }   Caps + h/t/n/s: the typing that way (lib/spatial.mjs),
+//                        in the topics' list the mark up and down;
 //                        { edge: true } where nothing lies that way, and
 //                        Hammerspoon moves the window focus instead
 //   { key: 'open' }      Caps + Return: pin or unpin the card typed into
@@ -761,15 +878,20 @@ async function listenKeys() {
 
 function capsKey(m) {
   if (m?.pid != null && m.pid !== process.pid) return { ok: true, edge: true, why: 'another window' };
+  // A chord ends typing gone astray in the topics' list, and is no key of its.
+  hand.reset();
+  if (d.stray) update({ ...d, stray: null });
   if (m?.key === 'review') {
     reviewKey();
     return { ok: true, done: true };
   }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
-    const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown() });
-    log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
+    const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown(), list: listRows > 0 });
+    log('caps-go', { dir: m.dir, from: d.list ? 'list' : (d.typing ?? 'stage'), to: target == null ? null : target === LIST ? 'list' : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
-    act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
+    if (target === LIST && d.list) listKey(m.dir === 'south' ? 'down' : 'up');
+    else if (target === LIST) act({ type: 'list' }, 'caps');
+    else act(target === d.stage ? { type: 'untype' } : { type: 'type', place: desk.placeOfId(d, target) }, 'caps');
     return { ok: true, done: true };
   }
   if (m?.key === 'split' && (m.dir === 'west' || m.dir === 'east')) {
@@ -1083,12 +1205,24 @@ function deliver(id, data) {
 }
 
 ipcMain.on('input', (_e, { id, data }) => {
+  // Typed once the list had been left, while the page still had the stage it
+  // was left from: for where the typing is now.
+  if (leftList && id === leftList.stage && Date.now() - leftList.at < LEFT_MS && !FOCUS.test(data) && !isMouseReport(data)) id = leftList.to;
+  typedInto(id, data);
+});
+function typedInto(id, data) {
   // Only the staged session and the one whose card is typed into take
   // typing; the other terminals only replay.
   if (isReport(data)) return;
   const focus = FOCUS.test(data);
   const mouse = isMouseReport(data);
-  if (!focus && !mouse && ahead.hold(data)) return;
+  // On its way through the page as a comment was refused, whose words it is of.
+  if (!focus && !mouse && d.list && hand.straying(Date.now())) {
+    hand.refused(Date.now());
+    stray();
+    return dropped(id, data, 'no comment put in');
+  }
+  if (!focus && !mouse && (ahead.hold(data) || (commenting?.id === id && commenting.typed.hold(data)))) return;
   const target = id === d.stage || id === d.typing;
   if (!target && !focus && !(justLeft(id) && !mouse)) {
     if (!mouse) say(`typing to ${lastCards.find((x) => x.id === id)?.name || id} went nowhere: it is no longer typed into`);
@@ -1112,7 +1246,7 @@ ipcMain.on('input', (_e, { id, data }) => {
   if (!target) log('keys-late', { id, chars: data.length });
   if (focus) return send(id, data);
   deliver(id, data);
-});
+}
 
 // The card level with the stage's middle as the page lays the column out,
 // which Caps + s from the stage types into when no card was typed into
@@ -1360,6 +1494,7 @@ function createWindow() {
     sendLook();
     tilesSeen = null;
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
+    listRows = 0;
     toPage('desk', d);
     topicsFile.loaded();
     shownLine = null;
@@ -1404,8 +1539,8 @@ function checkPlaced() {
 const KEY_OF_CODE = { Minus: '-', Equal: '=', Escape: 'Escape', Tab: 'Tab', Backquote: '`', Enter: 'Return', Semicolon: ';', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right' };
 async function press(spec) {
   // Caps:key, a Caps chord as Hammerspoon sends it on window.sock (capsKey):
-  // Caps:review, Caps:bell, Caps:open.
-  if (spec.startsWith('Caps:')) return void capsKey({ key: spec.slice(5) });
+  // Caps:review, Caps:bell, Caps:open, and Caps:go:east.
+  if (spec.startsWith('Caps:')) return void capsKey({ key: spec.split(':')[1], dir: spec.split(':')[2] });
   // Drop:x:y:path|path, files dragged in from outside and dropped there,
   // through the DevTools protocol, which gives the page real files.
   if (spec.startsWith('Drop:')) {

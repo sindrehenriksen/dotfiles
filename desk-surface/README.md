@@ -158,14 +158,28 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | Ctrl + Tab, Ctrl + Shift + Tab | stage the next or previous place. With a card beside the stage, go round the stage and the cards |
 | Cmd + Return | put the terminal staged before this one beside the stage, as the second stage, in the topics' place; again to end it |
 | Caps + p | the notes' card takes the topics' place while typed into |
-| Caps + h, t, n, s | to and from a card beside the stage; with none, to the next window |
+| Caps + s, Caps + h | from the stage into the topics' list, on the row marked last, and back. With a card beside the stage, to and from that. From the list, Caps + s goes to the next window |
 | Caps + Return | pins a card beside the stage; with none, says pins are for the cards view |
-| Caps + Shift + h, s | move the line between the stage and the topics a step |
+| Caps + Shift + h, s | move the line between the stage and the topics a step. The stage is at most 150 columns wide, which it has from the start on a big screen, so there it only gets narrower |
 | Caps + Shift + t, n | say that heights are for the cards view |
 | Cmd + t | the new terminal takes the stage |
 | Drag a name on the top line | onto another, to swap their places |
 | Drop files | on the stage or on a name |
 | Cmd + Shift + s | a match in a terminal that is off the stage stages it |
+
+**In the topics' list**, while it has the typing, no key reaches a terminal. A line under the list names the keys that work on the marked row.
+
+| Keys | What they do |
+| --- | --- |
+| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, the topics and their parts, then the others. An open topic's parts come after its name |
+| gg, Shift + g | mark the first row or the last |
+| Ctrl + d, u | move half of what the list shows, down or up |
+| Return | what a click there does: open or close a topic, open a part's link, or go to its session when it has no link; on a question, go to the session that asks |
+| g | go to the row's session, or the topic's. Of several, the first that asks, else the first. It waits 0.3 s, since a word can begin with it |
+| c | write a comment: put what the row is about (its title and topic, its state, its session or source, its link or key) in the prompt of the session on the stage, after any draft there, and type on from it. Nothing is sent. It works in Claude Code at its prompt, at work or not, and else says why |
+| Caps + h, Esc, Tab, a click on the stage | back to the stage. The other keys that go to a terminal, or to a search, leave the list too |
+
+A sentence typed there by mistake does nothing. From the first letter that is no key of the list, or once a comment was refused, only Esc and the Caps chords work until the typing has stopped for 0.7 s, and the line under the list says so. The Esc or Return that left the list, held or pressed again within a second, does not reach the terminal. A list left with no rows keeps the typing until Esc.
 
 Closing a card returns the typing to the stage, or to whichever of the two stages had it last. Closing the staged terminal puts place 1's on the stage, or the lowest place left when that is the one closing.
 
@@ -334,8 +348,9 @@ The default view. Over the stage, one line has every terminal with its place: a 
 - What is for the owner has a line each, the soonest deadline first, with the deadline, the advice where it is a yes or a no, with its condition (all advice on a big screen), and where it lives: its session's place, its link's site, or both.
 - The other topics are names with a mark per part: a triangle for what moves, a diamond for what waits, a red dash for what stopped. A click on a name opens every part, live ones included.
 - A click on a part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. A changed file does not move what is being read or close an open topic.
+- Caps + s takes the typing into the list, to do all of this by keys ("Keys").
 
-**What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics nothing there moves: a change waits until it leaves, or has lain still for half a minute. With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.
+**What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics, or a row is marked with the keys, nothing there moves: a change waits until the pointer or the typing leaves, or has been still for a while (half a minute for the pointer, ten seconds for the keys). With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.
 
 **Over the stage's first rows** stand the questions a key asks (Cmd + r, Cmd + u, Cmd + m) and the line about stopped or restored terminals. Nothing that lies over the stage resizes it. Notes that ask nothing stand at the end of the top line.
 
@@ -395,7 +410,7 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 **The window**
 
-- The stage has the same size in both views, so Cmd + o redraws no session on it. The topics view sets the height, and the cards view's tiles give the stage that much (`app/renderer.js`, `layout`). A window under 600 px high has no tiles to give it from.
+- The stage has the same size in both views, so Cmd + o redraws no session on it. The topics view sets the height, and the cards view's tiles give the stage that much (`app/renderer.js`, `layout`). With no tiles, as in a window under 600 px high, there is nothing to give it from.
 - Only a terminal that is shown is resized: one on the stage or in an open card. The rest take their size when they come into sight (`lib/stage.mjs`, `ptySizes`).
 - The topics view has no card to open, so a key that would open one stages the terminal instead, and typing never goes to a terminal that is not on the screen.
 - Cards stay in place order, and opening one moves none. A terminal is where its number says, whatever runs in it.
@@ -411,6 +426,8 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 - The window's own keys are mostly Cmd chords, because no program in a terminal sees Cmd.
 - Caps chords reach the window over a socket. Typed at it, a chord the window did not take would end up in the terminal, and Caps + h/t/n/s must still move the window focus when the window does not answer (`app/main.mjs`, `capsKey`).
+- The topics' list takes its keys in the window's process, before the page, so no key pressed there can reach a terminal while the page is busy. One pressed right after Return, g or c waits for what that came to (`app/main.mjs`, `listKey`). What tells typing from its keys is in `lib/list.mjs`.
+- c types `o` and Delete before it goes to the draft's end: that puts Claude Code's prompt in insert mode from either of its vim modes, and the mode its status line shows lags behind (`lib/claude.mjs`, `commentKeys`).
 - r is pressed by habit, so it never costs work: a restart that loses something takes Cmd + r again.
 - Shift + Return and Esc are sent to Claude Code as Ghostty sends them. Plain Return would submit, and a plain Esc with a key right after it reads as Alt (`lib/input.mjs`).
 

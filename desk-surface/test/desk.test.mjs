@@ -832,6 +832,7 @@ test('a split is kept as given, and one that goes no further says so', () => {
   const t = { ...d, view: 'topics' };
   assert.equal(apply(apply(t, { type: 'split', dir: -1, to: -2 }), { type: 'view' }).split, -2);
   assert.equal(apply(t, { type: 'split', dir: -1, to: null }).said, 'the topics are as wide as they go');
+  assert.equal(apply({ ...t, second: t.slots.find((id) => id != null && id !== t.stage) }, { type: 'split', dir: -1, to: null }).said, 'the second stage is as wide as it goes');
 });
 
 test('the staged terminal closing gives the stage to place 1, else the lowest place left', () => {
@@ -987,4 +988,15 @@ test('in the topics view heights stay as they are, and it says so', () => {
 test('in the topics view a new terminal takes the stage, pinned for the cards view', () => {
   const next = arrived(topics({ typing: 'c', second: 'c' }), 'd');
   assert.deepEqual([next.stage, next.typing, next.second, next.open], ['d', null, 'c', ['d']]);
+});
+
+test('the topics\' list takes the typing where it is shown, and gives it up to anything that goes to a terminal', () => {
+  const d = press(topics(), 'list');
+  assert.equal(d.list, true);
+  for (const [type, more] of [['untype'], ['focus', { place: 1 }], ['focus', { place: 3 }], ['cycle', { dir: 1 }], ['view'], ['second', { last: 'b' }], ['swap'], ['move'], ['arm', { what: 'restart' }], ['new']]) assert.equal(press(d, type, more).list, false, type);
+  assert.equal(stageId(d, 'b').list, false);
+  // What only changes how the desk looks leaves it there.
+  for (const [type, more] of [['split', { dir: -1, to: -1 }], ['height', { dir: 1 }], ['strip'], ['mark']]) assert.equal(press(d, type, more).list, true, type);
+  assert.equal(press(topics({ second: 'b' }), 'list').list, false);
+  assert.equal(press(topics({ view: 'cards' }), 'list').list, false);
 });

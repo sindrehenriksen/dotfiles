@@ -26,6 +26,13 @@
 //                               ended
 //                               (toggleSecond, an unpin) or its terminal is
 //                               gone; never the staged one; saved
+//     stray: str | null         what the list says while keys that are no use
+//                               there are typed at it (lib/list.mjs)
+//     list: bool                the topics' list has the typing: its keys mark
+//                               a row there and act on it, and no key reaches
+//                               a terminal (lib/keys.mjs, action); ended by
+//                               anything that goes to a terminal, and where
+//                               the list is not shown (listable); not saved
 //     onSecond: bool            of the two stages, the second one had the
 //                               typing last (remember), and has it again
 //                               when another card typed into goes
@@ -449,6 +456,16 @@ export function panelCards(d) {
   return d.view === 'topics' ? [...new Set([secondOf(d), d.typing].filter((id) => id != null))] : null;
 }
 
+// What a line that goes no further west says of the column beside the stage.
+function beside(d) {
+  if (secondOf(d) != null) return 'the second stage is as wide as it goes';
+  const n = d.view === 'topics' ? panelCards(d).length : 2;
+  return n === 1 ? 'the card is as wide as it goes' : `the ${n ? 'cards' : 'topics'} are as wide as they go`;
+}
+
+// Whether the topics' list is there to be typed into: nothing has its place.
+export const listable = (d) => d.view === 'topics' && d.typing == null && !panelCards(d).length;
+
 // Whether the card of terminal `id` is open: one that has the column
 // (taking); else typed into, or pinned open by the owner where the column
 // has room for every such card (crowded). Whether its session is mid-turn has
@@ -643,15 +660,17 @@ function unsize(heights, drop) {
 // holds a place.
 export function stageId(d, id) {
   if (!d.slots.includes(id)) return d;
-  return { ...onStage(d, id), moving: false, armed: null, typing: null };
+  return { ...onStage(d, id), moving: false, armed: null, typing: null, list: false };
 }
 
 // What a step said lasts until the next action, and any action but a move
 // ends a waiting move; any but its own letter ends an armed restart or
 // update, and any but its own chord an armed close. The restart, the
-// update, a new terminal and a close are the window's to run.
+// update, a new terminal and a close are the window's to run. The typing stays
+// in the topics' list through what only changes how the desk looks.
+const IN_LIST = new Set(['list', 'split', 'height', 'strip', 'mark']);
 export function apply(d, a) {
-  const was = { ...d, said: null, pinNote: null };
+  const was = { ...d, said: null, pinNote: null, list: !!d.list && IN_LIST.has(a.type) };
   const next = (() => {
     switch (a.type) {
       case 'arm':
@@ -675,6 +694,8 @@ export function apply(d, a) {
         return type(was, a.place);
       case 'untype':
         return { ...was, typing: null };
+      case 'list':
+        return { ...was, list: listable(was) };
       case 'move':
         return move(was, a.place, a.id);
       case 'open':
@@ -696,7 +717,7 @@ export function apply(d, a) {
         return { ...rest, view, stage: was.typing, typing: null, fromCard: { stage: was.stage, card: was.typing } };
       }
       case 'split':
-        return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : `the ${was.view === 'topics' ? 'topics' : 'cards'} are as wide as they go` } : { ...was, split: a.to };
+        return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : beside(was) } : { ...was, split: a.to };
       case 'height':
         return height(was, a.dir);
       case 'cancel':

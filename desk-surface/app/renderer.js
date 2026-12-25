@@ -376,15 +376,14 @@ function layout() {
   main.classList.toggle('no-cards', !l.cards);
   main.classList.toggle('no-tiles', !l.tiles);
   main.classList.toggle('one-alert', inTopics() || l.alerts === 1);
-  if (!inTopics() && l.tiles) main.style.setProperty('--tiles-h', `${Math.max(TILES_LEAST, l.tiles - tallerInTopics(main))}px`);
+  if (!inTopics() && l.tiles) main.style.setProperty('--tiles-h', `${Math.max(0, l.tiles - tallerInTopics(main))}px`);
 }
 window.addEventListener('resize', layout);
 
 // How much higher the stage is in the topics view, which draws the tiles as
 // high as they need: laid out as that view for a moment, never painted. The
 // cards view's tiles give the stage that much, so a change of view resizes no
-// terminal. They keep room for a line and the seats.
-const TILES_LEAST = 64;
+// terminal.
 let asTopics = false;
 function tallerInTopics(main) {
   const as = (topics) => {
@@ -509,11 +508,10 @@ function drawTiles() {
   ].filter(Boolean);
   const lines = boxes.length ? `<div class="lines">${boxes.join('')}</div>` : '';
   const unread = 'the dashboard has not been read yet';
-  const nothing = t.source ? unread : 'no dashboard source set · dashboardSource in settings.json';
   // A source that could not be read says why among the warnings instead.
   const box = lowTiles()
     ? roomFor('charts', charts, t, t.data || t.error ? 'no usage in the last reading' : unread) + lines
-    : charts || lines ? charts + lines : t.error || note ? '' : `<div class="tile quiet dim">${nothing}</div>`;
+    : charts || lines ? charts + lines : t.source && !t.error && !note ? `<div class="tile quiet dim">${unread}</div>` : '';
   const seats = t.seats?.length ? `<div class="seats"><span class="dim">Claude</span> ${t.seats.map(esc).join('<span class="sep"> · </span>')}</div>` : '';
   const standing = warnings.length ? `<div class="warnings">${warnings.map((w) => `<div>${w}</div>`).join('')}</div>` : '';
   $('tiles').innerHTML = box + seats + standing;
@@ -557,7 +555,7 @@ function show() {
     // A cursor only where the typing goes, hollow while the focus is
     // elsewhere (another app, the find bar). Set only when it changes: xterm.js
     // draws the whole terminal anew for it.
-    const cursor = id === (d.typing ?? d.stage) ? 'outline' : 'none';
+    const cursor = id === (d.typing ?? d.stage) && !d.list ? 'outline' : 'none';
     if (t.term.options.cursorInactiveStyle !== cursor) t.term.options.cursorInactiveStyle = cursor;
   }
   placeTerms();
@@ -592,7 +590,7 @@ function placeTerms() {
   focusTyping();
 }
 
-const focusTyping = () => (everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+const focusTyping = () => (d.list ? window.focusList?.() : everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
 
 // Cmd + F: find in the terminal typed into, the staged one or a card's,
 // the bar over the top right of that terminal. Enter finds the next match,
@@ -899,7 +897,7 @@ window.desk.on('sizes', (m) => {
 });
 
 window.desk.on('desk', (next) => {
-  const moved = next.stage !== d.stage || next.typing !== d.typing;
+  const moved = next.stage !== d.stage || next.typing !== d.typing || !next.list !== !d.list;
   const split = (next.split ?? 0) !== (d.split ?? 0);
   const changed = next.view !== d.view;
   d = next;
@@ -1003,30 +1001,30 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
   const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
+  // Each with its place in the row.
   const entries = [
-    `Ctrl + ${kbd(strip.symbol)}: hide`,
-    `Ctrl + ${N}: stage`,
-    `<span class="cards-only">click a card: to the stage</span><span class="topics-only">click a name: to the stage</span>`,
-    `${esc(stageKey)}: to the stage, again: back`,
-    `Ctrl + (Shift +) Tab: next / previous`,
-    `${esc(secondKey)}: second stage on / off`,
-    `${esc(move.label)}, ${N} or drag a <span class="cards-only">head</span><span class="topics-only">name</span>: move`,
-    `Cmd + ${esc(closeKey)} twice: close`,
-    `Cmd + ${esc(newKey)}: new terminal`,
-    `<span class="cards-only">Opt + ${N}: type there</span><span class="topics-only">Opt + ${N}: stage</span>`,
-    `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`,
+    [0, `Ctrl + ${kbd(strip.symbol)}: hide`],
+    [1, `Ctrl + ${N}: stage`],
+    [4, `<span class="cards-only">click a card: to the stage</span><span class="topics-only">click a name: to the stage</span>`],
     // From a window that sends it: the Caps chords come through its socket.
-    ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
-    ...(capsSize ? [`<span class="cards-only">${esc(capsSize)}: resize</span><span class="topics-only">Caps + Shift + h/s: width</span>`] : []),
-    ...(markKey ? [`${esc(markKey)}: 🔔 on / off`] : []),
-    ...(reviewKey ? [`${esc(reviewKey)}: suggestions`] : []),
-    ...armed,
-    `${N}: the key whose Shift gives a place's number`,
-  ];
-  const at = [0, 1, 4, 5, 6, 5.2, 2, 8, 7, 3, 5.5, ...(capsGo ? [6.5] : []), ...(capsSize ? [6.6] : []), ...(markKey ? [6.7] : []), ...(reviewKey ? [6.8] : []), ...armed.map((_, i) => 10 + i), 10 + armed.length];
+    capsGo && [6.5, `<span class="cards-only">${esc(capsGo)}: type that way</span><span class="topics-only">Caps + s: into the topics</span>`],
+    [5, `${esc(stageKey)}: to the stage, again: back`],
+    [6, `Ctrl + (Shift +) Tab: next / previous`],
+    [5.2, `${esc(secondKey)}: second stage on / off`],
+    [2, `${esc(move.label)}, ${N} or drag a <span class="cards-only">head</span><span class="topics-only">name</span>: move`],
+    [8, `Cmd + ${esc(closeKey)} twice: close`],
+    [7, `Cmd + ${esc(newKey)}: new terminal`],
+    [3, `<span class="cards-only">Opt + ${N}: type there</span><span class="topics-only">Opt + ${N}: stage</span>`],
+    [5.5, `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`],
+    capsSize && [6.6, `<span class="cards-only">${esc(capsSize)}: resize</span><span class="topics-only">Caps + Shift + h/s: width</span>`],
+    markKey && [6.7, `${esc(markKey)}: 🔔 on / off`],
+    reviewKey && [6.8, `${esc(reviewKey)}: suggestions`],
+    ...armed.map((html) => [10, html]),
+    [11, `${N}: the key whose Shift gives a place's number`],
+  ].filter(Boolean);
   $('strip').innerHTML = entries
-    .map((html, need) => ({ html, need }))
-    .sort((x, y) => at[x.need] - at[y.need])
+    .map(([at, html], need) => ({ html, at, need }))
+    .sort((x, y) => x.at - y.at)
     .map(({ html, need }, i) => `<span class="e" data-need="${need}">${i ? '<span class="sep">·</span>' : ''}${html}</span>`)
     .join('');
   $('strip-off').innerHTML = `Ctrl + ${kbd(strip.symbol)} shows the keys`;
@@ -2040,7 +2038,7 @@ $('stage-wrap').addEventListener('mousedown', () => {
   if (cards.get(d.stage)?.state === 'gone') window.desk.click(null, 'bring-back', d.stage);
   // A selection left in a card would be what Cmd + c copies.
   if (selectedIn()) getSelection().removeAllRanges();
-  if (d.typing) window.desk.click(null, 'untype');
+  if (d.typing || d.list) window.desk.click(null, 'untype');
 });
 
 // A drop (from Finder, a screenshot's thumbnail) types what Ghostty types

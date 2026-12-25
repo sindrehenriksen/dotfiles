@@ -4,6 +4,7 @@
 // themselves are lib/overview.mjs's.
 import { STATES } from './overview.mjs';
 import { placeAt } from './desk.mjs';
+import { LIST_KEYS } from './keys.mjs';
 
 // A turn often ends for a moment before the next starts (a queued message, a
 // subagent reporting back): a session at its prompt for less than this still
@@ -52,6 +53,73 @@ export function panel(all) {
   const due = (t) => t.due?.at ?? Infinity;
   const sorted = [...all].sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (due(a) === due(b) ? a.n - b.n : due(a) - due(b)));
   return { mine: sorted.filter((t) => t.state === 'you'), quiet: sorted.filter((t) => t.state === 'moving' || t.state === 'waiting') };
+}
+
+// The keys of the topics' list, as LIST_KEYS (lib/keys.mjs) has them, for the
+// line that names them under the marked row's list: each { key, words, need },
+// the most needed 0. `enter`: what Return does there, or null for nothing;
+// `session`: g has one to go to that Return does not; `comment`: the session on
+// the stage where it can take one, named in `more`, which may go before the
+// key does. `empty`: the list has no rows.
+export function keyHints({ enter, session, comment, empty }) {
+  return [
+    empty && { words: 'the list is empty', need: 0 },
+    enter && { key: LIST_KEYS.open, words: enter, need: 0 },
+    session && { key: LIST_KEYS.go, words: 'session', need: 4 },
+    comment && { key: LIST_KEYS.comment, words: 'comment', need: 2, more: { words: `to ${comment}`, need: 3 } },
+    { key: LIST_KEYS.leave, words: 'back', need: 1 },
+  ].filter(Boolean);
+}
+
+// Of a topic's sessions, by id, the one to go to: the first that asks, else
+// the first.
+export const sessionToGo = (ids, cards) => ids.find((id) => cards.get(id)?.needsYou) ?? ids[0] ?? null;
+
+// Why the terminal on the stage can take no comment, or null when it can: only
+// a Claude Code session at its prompt box has a place for one.
+export function noComment(c) {
+  if (!c) return 'nothing is on the stage';
+  const name = c.name || c.id;
+  if (c.kind !== 'claude') return `${name} is not a Claude Code session`;
+  if (c.state === 'gone' || c.state === 'exited') return `${name} is stopped`;
+  return c.needsYou ? `${name} asks you something first` : null;
+}
+
+// What the comment key puts in a prompt box, with what follows still to be
+// typed: what the comment is about, told to a session that knows nothing of the
+// topics. A part is { title, topic, state, waitsFor, session, from, link }, with
+// no `topic` where it is one by itself; a topic { title, states }, a state per
+// part; a session's question { title, asks }.
+//
+// A title is the file's, so nothing in it that a terminal acts on is kept, nor
+// what turns the reading direction. Under 700 characters, since Claude Code
+// folds a long paste away (lib/draft.mjs): a link that does not fit is left out.
+const TITLE_MAX = 160;
+const REFERENCE_MAX = 700;
+const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+const TURNS = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+const bare = (s) => (s ?? '').replace(TURNS, '').replace(UNSEEN, ' ').replace(/ {2,}/g, ' ').trim();
+function cut(s, max = TITLE_MAX) {
+  const all = [...bare(s)];
+  return all.length > max ? `${all.slice(0, max - 1).join('').trimEnd()}…` : all.join('');
+}
+const NAME_MAX = 60;
+const STATE_WORDS = { you: 'waits for me', moving: 'under way', waiting: 'waits for others', stopped: 'stopped', live: 'already live' };
+export function reference({ title, topic, state, states, waitsFor, session, from, link, asks }) {
+  if (asks != null) return `About what the session "${cut(title, NAME_MAX)}" asks me, "${cut(asks)}": `;
+  const count = (s) => states.filter((x) => x === s).length;
+  const facts = states
+    ? Object.keys(STATE_WORDS).filter(count).map((s) => `${count(s)} ${count(s) === 1 ? 'part' : 'parts'} ${STATE_WORDS[s].replace(/^waits/, count(s) === 1 ? 'waits' : 'wait')}`)
+    : [
+        state === 'waiting' && waitsFor ? `waits for ${cut(waitsFor, NAME_MAX)}` : STATE_WORDS[state],
+        session && `session ${cut(session, NAME_MAX)}`,
+        !session && from && `from ${cut(from, NAME_MAX)}`,
+        bare(link),
+      ];
+  const where = states ? 'a topic in my desk\'s topics list' : topic ? `part of "${cut(topic, NAME_MAX * 2)}" in my desk's topics list` : 'in my desk\'s topics list';
+  const said = (all) => `About "${cut(title)}" (${[where, ...all.filter(Boolean)].join('; ')}): `;
+  const whole = said(facts);
+  return whole.length < REFERENCE_MAX ? whole : said(facts.slice(0, -1));
 }
 
 // Where the panel is narrow, only advice that answers with a yes or a no, with

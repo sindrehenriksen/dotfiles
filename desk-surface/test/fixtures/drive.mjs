@@ -1,6 +1,8 @@
 // app/main.mjs as it is, for a test to drive while its window, never shown,
-// runs: <dir>/drive.sock takes { click: [x, y] }, { move: [x, y] } or { js },
-// a page expression, and answers with its value.
+// runs: <dir>/drive.sock takes { click: [x, y] }, { move: [x, y] }, { keys },
+// pressed one after another ("Ctrl+5", "Enter", "a"; "held Escape" is the
+// repeat of one held down) with `every` ms between them, else no wait, or
+// { js }, a page expression, and answers with its value.
 import { BrowserWindow } from 'electron';
 import net from 'node:net';
 import path from 'node:path';
@@ -15,6 +17,20 @@ net
       const page = BrowserWindow.getAllWindows()[0]?.webContents;
       if (!page) return send(s, { value: null });
       if (m.js) return send(s, { value: await page.executeJavaScript(m.js).catch(() => null) });
+      if (m.keys) {
+        for (const [i, spec] of m.keys.entries()) {
+          if (i && m.every) await new Promise((r) => setTimeout(r, m.every));
+          const held = spec.startsWith('held ');
+          const parts = spec.replace('held ', '').split('+');
+          const keyCode = parts.pop();
+          const modifiers = parts.map((x) => ({ Ctrl: 'control', Cmd: 'meta', Shift: 'shift' })[x]).concat(held ? ['isAutoRepeat'] : []);
+          page.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+          const types = { Space: ' ', Enter: '\r' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
+          if (types && !parts.some((x) => x !== 'Shift')) page.sendInputEvent({ type: 'char', keyCode: types });
+          if (!held) page.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+        }
+        return send(s, { value: null });
+      }
       const [x, y] = m.click ?? m.move;
       page.sendInputEvent({ type: 'mouseMove', x, y });
       if (m.click) for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });

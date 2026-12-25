@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, topics } from '../lib/overview.mjs';
-import { sessionState, asked, askBars, panel, shortAdvice, PAUSE_MS } from '../lib/topics.mjs';
+import { sessionState, asked, askBars, panel, shortAdvice, keyHints, sessionToGo, noComment, reference, PAUSE_MS } from '../lib/topics.mjs';
 
 const now = new Date(2026, 11, 15, 14, 0).getTime();
 const card = (more = {}) => ({ id: 'a', kind: 'claude', state: 'idle', heat: 'warm', since: now - 3600000, ...more });
@@ -73,4 +73,51 @@ test('short of room, only advice that is a yes or a no, with its condition', () 
   assert.equal(short('Ask the harbour office first'), null);
   assert.equal(short('Yesterday’s price'), null);
   assert.equal(short(undefined), null);
+});
+
+test('the keys named under the list are those that work on the marked row', () => {
+  const said = (x) => keyHints(x).map((h) => [h.key, h.words, h.more?.words].filter(Boolean).join(' ')).join(' · ');
+  assert.equal(said({ enter: 'open', session: true, comment: 'sails' }), 'Return open · g session · c comment to sails · Esc back');
+  assert.equal(said({ enter: 'go to hull', session: false, comment: 'sails' }), 'Return go to hull · c comment to sails · Esc back');
+  assert.equal(said({ enter: null, session: false, comment: null }), 'Esc back');
+  assert.equal(said({ empty: true }), 'the list is empty · Esc back');
+  // Short of room, Return and Esc go last.
+  const hints = keyHints({ enter: 'open', session: true, comment: 'sails' });
+  assert.deepEqual([...hints, { key: 'the name', need: hints[2].more.need }].sort((a, b) => a.need - b.need).map((h) => h.key), ['Return', 'Esc', 'c', 'the name', 'g']);
+});
+
+test('of a topic\'s sessions, the first that asks, else the first', () => {
+  const cards = new Map([card({ id: 'a' }), card({ id: 'b', needsYou: true }), card({ id: 'c', needsYou: true })].map((c) => [c.id, c]));
+  assert.equal(sessionToGo(['a', 'b', 'c'], cards), 'b');
+  assert.equal(sessionToGo(['a'], cards), 'a');
+  assert.equal(sessionToGo([], cards), null);
+});
+
+test('only a Claude Code session that asks nothing takes a comment', () => {
+  assert.equal(noComment(card()), null);
+  assert.equal(noComment(card({ state: 'working' })), null);
+  assert.match(noComment(undefined), /nothing is on the stage/);
+  assert.match(noComment({ id: 'x', kind: 'shell' }), /x is not a Claude Code session/);
+  assert.match(noComment({ id: 'x', kind: 'editor', name: 'notes' }), /notes is not a Claude Code session/);
+  assert.match(noComment(card({ state: 'gone' })), /stopped/);
+  assert.match(noComment(card({ state: 'permission', needsYou: true })), /asks you something/);
+});
+
+test('a comment says what it is about to a session that knows nothing of the topics', () => {
+  const part = { title: 'Order the rope', topic: 'Rigging', state: 'waiting', waitsFor: 'Piet', from: 'mail', link: 'https://example.com/a' };
+  assert.equal(reference(part), 'About "Order the rope" (part of "Rigging" in my desk\'s topics list; waits for Piet; from mail; https://example.com/a): ');
+  assert.equal(reference({ title: 'Splice it', topic: 'Rigging', state: 'moving', session: 'hull', link: 'BOAT-12' }), 'About "Splice it" (part of "Rigging" in my desk\'s topics list; under way; session hull; BOAT-12): ');
+  assert.equal(reference({ title: 'Paint', topic: null, state: 'you' }), 'About "Paint" (in my desk\'s topics list; waits for me): ');
+  assert.equal(reference({ title: 'Sails', states: ['moving', 'waiting', 'waiting', 'live'] }), 'About "Sails" (a topic in my desk\'s topics list; 1 part under way; 2 parts wait for others; 1 part already live): ');
+  assert.equal(reference({ title: 'harbour', asks: 'Which berth?' }), 'About what the session "harbour" asks me, "Which berth?": ');
+});
+
+test('nothing a terminal acts on is left in a comment\'s reference, and it is never long enough to be folded away', () => {
+  const nasty = reference({ title: 'One\x1b[201~\rrm\x03\u202e two\u2028three\x9b', topic: 'a\rb', state: 'waiting', waitsFor: 'x\ny', link: 'https://example.com/\x1b]0;x\x07' });
+  assert.equal(/[\p{Cc}\p{Zl}\u202e]/u.test(nasty), false);
+  assert.ok(nasty.startsWith('About "One [201~ rm two three" (part of "a b"') && nasty.includes('waits for x y; https://example.com/ ]0;x)'), nasty);
+  const sail = '⛵️ sail '.repeat(100);
+  const long = reference({ title: sail, topic: sail, state: 'waiting', waitsFor: sail, session: sail, link: `https://example.com/${'a'.repeat(700)}` });
+  assert.ok(long.length < 700);
+  assert.match(long, /…\): $/);
 });

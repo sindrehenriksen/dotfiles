@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLACES, STRIP_KEY, MOVE_KEY, placeOf, action, chord } from '../lib/keys.mjs';
+import { PLACES, STRIP_KEY, MOVE_KEY, placeOf, action, chord, typedText } from '../lib/keys.mjs';
 
 const down = (code, mods = {}) => ({ type: 'keyDown', code, key: '', control: false, alt: false, shift: false, meta: false, isAutoRepeat: false, ...mods });
 
@@ -213,4 +213,42 @@ test('Return, plain or with other modifiers, reaches the terminal', () => {
   assert.equal(action(down('Enter', { shift: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { meta: true, alt: true, key: 'Enter' })), null);
   assert.equal(action(down('Enter', { control: true, shift: true, alt: true, key: 'Enter' })), null);
+});
+
+test('while the topics\' list has the typing, its keys are its own and no other reaches a terminal', () => {
+  const list = (code, more = {}) => action(down(code, more), { list: true });
+  const keys = [['KeyC', 'j', 'down'], ['ArrowDown', 'ArrowDown', 'down'], ['KeyV', 'k', 'up'], ['ArrowUp', 'ArrowUp', 'up'], ['Enter', 'Enter', 'open'], ['KeyU', 'g', 'go'], ['KeyI', 'c', 'comment'], ['Escape', 'Escape', 'leave'], ['Tab', 'Tab', 'out']];
+  for (const [code, key, what] of keys) assert.deepEqual(list(code, { key }), { type: 'list', key: what }, code);
+  assert.deepEqual(list('Tab', { key: 'Tab', shift: true }), { type: 'list', key: 'out' });
+  assert.deepEqual(list('KeyU', { key: 'G', shift: true }), { type: 'list', key: 'last' });
+  assert.deepEqual(list('KeyH', { key: 'd', control: true }), { type: 'list', key: 'halfdown' });
+  assert.deepEqual(list('KeyF', { key: 'u', control: true }), { type: 'list', key: 'halfup' });
+  // One with no meaning there, a letter with a modifier among them.
+  for (const [code, more] of [['KeyA', { key: 'a' }], ['Space', { key: ' ' }], ['Backspace', { key: 'Backspace' }], ['KeyI', { key: 'c', control: true }], ['KeyC', { key: 'J', shift: true }], ['Enter', { key: 'Enter', shift: true }]]) assert.deepEqual(list(code, more), { type: 'list', key: null }, code);
+  assert.deepEqual(action({ ...down('KeyA', { key: 'a' }), type: 'keyUp' }, { list: true }), { type: 'none' });
+});
+
+test('held down, a key of the list goes on up or down, and acts once', () => {
+  const held = (code, key) => action(down(code, { key, isAutoRepeat: true }), { list: true });
+  assert.equal(held('ArrowDown', 'ArrowDown').key, 'down');
+  assert.equal(held('KeyI', 'c').key, null);
+  assert.equal(held('Enter', 'Enter').key, null);
+});
+
+test('the window\'s keys and the menus\' stay theirs from the list, and a search takes the typing from it', () => {
+  const list = (code, more) => action(down(code, more), { list: true });
+  assert.deepEqual(list('Digit5', { control: true, key: '(' }), { type: 'focus', place: 1 });
+  assert.deepEqual(list('KeyS', { meta: true, key: 'o' }), { type: 'view' });
+  assert.equal(list('KeyI', { meta: true, key: 'c' }), null);
+  assert.equal(list('ShiftLeft', { shift: true, key: 'Shift' }), null);
+  assert.deepEqual(list('KeyY', { meta: true, key: 'f' }), { type: 'untype', pass: true });
+  assert.deepEqual(list('Semicolon', { meta: true, shift: true, key: 'S' }), { type: 'untype', pass: true });
+});
+
+test('what a press types: its character, or Return or Delete', () => {
+  assert.equal(typedText(down('KeyA', { key: 'a' })), 'a');
+  assert.equal(typedText(down('KeyA', { key: 'Å', shift: true })), 'Å');
+  assert.equal(typedText(down('Enter', { key: 'Enter' })), '\r');
+  assert.equal(typedText(down('Backspace', { key: 'Backspace' })), '\x7f');
+  for (const x of [down('ArrowUp', { key: 'ArrowUp' }), down('KeyA', { key: 'a', control: true }), down('KeyA', { key: 'a', meta: true })]) assert.equal(typedText(x), null);
 });

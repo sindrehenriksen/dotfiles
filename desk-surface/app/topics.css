@@ -148,8 +148,30 @@ button.bar { cursor: pointer; }
 #topics-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; padding: 0 12px; }
 #topics-scroll::-webkit-scrollbar { display: none; }
 #topics-scroll button, #topics-more { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-#topics-more { flex: none; min-height: 26px; border-top: 1px solid var(--line) !important; text-align: center !important; color: var(--soft) !important; font-size: 12px !important; }
-#topics-more[hidden] { display: none; }
+/* A line of its own under the list, so neither what lies below nor the keys,
+   which take its place while the list has the typing, move or cover a row. */
+#topics-foot { flex: none; height: 26px; font-size: 12px; line-height: 25px; white-space: nowrap; overflow: hidden; }
+#topics:has(.quiet) #topics-foot { background: #1d2126; }
+#topics-more, #topics-keys, #topics-note { width: 100%; height: 100%; border-top: 1px solid var(--line) !important; }
+#topics-more { text-align: center !important; color: var(--soft) !important; font-size: inherit !important; }
+#topics-more[hidden], #topics-keys[hidden], #topics-keys [hidden], #topics-note:empty { display: none; }
+#topics-keys, #topics-note { padding: 0 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+#topics-note { color: var(--fg); }
+#topics-keys b { color: var(--soft); font-weight: 600; }
+#topics-keys .key + .key::before { content: '·'; margin: 0 7px; color: var(--dim); }
+#topics-keys.tight { display: flex; }
+#topics-keys.tight .key:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* The list has the typing, and the row its keys act on, whose greys are lighter
+   to stay at 4.5:1 on it. */
+#topics .marked { --dim: #b4bac0; --down: #ff9d8f; }
+#topics .marked.marked .dim, #topics .ask-bar.marked :is(.dim, .cut) { color: #cbc4b4; }
+main.topics #topics.typing { outline: 2px solid var(--typing); }
+#topics .marked { background: #36444f !important; box-shadow: -4px 0 0 #36444f, -7px 0 0 var(--typing), 4px 0 0 #36444f; }
+#topics .row .name.marked { width: calc(100% - 21px); }
+main.topics.wide #topics .row .name.marked { width: 100%; }
+#topics .ask-bar.marked { background: #55471f !important; box-shadow: inset 5px 0 0 var(--typing); }
+#topics [data-key]:focus-visible, #topics .ask-bar:focus-visible { outline: none; }
 #topics .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; }
 #topics .head .you { color: var(--ask); font-size: 14px; white-space: nowrap; }
 #topics .head .asof { font-size: 12px; text-align: right; }

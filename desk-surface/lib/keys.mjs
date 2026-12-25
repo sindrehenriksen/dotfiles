@@ -155,15 +155,47 @@ function bound(input, moving, armed) {
   return null;
 }
 
+// The keys of the topics' list while it has the typing (lib/desk.mjs, list), by
+// what the layout types, or by the key where it types nothing. Any other is
+// kept from the terminals and does nothing.
+export const LIST_KEYS = { open: 'Return', go: 'g', comment: 'c', leave: 'Esc' };
+const LIST_BY_CODE = { ArrowDown: 'down', ArrowUp: 'up', Enter: 'open', NumpadEnter: 'open', Escape: 'leave', Tab: 'out' };
+const LIST_BY_LETTER = { j: 'down', k: 'up', [LIST_KEYS.go]: 'go', [LIST_KEYS.comment]: 'comment' };
+const LIST_WITH_SHIFT = { g: 'last' };
+const LIST_WITH_CTRL = { d: 'halfdown', u: 'halfup' };
+// Those that go on while held.
+const GO_ON = new Set(['down', 'up', 'halfdown', 'halfup']);
+function inList(input) {
+  const { type, code, control: ctrl, alt: opt, shift, meta } = input;
+  // Cmd keys are the window's menus' and the page's: both searches take the
+  // typing from the list.
+  if (meta) return type === 'keyDown' && !ctrl && !opt && letter(input) === (shift ? 's' : 'f') ? { type: 'untype', pass: true } : null;
+  if (MODIFIERS.has(code)) return null;
+  if (type !== 'keyDown') return { type: 'none' };
+  const by = opt ? {} : ctrl ? (shift ? {} : LIST_WITH_CTRL) : shift ? LIST_WITH_SHIFT : LIST_BY_LETTER;
+  const key = (!ctrl && !opt && (!shift || code === 'Tab') ? LIST_BY_CODE[code] : null) ?? by[letter(input)] ?? null;
+  return { type: 'list', key: input.isAutoRepeat && !GO_ON.has(key) ? null : key };
+}
+
+// What a press types into a terminal: a character, or a plain Return or
+// Delete; null for any other.
+export function typedText({ code, key, control, alt, meta }) {
+  if (control || alt || meta) return null;
+  return { Enter: '\r', NumpadEnter: '\r', Backspace: '\x7f' }[code] ?? (typeof key === 'string' && [...key].length === 1 ? key : null);
+}
+
 // null: not the window's, pass it on. { type: 'none' }: the window's chord,
 // but its key-up or a held repeat, swallowed so it never reaches the session.
 // `pass`: the window acts on it and the key still goes on to the stage.
 // `moving`: a move waits for its place key. `armed`: a restart or an update
 // waits for its letter. Cmd + r again while a restart waits is still 'arm'
-// here; the window reads it as the answer.
-export function action(input, { moving = false, armed = null } = {}) {
+// here; the window reads it as the answer. `list`: the topics' list has
+// the typing, and takes what is no key of the window's: { type: 'list', key },
+// `key` null for one with no meaning there.
+export function action(input, { moving = false, armed = null, list = false } = {}) {
   const a = bound(input, moving, armed);
   if (!a) {
+    if (list) return inList(input);
     if ((moving || armed) && input.type === 'keyDown' && !MODIFIERS.has(input.code)) return { type: 'cancel', pass: true };
     return null;
   }

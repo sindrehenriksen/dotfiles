@@ -24,17 +24,20 @@ const skip = !electron && 'electron is not installed';
 
 const IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
 const READING_MS = 1600;
+const ROWS = [{ state: 'moving', title: 'Splice the halyard', topic: 'Sails' }];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The desk as `saved` in the window, run by `entry` with `args`. The ids in
 // `asking` have a question; `resizes` has each size a terminal was sent.
 // `feed.readings` are the tile area's (server.mjs, readTiles), `feed.at` the one
 // the server gives now.
-async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }) {
+async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }, rows = ROWS) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-page-'));
   const sizes = new Map(IDS.map((id) => [id, '120x40']));
   const resizes = [];
   const asking = new Set();
+  const typed = [];
+  const refuses = { why: null };
   const card = (id) => {
     const [cols, rows] = sizes.get(id).split('x').map(Number);
     const asks = asking.has(id);
@@ -57,12 +60,19 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 })
         // The redraw a program makes at its new size.
         send(s, { ev: 'data', id: m.id, data: '.' });
       }
+      // What a terminal is typed, and a comment put in one, in the order they
+      // come.
+      if (m.op === 'keys' && !/^\x1b\[[IO]$/.test(m.data)) typed.push(`${m.id} ${m.data}`);
+      if (m.op === 'comment') {
+        if (refuses.why) return setTimeout(() => reply({ result: { refused: refuses.why } }), 200);
+        return setTimeout(() => (typed.push(`${m.id} [${m.text}]`), reply({ result: { ok: true } })), 200);
+      }
       reply();
     });
   });
   await new Promise((r) => server.listen(path.join(dir, 'server.sock'), r));
   fs.writeFileSync(path.join(dir, 'desk.json'), JSON.stringify({ v: 4, slots: IDS, stage: 's1', open: [], strip: false, ...saved }));
-  const work = { written: new Date().toISOString(), rows: [{ state: 'moving', title: 'Splice the halyard', topic: 'Sails' }] };
+  const work = { written: new Date().toISOString(), rows };
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ overview: 'work.json' }));
   fs.writeFileSync(path.join(dir, 'work.json'), JSON.stringify(work));
   const child = spawn(electron, [entry, '--dir', dir, '--shot', path.join(dir, 'page.png'), '--size', '1512x949', ...args], { cwd: ROOT, stdio: 'ignore' });
@@ -74,7 +84,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 })
     for (const s of clients) s.destroy();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { dir, resizes, asking };
+  return { dir, resizes, asking, typed, refuses };
 }
 
 // The desk as `saved`, with one press once every terminal has its size. Gives
@@ -112,6 +122,29 @@ async function pressed(t, saved, press, readings = [null], size) {
     else (resized[r.id] ??= []).push(r.size);
   }
   return { before, resized, perReading };
+}
+
+// Drives a window run by test/fixtures/drive.mjs: `drive` sends it one thing and
+// gives its answer, `until` waits for a page expression to hold.
+function driver(dir) {
+  const ask = (sock, m) =>
+    new Promise((done) => {
+      const s = net.connect(path.join(dir, sock));
+      s.on('error', () => done(null));
+      lines(s, (r) => (s.end(), done(r)));
+      send(s, m);
+    });
+  const drive = async (m) => (await ask('drive.sock', m))?.value;
+  const until = async (js, what) => {
+    const end = Date.now() + 20000;
+    for (;;) {
+      const value = await drive({ js });
+      if (value) return value;
+      assert.ok(Date.now() < end, what);
+      await sleep(100);
+    }
+  };
+  return { drive, until, caps: (m) => ask('window.sock', m) };
 }
 
 // The tile area's readings, with a dashboard in it.
@@ -160,22 +193,7 @@ for (const size of ['1512x949', '2278x1400']) {
 
 test('topics view: with the pointer over the panel, an open topic closes again, and a question asked again is not left faded', { skip }, async (t) => {
   const { dir, asking } = await opened(t, { view: 'topics' }, 'test/fixtures/drive.mjs', ['--wait', '60000']);
-  const drive = (m) =>
-    new Promise((done) => {
-      const s = net.connect(path.join(dir, 'drive.sock'));
-      s.on('error', () => done(null));
-      lines(s, (r) => (s.end(), done(r.value)));
-      send(s, m);
-    });
-  const until = async (js, what) => {
-    const end = Date.now() + 20000;
-    for (;;) {
-      const value = await drive({ js });
-      if (value) return value;
-      assert.ok(Date.now() < end, what);
-      await sleep(100);
-    }
-  };
+  const { drive, until } = driver(dir);
   const middle = (sel) => until(`(() => { const r = document.querySelector('${sel}')?.getBoundingClientRect(); return r?.width && [Math.round(r.x + 10), Math.round(r.y + r.height / 2)]; })()`, `no ${sel}`);
   const shows = (sel) => until(`!!document.querySelector('${sel}')`, `no ${sel}`);
   const gone = (sel) => until(`!document.querySelector('${sel}')`, `${sel} stays`);
@@ -213,4 +231,339 @@ test('topics view: only a warning, or a source set or taken away, resizes the st
   assert.deepEqual(otherWarning, []);
   assert.deepEqual(warningGone, [`s1 ${before.s1}`]);
   assert.equal(noSource.length, 1);
+});
+
+const TOPICS = [
+  { state: 'you', title: 'Order the rope', topic: 'Berth', session: 's3', link: 'https://example.com/1' },
+  { state: 'you', title: 'Pick a colour', topic: 'Trim' },
+  { state: 'moving', title: 'Splice the halyard', topic: 'Sails', session: 's4' },
+  { state: 'waiting', title: 'Quote', topic: 'Sails', waitsFor: 'the sailmaker', link: 'BOAT-12' },
+  { state: 'moving', title: 'Tide tables', topic: 'Tides' },
+];
+async function listOf(t, { size = '1512x949', saved = {} } = {}) {
+  const run = await opened(t, { view: 'topics', ...saved }, 'test/fixtures/drive.mjs', ['--wait', '120000', '--size', size], undefined, TOPICS);
+  const { drive, until, caps } = driver(run.dir);
+  const words = (sel) => `document.querySelector('${sel}')?.innerText.replace(/\\s+/g, ' ').trim()`;
+  const list = {
+    ...run, drive, until, caps,
+    keys: (...keys) => drive({ keys }),
+    // A sentence as a hand types it, and what comes after it.
+    types: (text, every) => drive({ keys: [...text].map((c) => ({ ' ': 'Space', '\n': 'Enter' })[c] ?? c), every }),
+    file: (rows) => fs.writeFileSync(path.join(run.dir, 'work.json'), JSON.stringify({ written: new Date().toISOString(), rows })),
+    note: () => drive({ js: `document.getElementById('topics-note')?.innerText ?? ''` }),
+    log: () => fs.readFileSync(path.join(run.dir, 'events.log'), 'utf8'),
+    at: (text) => until(`${words('#topics .marked')}?.startsWith(${JSON.stringify(text)})`, `the mark is not on ${text}`),
+    left: () => until(`!d.list && document.activeElement === terms.get(d.typing ?? d.stage)?.term.textarea`, 'the typing is not back'),
+    hint: () => drive({ js: `[...document.querySelectorAll('#topics-keys > .key')].filter((x) => x.offsetWidth).map((x) => x.innerText).join(' · ')` }),
+    // What reached the terminals since the last look.
+    typed: async (n) => {
+      for (const end = Date.now() + 5000; run.typed.length < n && Date.now() < end; ) await sleep(30);
+      await sleep(150);
+      return run.typed.splice(0).map((x) => x);
+    },
+  };
+  await until(`!!document.querySelector('#topics .qt') && cards.size === 6 && !!grid`, 'no topics');
+  await sleep(1000);
+  return list;
+}
+const EAST = { key: 'go', dir: 'east' };
+const WEST = { key: 'go', dir: 'west' };
+
+test('the topics\' list: Caps + s marks a row, and the keys go through all it shows and act there', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.asking.add('s2');
+  await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
+  assert.deepEqual(await l.caps(EAST), { ok: true, done: true });
+  await l.at('2 s2');
+  assert.equal(await l.hint(), 'Return go to s2 · c comment to s1 · Esc back');
+  await l.keys('j');
+  await l.at('Berth');
+  assert.equal(await l.hint(), 'Return open · g session · c comment to s1 · Esc back');
+  await l.keys('Down');
+  await l.at('Order the rope');
+  assert.equal(await l.hint(), 'Return open link · g session · c comment to s1 · Esc back');
+  await l.caps({ key: 'go', dir: 'south' });
+  await l.caps({ key: 'go', dir: 'south' });
+  await l.at('Pick a colour');
+  assert.equal(await l.hint(), 'c comment to s1 · Esc back');
+  await l.keys('j');
+  await l.at('Sails');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.opened')`, 'not opened');
+  assert.match(await l.hint(), /^Return close/);
+  // Its parts, then the name after it.
+  await l.keys('j');
+  await l.at('Splice');
+  await l.keys('j');
+  await l.at('Quote');
+  await l.keys('j', 'j', 'j');
+  await l.at('Tides');
+  // The focus is the row's, and one row takes a Tab.
+  assert.equal(await l.drive({ js: `document.activeElement === document.querySelector('.qt.marked') && [...document.querySelectorAll('#topics [tabindex="0"]')].length` }), 1);
+  // Nothing of all this, nor a letter with no meaning, reached a terminal.
+  await l.keys('x', 'Space', '7', 'Backspace');
+  assert.deepEqual(await l.typed(0), []);
+  await sleep(900);
+  // To the ends, and half of what is shown at a time.
+  await l.keys('g', 'g');
+  await l.at('2 s2');
+  await l.keys('Shift+G');
+  await l.at('Tides');
+  await l.keys('Ctrl+u');
+  await l.at('2 s2');
+  await l.keys('Ctrl+d');
+  await l.at('Tides');
+  // The next window, as from the edge.
+  assert.deepEqual(await l.caps(EAST), { ok: true, edge: true });
+  // Back where it was left.
+  await l.keys('Escape');
+  await l.left();
+  await l.caps(EAST);
+  await l.at('Tides');
+  // Its session is off the desk: said.
+  await l.keys('g');
+  await l.until(`/no session in the desk/.test(document.getElementById('topics-note').innerText)`, 'not said');
+  assert.equal(await l.drive({ js: `document.getElementById('line-note').innerText` }), '', 'said once');
+});
+
+test('the topics\' list: whatever leaves it, what is typed at once goes where the typing went', { skip }, async (t) => {
+  const l = await listOf(t);
+  const enter = async () => (await l.caps(EAST), await l.until(`d.list && document.activeElement.closest('#topics')`, 'not in the list'));
+  await enter();
+  await l.keys('Escape', 'a', 'b', 'c');
+  assert.deepEqual(await l.typed(3), ['s1 a', 's1 b', 's1 c']);
+  await enter();
+  await l.caps(WEST);
+  await l.keys('j', 'k');
+  assert.deepEqual(await l.typed(2), ['s1 j', 's1 k']);
+  await enter();
+  await l.keys('Tab', 'g');
+  assert.deepEqual(await l.typed(1), ['s1 g']);
+  // To another terminal: its place's key, and the list's own.
+  await enter();
+  await l.keys('Ctrl+8', 'a', 'b');
+  assert.deepEqual(await l.typed(2), ['s2 a', 's2 b']);
+  await enter();
+  await l.keys('g');
+  await l.until(`d.stage === 's3'`, 'did not go');
+  await l.keys('j', 'c', 'x');
+  assert.deepEqual(await l.typed(3), ['s3 j', 's3 c', 's3 x']);
+  await l.left();
+  await enter();
+  await l.keys('Cmd+o', 'a');
+  assert.deepEqual(await l.typed(1), ['s3 a']);
+});
+
+test('the topics\' list: a comment goes in the prompt box on the stage, and what is typed after it follows', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.at('Berth');
+  await l.keys('j', 'c', 'h', 'i');
+  assert.deepEqual(await l.typed(3), ['s1 [About "Order the rope" (part of "Berth" in my desk\'s topics list; waits for me; session s3; https://example.com/1): ]', 's1 h', 's1 i']);
+  await l.left();
+  // Refused by the server: the list has the typing again, and what was typed
+  // reaches nothing.
+  l.refuses.why = 'it asks something first';
+  await l.caps(EAST);
+  await l.at('Order the rope');
+  await l.keys('c', '1');
+  await l.until(`d.list && /no comment put in: it asks something first/.test(d.said)`, 'not said');
+  assert.deepEqual(await l.typed(0), []);
+  // One the window can tell itself.
+  l.asking.add('s1');
+  await l.until(`cards.get('s1').needsYou`, 'does not ask');
+  await sleep(800);
+  await l.keys('k', 'j');
+  await l.at('Order the rope');
+  assert.equal(await l.hint(), 'Return open link · g session · Esc back');
+  await sleep(800);
+  await l.keys('c', '1');
+  await l.until(`/s1 asks you something/.test(d.said)`, 'not said');
+  assert.deepEqual(await l.typed(0), []);
+});
+
+test('the topics\' list: the mark stays with its row through a new file, and goes to the nearest when that is gone', { skip }, async (t) => {
+  const l = await listOf(t);
+  const { file } = l;
+  await l.caps(EAST);
+  await l.keys('j', 'j', 'j');
+  await l.at('Pick a colour');
+  const top = `document.querySelector('#topics .marked').getBoundingClientRect().top`;
+  const before = await l.drive({ js: top });
+  file([{ state: 'you', title: 'Sign it', topic: 'Lease', due: '2020-01-01' }, ...TOPICS]);
+  await sleep(2500);
+  assert.equal(await l.drive({ js: top }), before, 'nothing moves under it');
+  await l.keys('Escape');
+  await l.until(`document.querySelector('#topics .name').innerText === 'Lease'`, 'not drawn once left');
+  await l.caps(EAST);
+  await l.at('Pick a colour');
+  await l.keys('Escape');
+  file(TOPICS.filter((r) => r.topic !== 'Trim'));
+  await l.until(`!document.querySelector('#topics').innerText.includes('Trim')`, 'still drawn');
+  await l.caps(EAST);
+  await l.at('Sails');
+});
+
+test('the topics\' list: its keys\' line moves no row and fits the narrowest column', { skip }, async (t) => {
+  const l = await listOf(t, { size: '740x420', saved: { split: 20 } });
+  const rows = `JSON.stringify([...document.querySelectorAll('#topics [data-row]')].map((x) => Math.round(x.getBoundingClientRect().top)))`;
+  const before = await l.drive({ js: rows });
+  await l.caps(EAST);
+  await l.at('Berth');
+  assert.equal(await l.drive({ js: rows }), before);
+  assert.equal(await l.hint(), 'Return open · Esc back');
+  // The last row is in sight over the line, and stays where it is after.
+  await l.keys(...Array(12).fill('j'));
+  await l.at('Tides');
+  const under = await l.drive({ js: `document.querySelector('.marked').getBoundingClientRect().bottom <= document.getElementById('topics-keys').getBoundingClientRect().top` });
+  assert.equal(under, true);
+  const end = await l.drive({ js: rows });
+  await l.keys('Escape');
+  await l.left();
+  assert.equal(await l.drive({ js: rows }), end);
+});
+
+const STRAY = 'your typing is in the topics · Esc goes back';
+const SENTENCES = ['great, just check it once more and go on\n', 'just give it a good name\n', 'go\n', 'kjenner du til det?\n', 'j g ok\n'];
+for (const every of [30, 80]) {
+  test(`the topics' list: a sentence typed there by mistake acts nowhere, at ${every} ms a key`, { skip }, async (t) => {
+    const l = await listOf(t);
+    for (const text of SENTENCES) {
+      await l.caps(EAST);
+      await l.until('!!d.list', 'not in the list');
+      await l.types(text, every);
+      await sleep(100);
+      assert.equal(await l.note(), STRAY, text);
+      assert.deepEqual(await l.typed(0), [], text);
+      assert.deepEqual(await l.drive({ js: `[d.stage, !!d.list, document.querySelectorAll('.opened, .row.here').length]` }), ['s1', true, 0], text);
+      await sleep(900);
+      assert.equal(await l.note(), '', 'the note goes with the typing');
+      await l.keys('Escape', 'x');
+      assert.deepEqual(await l.typed(1), ['s1 x']);
+    }
+  });
+
+  test(`the topics' list: a comment refused at once or late takes none of its words anywhere, at ${every} ms a key`, { skip }, async (t) => {
+    const l = await listOf(t);
+    const refusedOf = async (why) => {
+      await l.caps(EAST);
+      await l.until('!!d.list', 'not in the list');
+      await l.types('can you go over it, just once\n', every);
+      await sleep(100);
+      const note = await l.note();
+      assert.ok(note.startsWith(STRAY) && note.includes(why), note);
+      assert.deepEqual(await l.typed(0), []);
+      assert.deepEqual(await l.drive({ js: `[d.stage, !!d.list]` }), ['s1', true]);
+      await sleep(900);
+      await l.keys('Escape');
+    };
+    l.refuses.why = 'it asks something first';
+    await refusedOf('it asks something first');
+    l.refuses.why = null;
+    l.asking.add('s1');
+    l.asking.add('s2');
+    await l.until(`cards.get('s1').needsYou && !!document.querySelector('#topics-asks .ask-bar')`, 'do not ask');
+    await refusedOf('s1 asks you something');
+  });
+}
+
+test('the topics\' list: Return after moving, and a comment, are at once', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.keys('j', 'j', 'j', 'j', 'Enter');
+  await l.until(`!!document.querySelector('.opened')`, 'not opened');
+  await l.types('call me first\n', 30);
+  assert.equal((await l.typed(13)).join('').replaceAll('s1 ', '').replace(/\[.*\]/, ''), 'all me first\r');
+});
+
+test('the topics\' list: the Esc that leaves it answers nothing on the stage, pressed again or held', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.keys('Escape', 'Escape');
+  assert.deepEqual(await l.typed(0), []);
+  await l.caps(EAST);
+  await l.drive({ keys: ['Escape', ...Array(30).fill('held Escape')], every: 40 });
+  assert.deepEqual(await l.typed(0), []);
+  // Another key, and Esc is the terminal's again.
+  await l.keys('a', 'Escape');
+  assert.deepEqual(await l.typed(2), ['s1 a', 's1 \x1b[27u']);
+  await l.caps(EAST);
+  await l.keys('Escape');
+  await sleep(1200);
+  await l.keys('Escape');
+  assert.deepEqual(await l.typed(1), ['s1 \x1b[27u']);
+});
+
+test('the topics\' list: a key held that went to a session is not typed there', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.asking.add('s2');
+  await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
+  await l.caps(EAST);
+  await l.drive({ keys: ['Enter', ...Array(8).fill('held Enter')], every: 40 });
+  await l.until(`d.stage === 's2' && !d.list`, 'did not go');
+  await l.keys('Enter');
+  assert.deepEqual(await l.typed(0), []);
+});
+
+test('the topics\' list: left with no rows it keeps the keys until Esc', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.at('Berth');
+  l.file([]);
+  await l.until(`/no rows/.test(document.getElementById('topics').innerText)`, 'not drawn');
+  await sleep(300);
+  await l.types('go on\n', 30);
+  assert.deepEqual(await l.typed(0), []);
+  assert.equal(await l.drive({ js: '!!d.list' }), true);
+  await sleep(900);
+  assert.match(await l.hint(), /list is empty.*Esc back/);
+  l.file(TOPICS);
+  await l.at('Berth');
+  await l.keys('Escape', 'a');
+  assert.deepEqual(await l.typed(1), ['s1 a']);
+});
+
+test('the topics\' list: what was typed on the stage just before a switch stays there, once the list was left to it', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.until('!!d.list', 'not in the list');
+  await l.caps(WEST);
+  await l.left();
+  // As the page has them on their way when the switch comes.
+  await l.drive({ js: `(window.desk.click(1 + 1, 'stage'), window.desk.input('s1', 'late'))` });
+  assert.deepEqual(await l.typed(1), ['s1 late']);
+});
+
+test('the topics\' list: what a marked row says can be read, and it is a control to a screen reader', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.asking.add('s2');
+  await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
+  await l.caps(EAST);
+  await l.at('2 s2');
+  assert.equal(await l.drive({ js: `document.getElementById(document.getElementById('topics').getAttribute('aria-describedby')).innerText.length > 0` }), true);
+  const low = `(() => {
+    const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const m = document.querySelector('#topics .marked');
+    const bg = lum(getComputedStyle(m).backgroundColor);
+    const of = (x) => { const f = lum(getComputedStyle(x).color); return (Math.max(f, bg) + 0.05) / (Math.min(f, bg) + 0.05); };
+    const own = (x) => x.offsetWidth > 1 && !x.closest('.sl') && [...x.childNodes].some((n) => n.nodeType === 3 && n.data.trim());
+    return [m, ...m.querySelectorAll('*')].filter(own).filter((x) => of(x) < 4.5).map((x) => x.className + ' ' + x.innerText + ' ' + of(x).toFixed(1));
+  })()`;
+  for (let i = 0; i < 8; i++) {
+    if (await l.drive({ js: `!!document.querySelector('.qt.marked')` })) await l.keys('Enter');
+    assert.deepEqual(await l.drive({ js: low }), []);
+    assert.equal(await l.drive({ js: `document.activeElement.matches('button, [role]')` }), true);
+    await l.keys('j');
+    await sleep(100);
+  }
+});
+
+test('the topics\' list: with a search open, Caps + s takes the typing from its box, and a click there takes it back', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.keys('Cmd+f');
+  await l.until(`document.activeElement.id === 'find-q'`, 'no search');
+  await l.caps(EAST);
+  await l.until(`document.activeElement.closest('#topics')`, 'the search has the focus');
+  await l.drive({ click: await l.drive({ js: `(() => { const r = document.getElementById('find-q').getBoundingClientRect(); return [Math.round(r.x + 20), Math.round(r.y + r.height / 2)]; })()` }) });
+  await l.until(`!d.list && document.activeElement.id === 'find-q'`, 'the list keeps the typing');
 });

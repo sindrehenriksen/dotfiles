@@ -8,9 +8,13 @@
 //                    the card level with the stage's middle (the page
 //                    measures it), else the column's first
 //   from a card      west: the stage; north, south: the card above, below
+//   from the stage with no such card, in the topics view   east: the
+//                    topics' list (LIST), while it has a row to mark
+//   from the list    west: the stage; north, south: the list's own, the row
+//                    above, below, which end at its ends
 //
-// Anything else is an edge: the stage's west, north and south, the column's
-// east, its top card's north and its bottom card's south, and the column's
+// Anything else is an edge: the stage's west, north and south, the column's or
+// the list's east, its top card's north and its bottom card's south, and the column's
 // east from the stage when it has no card to type into or is not shown.
 // At an edge nothing changes and Hammerspoon moves the window focus that way
 // instead, so the desk is one more window in the row.
@@ -19,17 +23,22 @@
 // that cannot take typing (`skip`), as Ctrl + Tab steps through them
 // (lib/desk.mjs, cardsInOrder). The topics view has only those it shows
 // (panelCards).
-import { cardsInOrder, panelCards, secondOf } from './desk.mjs';
+import { cardsInOrder, listable, panelCards, secondOf } from './desk.mjs';
 
 export const DIRS = ['west', 'north', 'south', 'east'];
 
-// The id to type into, `d.stage` for the stage, or null at an edge.
-export function goTarget(d, dir, { skip = [], level = null, last = null, shown = true } = {}) {
+export const LIST = Symbol('list');
+
+// The id to type into, `d.stage` for the stage, LIST, or null at an edge.
+// `list`: whether the topics' list has a row.
+export function goTarget(d, dir, { skip = [], level = null, last = null, shown = true, list = false } = {}) {
+  if (d.list) return dir === 'east' ? null : dir === 'west' ? d.stage : LIST;
   const panel = panelCards(d);
   const cards = shown ? cardsInOrder(d, skip).filter((id) => !panel || panel.includes(id)) : [];
   const at = d.typing != null ? cards.indexOf(d.typing) : -1;
   if (d.typing == null || at < 0) {
-    if (dir !== 'east' || !cards.length) return null;
+    if (dir !== 'east') return null;
+    if (!cards.length) return list && listable(d) ? LIST : null;
     const two = secondOf(d);
     if (cards.includes(two)) return two;
     if (cards.includes(last)) return last;
