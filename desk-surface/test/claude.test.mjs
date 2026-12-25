@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { classify, plan, card, titleFromTranscript, nameFromScreen } from '../lib/claude.mjs';
+import { classify, plan, card, asks, titleFromTranscript, nameFromScreen } from '../lib/claude.mjs';
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -325,6 +325,44 @@ test('a permission card needs you and says what is asked', () => {
   assert.equal(c.last, 'Three haiku about rivers:');
   assert.deepEqual(c.detail, ['Create empty file probe2.txt', 'touch probe2.txt']);
   assert.equal(c.tail.at(-1), '⎿  $ touch probe2.txt');
+});
+
+test('a card says the whole of a question or command that wraps, without its bar', () => {
+  const said = (name) => (({ now, detail }) => ({ now, detail }))(asks(fixture(`${name}-2.1.355`)));
+  assert.deepEqual(said('choice-question-wrapped'), {
+    now: 'asks: The sailmaker can come in the second week of March or the first week of April. Which of the two weeks should I book, given that the crane is only free in March and the mainsail has to be off two days before?',
+    detail: [],
+  });
+  assert.deepEqual(said('permission-bash-wrapped'), {
+    now: 'Bash command: Do you want to proceed?',
+    detail: [
+      'Count the ropes that hang in the boathouse and write the number down for the harbour office',
+      'ls /tmp/boathouse/ropes /tmp/boathouse/sails /tmp/boathouse/lines /tmp/boathouse/a-very-long-name-for-one-shelf-that-does-not-fit-on-one-row-of-a-narrow-terminal > /tmp/ropes.txt',
+      'wc -l /tmp/ropes.txt',
+    ],
+  });
+  // Neither changes what is answered.
+  assert.equal(card(fixture('choice-question-wrapped-2.1.355')).now, said('choice-question-wrapped').now);
+  assert.equal(classify(fixture('choice-question-wrapped-2.1.355')).state, 'choice');
+  // One no card answers says its question all the same.
+  assert.equal(said('other-questions-wrapped').now, 'asks: Which of the two free berths should I take for the winter, the one by the crane or the one behind the breakwater?');
+  assert.equal(said('other-question-multi').now, 'asks: Which colours do you like?');
+  assert.equal(classify(fixture('other-questions-wrapped-2.1.355')).state, 'other');
+});
+
+test('what waits behind an unsent draft is said, and is no dialog to answer', () => {
+  const s = fixture('behind-permission-draft-2.1.355');
+  const c = classify(s);
+  assert.equal(c.state, 'idle');
+  assert.equal(c.asksBehind, true);
+  assert.equal(c.dialog, undefined);
+  assert.equal(plan('answer', { choice: 'allow' }, s).ok, false);
+  assert.deepEqual(asks(s), {
+    now: 'Bash command: Do you want to proceed?',
+    detail: ['Write down which of the eight mooring lines are frayed at the splice', 'echo two of the eight lines are frayed at the splice > /tmp/boat-house/log/frayed-lines.txt'],
+  });
+  assert.equal(asks(fixture('idle-text-insert')), null);
+  assert.equal(classify(fixture('idle-text-insert')).asksBehind, undefined);
 });
 
 test('a tool call is not a last message', () => {

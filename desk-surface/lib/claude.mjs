@@ -110,7 +110,7 @@ function readVim(statusRows) {
 // which is where the cursor is. Reading upwards from the hint keeps text
 // printed higher up (by a tool, or quoted in the dialog's own preview) out of
 // the reading: only the list directly above the hint counts.
-function readDialog(screen) {
+function readDialog(screen, submit = false) {
   const { lines, cursor } = screen;
   const last = lastNonEmpty(lines);
   if (last < 3 || !(BORDER.test(lines[last]) || titled(lines[last], screen.cols ?? Infinity))) return null;
@@ -118,9 +118,30 @@ function readDialog(screen) {
   while (y >= 0 && !lines[y].trim()) y--;
   const hint = lines[y]?.trim() ?? '';
   if (!/\besc to cancel\b/i.test(hint)) return null;
-  const hintRow = y;
+  const { options, selectedRow, ...asks } = readAsked(lines, y, submit) ?? {};
+  if (!options) return null;
+  const selected = options.filter((o) => o.selected);
+  return {
+    top: asks.top,
+    hint,
+    hintRow: y,
+    question: asks.question,
+    questionRow: asks.questionRow,
+    header: asks.header,
+    options: options.map(({ n, label }) => ({ n, label })),
+    selected: selected.length === 1 ? selected[0].n : null,
+    cursorOnSelected: selected.length === 1 && cursor.y === selectedRow,
+    numbersInOrder: options.every((o, i) => o.n === i + 1),
+  };
+}
+
+// The numbered list above row `y`, the question over it and what the dialog
+// says before that. `submit`: the list may end in a row that sends several
+// answers, which no card answers.
+function readAsked(lines, y, submit = false) {
   y--;
   while (y >= 0 && !lines[y].trim()) y--;
+  if (submit && /^ +Submit$/.test(lines[y] ?? '')) y--;
   const options = [];
   let selectedRow = -1;
   for (; y >= 0; y--) {
@@ -140,24 +161,64 @@ function readDialog(screen) {
   if (!options.length) return null;
   while (y >= 0 && !lines[y].trim()) y--;
   const question = (lines[y] ?? '').trim();
-  const numbersInOrder = options.every((o, i) => o.n === i + 1);
-  const selected = options.filter((o) => o.selected);
   // The region the dialog owns: up to the full-width border above it.
   let regionTop = y;
   while (regionTop > 0 && !PURE_BORDER.test(lines[regionTop])) regionTop--;
   const header = lines.slice(regionTop + 1, y).map((l) => l.trim()).filter(Boolean);
-  return {
-    top: regionTop,
-    hint,
-    hintRow,
-    question,
-    questionRow: y,
-    header,
-    options: options.map(({ n, label }) => ({ n, label })),
-    selected: selected.length === 1 ? selected[0].n : null,
-    cursorOnSelected: selected.length === 1 && cursor.y === selectedRow,
-    numbersInOrder,
-  };
+  return { top: regionTop, question, questionRow: y, header, options, selectedRow };
+}
+
+// With text in the prompt box, what a session asks waits above the box until
+// that is sent or cleared: the box is what takes keys, so this is no dialog
+// to answer, and only told apart for the card.
+const BEHIND = /^Send or clear your message to answer\b/;
+function readBehind(lines, boxTop) {
+  let y = boxTop - 1;
+  while (y >= 0 && !lines[y].trim()) y--;
+  return y >= 0 && BEHIND.test(lines[y].trim()) ? readAsked(lines, y) : null;
+}
+
+// What a screen asks, whole, as a card says it: { now, detail }, or null.
+// The question and a command wrap at the screen's width, and since 2.1.355
+// wrapped text has a bar down its left side.
+export function asks(screen) {
+  const { lines } = screen;
+  const box = readBox(screen);
+  const d = readDialog(screen, true) ?? (box && readBehind(lines, box.top));
+  if (!d) return null;
+  const width = screen.cols ?? Math.max(...lines.map((l) => l.length));
+  const rows = lines.slice(d.top + 1, d.questionRow + 1).map((l) => ({ text: l.replace(/^ {1,2}(?:│ ?)?/, '').trimEnd(), full: l.trimEnd().length >= width - 1 }));
+  const title = d.header[0] ?? '';
+  const from = rows.findIndex((r) => r.text.trim() === title) + 1;
+  if (/^(?:Ask |[☐☒✔])/.test(title)) return { now: `asks: ${prose(rows.slice(from))}`, detail: [] };
+  const last = rows.findLastIndex((r, i) => i < rows.length - 1 && (!r.text.trim() || DASHES.test(r.text)));
+  const parts = [[]];
+  for (const r of rows.slice(from, Math.max(from, last))) DASHES.test(r.text) ? parts.push([]) : r.text.trim() && !/^Tip:/.test(r.text) && parts.at(-1).push(r);
+  const [about, ...body] = parts;
+  const detail = [prose(about), ...body.flatMap((p) => (/^Bash\b/.test(title) ? command(p) : p.map((r) => r.text.trim())))].filter(Boolean);
+  return { now: `${title}: ${prose(rows.slice(Math.max(from, last + 1)))}`, detail };
+}
+const DASHES = /^╌+$/;
+
+// Wrapped rows as one line. Text wraps at a space, dropped, and only a word
+// longer than a row is broken; a command keeps the space, at the start of the
+// next row, and breaks a word where the row is full.
+function prose(rows) {
+  let out = '';
+  rows.forEach((r, i) => {
+    const text = r.text.trim();
+    const prev = rows[i - 1];
+    if (text) out += (!out || (prev.full && !/\s/.test(prev.text.trim())) ? '' : ' ') + text;
+  });
+  return out;
+}
+function command(rows) {
+  const out = [];
+  rows.forEach((r, i) => {
+    if (i && (rows[i - 1].full || r.text.startsWith(' '))) out[out.length - 1] += r.text;
+    else out.push(r.text);
+  });
+  return out;
 }
 
 // The hints are matched in both cases: "Esc to cancel · Tab to amend", and
@@ -193,7 +254,7 @@ export function classify(screen) {
     const above = screen.lines.slice(Math.max(0, box.top - 3), box.top).map((l) => l.trim());
     const spinning = (title && TITLE_SPINNER.test(title)) || above.some((l) => SPINNER_ROW.test(l));
     const state = spinning ? 'working' : 'idle';
-    return { state, box: { top: box.top, text: box.text, empty: box.text === '' }, vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
+    return { state, box: { top: box.top, text: box.text, empty: box.text === '' }, ...(readBehind(screen.lines, box.top) ? { asksBehind: true } : {}), vim, title, titleIdle: !!title && TITLE_IDLE.test(title) };
   }
   // Part of the draft is out of sight, so its text is not read at all.
   // `turn` is what the session is doing all the same.
@@ -237,11 +298,7 @@ export function card(screen, tailRows = 8) {
   else if (c.state === 'working') {
     const spin = above.slice(-3).map((l) => l.trim()).findLast((l) => SPINNER_ROW.test(l));
     now = spin ? spin.slice(2) : 'working';
-  } else if (c.state === 'permission') {
-    const [title, ...rest] = c.dialog.header;
-    now = `${title}: ${c.dialog.question}`;
-    detail = rest.filter((l) => !/^Tip:/.test(l) && !/^╌+$/.test(l));
-  } else if (c.state === 'choice') now = `asks: ${c.dialog.question}`;
+  } else if (c.state === 'permission' || c.state === 'choice') ({ now, detail } = asks(screen));
   else now = c.reason;
 
   return {

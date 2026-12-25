@@ -696,6 +696,8 @@ function checkLeft() {
   }
 }
 
+const ASKS_BY_HOOK = new Set(['permission', 'choice']);
+
 // The card's state: hooks first, the screen where no hook reports
 // (claude.cardState). Each change is logged with what decided it, and kept
 // in the restore file, which is what a restore says was lost.
@@ -705,8 +707,10 @@ function track(s, c) {
   if (s.handing && s.cardState) return { state: s.cardState, from: s.stateFrom };
   const now = Date.now();
   s.screenCut = !!c.cut && c.turn === 'idle' && !!records[s.id]?.handsDraft;
-  if (c.state !== s.screenState) {
-    s.screenState = c.state;
+  // What it asks waits above a box with text in it: the hook's word stands.
+  const shows = c.asksBehind && ASKS_BY_HOOK.has(s.hook?.state) ? s.hook.state : c.state;
+  if (shows !== s.screenState) {
+    s.screenState = shows;
     s.screenSince = now;
   }
   const r = s.exited ? { state: 'exited', from: 'holder' } : claude.cardState(s.hook, { state: s.screenState, since: s.screenSince }, now);
@@ -766,16 +770,13 @@ async function cardOf(s) {
   const c = claude.card(screen);
   const at = claude.classify(screen);
   const { state, from } = track(s, at);
-  // The screen's words for what it shows; the hook's when the screen has
-  // not caught up.
-  if (state !== c.state && HOOK_NOW[state]) {
-    c.now = HOOK_NOW[state](s.hook);
-    c.detail = [];
-  }
+  // The screen's words for what it shows, also for a question no card
+  // answers; the hook's when the screen has not caught up.
+  if (state !== c.state && HOOK_NOW[state]) Object.assign(c, (ASKS_BY_HOOK.has(state) && claude.asks(screen)) || { now: HOOK_NOW[state](s.hook), detail: [] });
   // A question it stops at before its prompt box, which its hooks say
   // nothing of: the folder's trust, or any on its way back.
-  const first = state !== 'other' ? null : at.trust ? 'Trust this folder?' : asking.has(s.id) ? (at.dialog?.question ?? null) : null;
-  if (first) c.now = `asks: ${first}`;
+  const first = state !== 'other' ? null : at.trust ? 'Trust this folder?' : asking.has(s.id) && at.dialog ? claude.asks(screen).now : null;
+  if (first) c.now = `asks: ${first.replace(/^asks: /, '')}`;
   c.needsYou = state === 'permission' || state === 'choice' || !!first;
   const rec = records[s.id];
   if (rec) {
