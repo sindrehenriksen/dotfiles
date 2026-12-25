@@ -1777,7 +1777,7 @@ addEventListener(
   (e) => {
     if (e.button !== 0) return;
     if (e.detail === 1) return void (acted = null);
-    const el = e.target.closest?.('.card, #line .s, #bars [data-place], #topics [data-place]');
+    const el = e.target.closest?.('.card, #line .s, #stage-asks [data-place], #topics [data-place]');
     if (!input?.strayPress({ detail: e.detail, last: acted, id: el ? idAt(Number(el.dataset.place)) : null })) return;
     e.preventDefault();
     e.stopPropagation();

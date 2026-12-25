@@ -881,10 +881,17 @@ test('in the topics view only the card typed into and the second stage are open,
   assert.deepEqual(rang(d, ['b'], { focused: true }).rung, ['b']);
 });
 
-test('changing view keeps the stage, and the typing only where it is still shown', () => {
+test('changing view keeps the typing with its terminal, which takes the stage where its card is not shown', () => {
   assert.equal(press(topics(), 'view').view, 'cards');
   assert.equal(press(topics({ view: 'cards' }), 'view').view, 'topics');
-  assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', open: ['b'] }), 'view')), ['a', null]);
+  const away = press(topics({ view: 'cards', typing: 'b' }), 'view');
+  assert.deepEqual(shownOf(away), ['b', null]);
+  // Back in the cards view it is in its card again, unless another was
+  // staged meanwhile.
+  assert.deepEqual(shownOf(press(away, 'view')), ['a', 'b']);
+  assert.deepEqual(shownOf(press(press(away, 'focus', { place: 3 }), 'view')), ['c', null]);
+  const round = press(press(away, 'focus', { place: 3 }), 'focus', { place: 2 });
+  assert.deepEqual(shownOf(press(round, 'view')), ['b', null]);
   assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', second: 'b' }), 'view')), ['a', 'b']);
   assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', reviewing: ['b'] }), 'view')), ['a', 'b']);
   assert.deepEqual(shownOf(press(topics({ typing: 'b', second: 'b' }), 'view')), ['a', 'b']);

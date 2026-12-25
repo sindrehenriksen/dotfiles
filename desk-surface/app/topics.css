@@ -1,7 +1,7 @@
-/* The topics view (topics.js): the sessions' line, the bars over the stage,
-   the topics and the bottom line. The colours are style.css's. */
+/* The topics view (topics.js): the sessions' line, what they ask, the topics
+   and the bottom line. The colours are style.css's. */
 
-#line, #bars, #topics, #facts { display: none; }
+#line, #bars, #stage-asks, #topics, #facts { display: none; }
 body.topics { --soft: #b9bfc5; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -62,26 +62,42 @@ main.topics:not(.beside) #places, main.topics.beside #topics, main.topics.beside
 
 /* Over the stage's first rows, which hold its oldest text; the terminal keeps
    its size. */
-main.topics #bars { display: block; position: absolute; z-index: 5; top: 0; left: 0; right: 0; border-radius: 5px 5px 0 0; overflow: hidden; }
-#bars .bar, #bars #account { width: 100%; display: flex; align-items: baseline; gap: 8px; min-height: 34px; margin: 0; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--ask); border-radius: 0; background: var(--askbg); color: var(--fg); font: inherit; line-height: 20px; text-align: left; white-space: nowrap; }
-#bars button.bar { cursor: pointer; }
-#bars .bar b { font-weight: 600; }
-#bars .dim { color: #b5aa90; }
-#bars .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#bars code { margin-left: 4px; font: 12px var(--font); color: #ebdbb2; }
-#bars .cut { flex: none; color: var(--ask); font-size: 12px; }
-#bars .cut[hidden] { display: none; }
-#bars .since { flex: none; margin-left: auto; font-size: 12px; }
-#bars .say { white-space: normal; overflow-wrap: anywhere; }
-#bars #account { display: block; white-space: normal; font-size: 12px; cursor: pointer; }
+main.topics #bars, main.topics #stage-asks { display: block; position: absolute; z-index: 5; top: 0; left: 0; right: 0; border-radius: 5px 5px 0 0; overflow: hidden; }
+main.topics #bars { z-index: 6; }
+main.topics #stage-asks.low { top: auto; bottom: 0; border-radius: 0 0 5px 5px; }
+#stage-asks.low .bar { border-bottom: 0; border-top: 1px solid var(--ask); }
+.bar, #bars #account { width: 100%; display: flex; align-items: baseline; gap: 8px; min-height: 34px; margin: 0; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--ask); border-radius: 0; background: var(--askbg); color: var(--fg); font: inherit; line-height: 20px; text-align: left; }
+.bar button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+button.bar { cursor: pointer; }
+.bar b { font-weight: 600; }
+.asks .dim { color: #b5aa90; }
+.asks .what { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.asks code { font: 12px var(--font); color: #ebdbb2; white-space: pre-line; }
+.asks .cut { flex: none; color: var(--ask); font-size: 12px; }
+.asks .cut[hidden] { display: none; }
+.asks .since { flex: none; margin-left: auto; font-size: 12px; white-space: nowrap; }
+.bar .say { overflow-wrap: anywhere; }
+#bars #account { display: block; font-size: 12px; cursor: pointer; }
 #bars #account[hidden] { display: none; }
+
+/* What asks lies over the list and has its own room; past two each has one
+   line. */
+#topics-top { flex: none; padding: 0 12px; }
+#topics-asks { flex: none; max-height: 60%; overflow-y: auto; scrollbar-width: none; }
+#topics-asks .bar { padding: 5px 12px; }
+#topics-asks:not(:empty) { border-top: 1px solid var(--ask); }
+#topics-asks .what { -webkit-line-clamp: 6; }
+#topics-asks .short .what { display: block; white-space: nowrap; text-overflow: ellipsis; }
+#topics-asks .short code { white-space: nowrap; }
+#topics-asks .short .cut { display: none; }
+#topics-asks .done > * { opacity: 0.45; }
 
 #topics-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; padding: 0 12px; }
 #topics-scroll::-webkit-scrollbar { display: none; }
-#topics button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#topics-scroll button, #topics-more { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 #topics-more { flex: none; min-height: 26px; border-top: 1px solid var(--line) !important; text-align: center !important; color: var(--soft) !important; font-size: 12px !important; }
 #topics-more[hidden] { display: none; }
-#topics .head { position: sticky; top: 0; z-index: 1; flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; background: var(--card); }
+#topics .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; }
 #topics .head .you { color: var(--ask); font-size: 14px; white-space: nowrap; }
 #topics .head .when { font-size: 12px; text-align: right; }
 #topics .head .old { color: var(--ask); }
@@ -129,7 +145,8 @@ main.topics #bars { display: block; position: absolute; z-index: 5; top: 0; left
 #topics .row > div > .grp { margin-left: 21px; }
 
 /* The big screen: a topic's name beside its questions, advice whole. */
-main.topics.wide #topics-scroll { padding: 0 16px; }
+main.topics.wide #topics-scroll, main.topics.wide #topics-top { padding: 0 16px; }
+main.topics.wide #topics-asks .bar { padding: 6px 16px; }
 main.topics.wide #topics .head { padding: 10px 0 8px; }
 main.topics.wide #topics .row:not(.alone) { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 14px; padding: 9px 0 10px; }
 main.topics.wide #topics .row.alone { padding: 9px 0 10px; }

@@ -1,6 +1,6 @@
 // The topics view: the sessions on one line over the stage, the work by topic
-// beside it, what the sessions off the screen ask in bars over the stage, and
-// the dashboard's facts in the bottom line. The rows come from the window
+// beside it with what the sessions off the screen ask over it, and the
+// dashboard's facts in the bottom line. The rows come from the window
 // (lib/overview-file.mjs); lib/overview.mjs groups and words them, and
 // lib/topics.mjs orders them and says the rest. Loaded after renderer.js,
 // whose state and helpers it uses; the stage and the cards a second stage or
@@ -43,7 +43,7 @@
     if (!inTopics() || !lib) return;
     drawLine();
     drawBars();
-    drawPanel();
+    drawPanel(false);
     drawFacts();
   }
   window.drawTopics = drawView;
@@ -135,31 +135,60 @@
     else box.scrollLeft = 0;
   });
 
-  // Over the stage's first rows: what a key asks, then what the sessions off
-  // the screen ask. A low stage has room for one of those.
+  // Over the stage's first rows: what a key asks. What the sessions off the
+  // screen ask is said over the topics; where a second stage or a card has
+  // their place, over the stage, clear of the cursor's row.
   const LOW_STAGE = 500;
+  const panelHere = () => $('topics').clientWidth > 0;
+  const askers = (limit) => says.askBars({ slots: d.slots, cards, shown: [d.stage, ...panelCards()], limit });
   function drawBars() {
     const s = said();
     put('bar-say', s?.asking ? `<div class="bar"><span class="say asking">${s.html}</span></div>` : '');
-    const { bars, more } = says.askBars({ slots: d.slots, cards, shown: [d.stage, ...panelCards()], limit: $('stage').clientHeight < LOW_STAGE ? 1 : 2 });
-    const bar = ({ id, place, card }) => {
-      const a = says.asked(card);
-      const name = card.name || id;
-      const full = [a.title, a.words, a.code].filter(Boolean).join('\n');
-      return `<button class="bar ask-bar" data-place="${place}" data-tip="${esc(`${full}\nClick puts it on the stage${keyOf(place) ? `, as ${keyOf(place)} does` : ''}`)}"><span class="sl">${place}</span><b>${esc(name)}</b><span class="what">${a.title ? `<span class="dim">${esc(a.title)}:</span> ` : ''}${esc(a.words)}${a.code ? ` <code>${esc(a.code)}</code>` : ''}</span><span class="cut" hidden>cut short</span>${card.since ? `<span class="since dim">since ${esc(hhmm(card.since))}</span>` : ''}</button>`;
-    };
-    const rest = more.length ? `<button class="bar more-bar" data-place="${more[0].place}">+${more.length} more asking: ${more.map((x) => `<span class="sl">${x.place}</span> ${esc(x.card.name || x.id)}`).join(' ')}</button>` : '';
-    if (put('bar-asks', bars.map(bar).join('') + rest)) markCut();
+    const { bars, more } = panelHere() ? { bars: [], more: [] } : askers($('stage').clientHeight < LOW_STAGE ? 1 : 2);
+    const rest = more.length ? `<div class="bar">+${more.length} asking: ${more.map((x) => `<button class="more" data-place="${x.place}" data-tip="${esc(askTip(x))}"><span class="sl">${x.place}</span> ${esc(x.card.name || x.id)}</button>`).join('')}</div>` : '';
+    if (put('stage-asks', bars.map((x) => bar(x)).join('') + rest)) markCut($('stage-asks'));
+    clearCursor();
   }
-  // A long command is cut, and the bar says so.
-  function markCut() {
-    for (const el of $('bar-asks').querySelectorAll('.ask-bar')) {
+  function askTip({ card, place }) {
+    const a = says.asked(card);
+    return `${[a.title, a.words, a.code].filter(Boolean).join('\n')}\nClick puts it on the stage${keyOf(place) ? `, as ${keyOf(place)} does` : ''}`;
+  }
+  function bar(x, short = false) {
+    const { id, place, card } = x;
+    const a = says.asked(card);
+    return `<button class="bar ask-bar${short ? ' short' : ''}" data-place="${place}" data-id="${esc(id)}" data-tip="${esc(askTip(x))}"><span class="sl">${place}</span><span class="what"><b>${esc(card.name || id)}</b> ${a.title ? `<span class="dim">${esc(a.title)}:</span> ` : ''}${esc(a.words)}${a.code ? ` <code>${esc(a.code)}</code>` : ''}</span><span class="cut" hidden>cut short</span>${card.since ? `<span class="since dim">since ${esc(hhmm(card.since))}</span>` : ''}</button>`;
+  }
+  // One too long for its room is cut, and the bar says so.
+  function markCut(box) {
+    for (const el of box.querySelectorAll('.ask-bar')) {
       const what = el.querySelector('.what');
       el.querySelector('.cut').hidden = true;
-      el.querySelector('.cut').hidden = what.scrollWidth <= what.clientWidth;
+      el.querySelector('.cut').hidden = what.scrollWidth <= what.clientWidth && what.scrollHeight <= what.clientHeight + 2;
     }
   }
-  new ResizeObserver(markCut).observe($('bar-asks'));
+  for (const id of ['stage-asks', 'topics-asks']) new ResizeObserver(() => markCut($(id))).observe($(id));
+
+  // The bars over the stage lie at its top, under what a key asks, and at its
+  // bottom while the cursor is in the rows they would cover there.
+  let followed = null;
+  function clearCursor() {
+    const box = $('stage-asks');
+    const t = terms.get(d.stage);
+    if (t && followed !== t) {
+      followed = t;
+      t.term.onCursorMove(() => followed === t && box.firstChild && clearCursor());
+    }
+    if (!box.firstChild) return box.classList.remove('low');
+    const over = $('bars').offsetHeight;
+    const screen = t?.el.querySelector('.xterm-screen')?.getBoundingClientRect();
+    const line = screen && screen.height / t.term.rows;
+    const top = $('stage-wrap').getBoundingClientRect();
+    const at = screen ? screen.top + t.term.buffer.active.cursorY * line : Infinity;
+    const height = box.offsetHeight + line;
+    const low = at < top.top + over + height && at + line < top.bottom - height;
+    box.classList.toggle('low', low);
+    box.style.top = low ? '' : `${over}px`;
+  }
 
   // Where a part lives: its session's number, as in the line on top, else the
   // place's own mark, which opens the link where there is one.
@@ -245,14 +274,17 @@
 
   const empty = (title, ...lines) => `<div class="empty"><b>${title}</b>${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
 
-  function panelHtml() {
-    if (!file) return '';
+  // What is over the list, with `asking` sessions counted in, and the list.
+  function panelHtml(asking) {
+    const counted = (you, written = '') => `<div class="head"><span class="you"><b>${you + asking}</b> for you</span>${written}</div>`;
+    const bare = (list) => ({ top: asking ? counted(0) : '', list });
+    if (!file) return bare('');
     const now = Date.now();
     const { unset, error, data, settings, file: at } = file;
     const code = (s) => `<code>${esc(s)}</code>`;
     const sentence = (s) => esc(s[0].toUpperCase() + s.slice(1));
-    if (unset) return empty('No topics file is set', `Add ${code('"overview": "/path/to/the/file.json"')} to ${code(settings)}`, 'The README\'s "The topics" has the format.');
-    if (error && !data) return empty('The topics can\'t be shown', sentence(error), at && code(at));
+    if (unset) return bare(empty('No topics file is set', `Add ${code('"overview": "/path/to/the/file.json"')} to ${code(settings)}`, 'The README\'s "The topics" has the format.'));
+    if (error && !data) return bare(empty('The topics can\'t be shown', sentence(error), at && code(at)));
     const age = lib.freshness(data, now);
     const today = new Date(age.at).toDateString() === new Date(now).toDateString();
     const when = `${today ? '' : `${lib.dateWords(age.at)} `}${hhmm(age.at)}`;
@@ -263,31 +295,59 @@
     if (data.problems.length) notes.push(`<div class="problem" data-tip="${esc(data.problems.join('\n'))}">${lib.cantUse(data.problems.length)}</div>`);
     const list = [...cards.values()];
     const all = lib.topics(data.rows, list);
-    const you = lib.counts(all).you;
-    const head = `<div class="head"><span class="you"><b>${you}</b> for you</span>${written}</div>${notes.join('')}`;
-    if (!data.rows.length) return `${head}${empty('The file has no rows', code(at))}`;
+    const top = counted(lib.counts(all).you, written);
+    if (!data.rows.length) return { top, list: `${notes.join('')}${empty('The file has no rows', code(at))}` };
     const { mine, quiet } = says.panel(all);
     const wide = main().classList.contains('wide');
     const width = $('topics').clientWidth;
-    return `${head}${mine.map((t) => row(t, list, now, wide)).join('')}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}`;
+    return { top, list: `${notes.join('')}${mine.map((t) => row(t, list, now, wide)).join('')}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
   }
 
-  // The panel is drawn anew when what it says changes, with what was at its
-  // top kept there, so a changed file never moves what is being read.
+  // Nothing in the panel moves under the pointer: while it is there a change
+  // waits, until it leaves or has lain still for HOLD_MS. The amber name on
+  // the line over the stage comes at once.
+  const HOLD_MS = 30000;
+  let pointerAt = null;
+  let letGo = null;
+  const pointed = () => pointerAt != null && panelHere() && Date.now() - pointerAt < HOLD_MS;
+  $('topics').addEventListener('mousemove', () => (pointerAt = Date.now()));
+  $('topics').addEventListener('mouseleave', () => {
+    pointerAt = null;
+    drawPanel(false);
+  });
+
+  // Drawn anew when what it says changes, with what was at the list's top
+  // kept there, so neither a changed file nor a question moves what is being
+  // read. `own`: the owner's own press, in the list, which waits for nothing.
   let panelShown = null;
-  function drawPanel() {
-    const html = panelHtml();
+  const WHOLE = 2;
+  function drawPanel(own) {
+    if (!says || !panelHere()) return;
+    const { bars } = askers(Infinity);
+    const { top, list } = panelHtml(bars.length);
+    const asks = bars.map((x, i) => bar(x, i >= WHOLE)).join('');
+    const html = `${top}${asks}${list}`;
+    clearTimeout(letGo);
     if (html === panelShown) return;
-    panelShown = html;
+    const held = panelShown != null && pointed();
+    if (held) letGo = setTimeout(() => drawPanel(false), pointerAt + HOLD_MS - Date.now() + 50);
+    // One answered meanwhile fades and keeps its room.
+    if (held) for (const el of $('topics-asks').children) el.classList.toggle('done', !bars.some((x) => x.id === el.dataset.id));
+    if (held && !own) return;
     const box = $('topics-scroll');
-    const top = box.getBoundingClientRect().top;
-    const anchor = box.scrollTop > 0 ? [...box.querySelectorAll('[data-key]')].find((el) => el.getBoundingClientRect().bottom > top + 1) : null;
-    const was = anchor && { key: anchor.dataset.key, y: anchor.getBoundingClientRect().top - top };
-    const held = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    box.innerHTML = html;
+    const edge = box.getBoundingClientRect().top;
+    const anchor = box.scrollTop > 0 ? [...box.querySelectorAll('[data-key]')].find((el) => el.getBoundingClientRect().bottom > edge + 1) : null;
+    const was = anchor && { key: anchor.dataset.key, y: anchor.getBoundingClientRect().top };
+    const focus = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    if (!held) {
+      panelShown = html;
+      put('topics-top', top);
+      if (put('topics-asks', asks)) markCut($('topics-asks'));
+    }
+    box.innerHTML = list;
     const same = was && box.querySelector(`[data-key="${CSS.escape(was.key)}"]`);
-    if (same) box.scrollTop += same.getBoundingClientRect().top - top - was.y;
-    if (held) box.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    if (same) box.scrollTop += same.getBoundingClientRect().top - was.y;
+    if (focus) box.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     countMore();
   }
 
@@ -338,7 +398,7 @@
     if (!e.target.closest('button') && $('topics').contains(e.target)) startSelect(e);
     else getSelection().removeAllRanges();
   }
-  for (const id of ['topics', 'bars', 'facts']) {
+  for (const id of ['topics', 'bars', 'stage-asks', 'facts']) {
     $(id).addEventListener('mousedown', (e) => {
       // Not the stage's own: a bar lies over it.
       e.stopPropagation();
@@ -350,7 +410,7 @@
     const { stage, link, href, open } = el.dataset;
     if (open) {
       openKey = openKey === open ? null : open;
-      drawPanel();
+      drawPanel(true);
       $('topics-scroll').querySelector('.opened, .row.here')?.scrollIntoView({ block: 'nearest' });
       return countMore();
     }
@@ -363,7 +423,7 @@
     window.desk.click(Number(place), 'stage');
     focusTyping();
   }
-  for (const id of ['topics', 'bar-asks', 'facts']) {
+  for (const id of ['topics', 'stage-asks', 'facts']) {
     $(id).addEventListener('click', (e) => {
       // A second press is stray.
       if (e.detail > 1) return;

@@ -72,6 +72,10 @@
 //                               or less than its share (Caps + Shift + t/n);
 //                               saved, and dropped when it closes or its
 //                               terminal goes
+//     fromCard: { stage, card } the card typed into as the topics view came
+//                               up, which took the stage from `stage`: the
+//                               cards view gives both back while it is still
+//                               staged; not saved
 //     reviewing: [id, ...]      terminals whose editor has the notes review
 //                               open, as the server's cards say (taking);
 //                               not saved
@@ -682,9 +686,12 @@ export function apply(d, a) {
         return keepOpen(was);
       case 'view': {
         const view = was.view === 'topics' ? 'cards' : 'topics';
-        // The typing stays with a card the topics view shows.
-        const stays = was.typing === secondOf(was) || was.reviewing?.includes(was.typing);
-        return { ...was, view, typing: view === 'topics' && !stays ? null : was.typing };
+        const { fromCard, ...rest } = was;
+        if (view === 'cards') return fromCard && was.typing == null && was.slots.includes(fromCard.stage) ? { ...rest, view, stage: fromCard.stage, typing: fromCard.card } : { ...rest, view };
+        // The terminal typed into keeps the typing: in its card, where the
+        // topics view shows that, else on the stage.
+        if (was.typing == null || was.typing === secondOf(was) || was.reviewing?.includes(was.typing)) return { ...rest, view };
+        return { ...rest, view, stage: was.typing, typing: null, fromCard: { stage: was.stage, card: was.typing } };
       }
       case 'split':
         if (was.view === 'topics') return { ...was, said: 'the topics view keeps its widths: Caps + Shift + h, s move the line in the cards view' };
@@ -700,5 +707,6 @@ export function apply(d, a) {
     }
   })();
   if (!next) return d;
+  if (next.fromCard && next.stage !== next.fromCard.card) next.fromCard = null;
   return { ...tidy(next), moving: a.type === 'move' ? next.moving : false, armed: a.type === 'arm' ? next.armed : null };
 }

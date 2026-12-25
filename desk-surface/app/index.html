@@ -13,13 +13,14 @@
 <nav id="line" aria-label="Sessions"><div id="names"></div><button id="names-more" hidden></button><div id="line-note"></div></nav>
 <main>
   <section id="stage-wrap">
-    <div id="bars"><div id="bar-say" role="status"></div><div id="bar-account"></div><div id="bar-asks" aria-live="polite"></div></div>
+    <div id="bars"><div id="bar-say" role="status"></div><div id="bar-account"></div></div>
+    <div id="stage-asks" class="asks" aria-live="polite"></div>
     <header id="stage-head"></header>
     <div id="stage"><div id="stage-room"></div><div id="stage-note" hidden></div></div>
   </section>
   <section id="tiles"></section>
   <aside id="places"></aside>
-  <section id="topics" aria-label="Topics"><div id="topics-scroll"></div><button id="topics-more" hidden></button></section>
+  <section id="topics" aria-label="Topics"><div id="topics-top"></div><div id="topics-asks" class="asks" aria-live="polite"></div><div id="topics-scroll"></div><button id="topics-more" hidden></button></section>
 </main>
 <div id="account" hidden></div>
 <div id="tip" hidden></div>

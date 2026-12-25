@@ -1,6 +1,6 @@
 // What the topics view says about the desk: each session's mark on the line at
-// the top, the bars over the stage for those that ask, the order of the
-// topics, and the bottom line. Pure, for the tests; the page loads it as a
+// the top, what those off the screen ask, the order of the topics, and the
+// bottom line. Pure, for the tests; the page loads it as a
 // module (app/topics.js). The topics themselves are lib/overview.mjs's.
 import { STATES } from './overview.mjs';
 import { placeAt } from './desk.mjs';
@@ -30,7 +30,7 @@ export function asked(c) {
   if (at < 0) return { title: null, words: now.replace(/^asks: /, ''), code: null };
   const title = now.slice(0, at);
   const [what, ...command] = /^Bash\b/.test(title) ? (c.detail ?? []) : [];
-  return command.length ? { title, words: what, code: command.join(' ') } : { title, words: now.slice(at + 2), code: null };
+  return command.length ? { title, words: what, code: command.join('\n') } : { title, words: now.slice(at + 2), code: null };
 }
 
 const BARS = 2;

@@ -28,7 +28,7 @@ test('a short pause between turns does not show as the prompt', () => {
 
 test('what a session asks: a command with what it is for, else the question', () => {
   const bash = card({ state: 'permission', now: 'Bash command: Do you want to proceed?', detail: ['Coil the rope', 'rope coil', '--all'] });
-  assert.deepEqual(asked(bash), { title: 'Bash command', words: 'Coil the rope', code: 'rope coil --all' });
+  assert.deepEqual(asked(bash), { title: 'Bash command', words: 'Coil the rope', code: 'rope coil\n--all' });
   assert.deepEqual(asked(card({ state: 'permission', now: 'Create file: Do you want to create note.txt?', detail: ['note.txt', '1 harbour'] })), { title: 'Create file', words: 'Do you want to create note.txt?', code: null });
   // Before the screen has the dialog, the hook's words stand.
   assert.deepEqual(asked(card({ state: 'permission', now: 'wants to use Bash', detail: [] })), { title: null, words: 'wants to use Bash', code: null });

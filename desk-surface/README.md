@@ -146,13 +146,13 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | Keys | What they do |
 | --- | --- |
 | Ctrl + & | show or hide the strip of keys at the bottom |
-| Cmd + o, or the button at the bottom right | go to the other view; the choice is kept |
+| Cmd + o, or the button at the bottom right | go to the other view; the choice is kept. A card typed into takes the stage in the topics view, so the typing stays with it, and is back in its place in the cards view unless another was staged |
 
 **In the topics view** only the stage shows a terminal, so what reaches for a card reaches the stage:
 
 | Keys | What differs |
 | --- | --- |
-| Ctrl + N, a click on a name on the top line or on a bar, Opt + N | put that terminal on the stage |
+| Ctrl + N, a click on a name on the top line or on what it asks, Opt + N | put that terminal on the stage |
 | Ctrl + Tab, Ctrl + Shift + Tab | stage the next or previous place. With a card beside the stage, go round the stage and the cards |
 | Cmd + Return | put the terminal staged before this one beside the stage, as the second stage, in the topics' place; again to end it |
 | Caps + p | the notes' card takes the topics' place while typed into |
@@ -330,7 +330,9 @@ The default view. Over the stage, one line has every terminal with its place: a 
 - The other topics are names with a mark per part. A click on a name opens every part, live ones included.
 - A click on a part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. A changed file does not move what is being read or close an open topic.
 
-**Over the stage's first rows** stand the questions a key asks (Cmd + r, Cmd + u, Cmd + m), the line about stopped or restored terminals, and what the terminals off the stage ask: two bars, one on a low stage, then the rest by number. They cover rows and resize nothing. Notes that ask nothing stand at the end of the top line.
+**What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics nothing there moves: a change waits until it leaves, or has lain still for half a minute. With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.
+
+**Over the stage's first rows** stand the questions a key asks (Cmd + r, Cmd + u, Cmd + m) and the line about stopped or restored terminals. Nothing that lies over the stage resizes it. Notes that ask nothing stand at the end of the top line.
 
 The rows come from a file that a session keeps, `overview` in `<dir>/settings.json` (absolute, or relative to `<dir>`). While the view is up, a change shows within a second. With no file, or one that is missing or cannot be read, the panel says so and the desk works as before.
 
@@ -388,7 +390,7 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 **The window**
 
-- Changing view resizes only the stage. A terminal the topics view does not show keeps its size, so no session redraws for a view change (`lib/stage.mjs`, `ptySizes`). One never shown in the cards view takes its card's size on the first change to it.
+- The topics view sizes only what it shows: the stage and a card beside it. The other terminals keep their size, so a change of view redraws those shown, and in the cards view also what was staged in the other (`lib/stage.mjs`, `ptySizes`).
 - The topics view has no card to open, so a key that would open one stages the terminal instead, and typing never goes to a terminal that is not on the screen.
 - Cards stay in place order, and opening one moves none. A terminal is where its number says, whatever runs in it.
 - A card opens only because the owner opened it or is in it. Opening those that run would fill the column with cards nobody is reading.
