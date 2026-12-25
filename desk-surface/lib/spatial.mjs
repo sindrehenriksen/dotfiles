@@ -17,14 +17,16 @@
 //
 // The cards are in place order, less the staged terminal's entry and those
 // that cannot take typing (`skip`), as Ctrl + Tab steps through them
-// (lib/desk.mjs, cardsInOrder).
-import { cardsInOrder, secondOf } from './desk.mjs';
+// (lib/desk.mjs, cardsInOrder). The topics view has only those it shows
+// (panelCards).
+import { cardsInOrder, panelCards, secondOf } from './desk.mjs';
 
 export const DIRS = ['west', 'north', 'south', 'east'];
 
 // The id to type into, `d.stage` for the stage, or null at an edge.
 export function goTarget(d, dir, { skip = [], level = null, last = null, shown = true } = {}) {
-  const cards = shown ? cardsInOrder(d, skip) : [];
+  const panel = panelCards(d);
+  const cards = shown ? cardsInOrder(d, skip).filter((id) => !panel || panel.includes(id)) : [];
   const at = d.typing != null ? cards.indexOf(d.typing) : -1;
   if (d.typing == null || at < 0) {
     if (dir !== 'east' || !cards.length) return null;

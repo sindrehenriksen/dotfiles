@@ -149,7 +149,7 @@ export function cardClick({ pin, head, open }) {
 }
 
 // Whether a press is a double click's second whose first click moved what
-// is under the pointer (the cards, or the overview gone from over them), so
+// is under the pointer (the cards, the sessions' line or the topics), so
 // it may be over something else: such a press selects nothing and reaches no
 // terminal. `last`: what the first did, { id, kind }; `id`: the card under
 // the pointer now. Only typing into a card's terminal leaves that

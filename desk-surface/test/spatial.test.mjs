@@ -51,3 +51,10 @@ test('west from a card is the stage; east from a card is an edge', () => {
   assert.equal(goTarget(desk({ typing: 'c' }), 'west'), 'a');
   assert.equal(goTarget(desk({ typing: 'c' }), 'east'), null);
 });
+
+test('in the topics view only a card that is shown can be gone to', () => {
+  assert.equal(goTarget(desk({ view: 'topics', open: ['b'] }), 'east', { last: 'b', level: 'b' }), null);
+  assert.equal(goTarget(desk({ view: 'topics', second: 'c' }), 'east', { last: 'b' }), 'c');
+  assert.equal(goTarget(desk({ view: 'topics', second: 'c', typing: 'c' }), 'west'), 'a');
+  assert.equal(goTarget(desk({ view: 'topics', second: 'c', typing: 'c' }), 'south'), null);
+});

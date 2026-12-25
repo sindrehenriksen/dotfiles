@@ -1,6 +1,9 @@
 # Desk surface
 
-One window over many terminals. The one in focus is large, on the **stage** at the left. Every terminal has a numbered **place**, shown as a **card** in the column at the right. An open card shows its terminal's screen and can be typed into. Under the stage are **tiles** with a dashboard's figures and the Claude accounts' usage.
+One window over many terminals. The one in focus is large, on the **stage** at the left, and every terminal has a numbered **place**. The window has two views of them, and Cmd + o goes from one to the other:
+
+- **topics**, the default: the terminals on one line over the stage, and the work under way by topic beside it ("The topics");
+- **cards**: every terminal as a **card** in the column at the right. An open card shows its terminal's screen and can be typed into. Under the stage are **tiles** with a dashboard's figures and the Claude accounts' usage.
 
 A terminal runs a Claude Code session ("session" below means one of those), an editor on a file, or a plain shell. A "seat" is a Claude Code config dir, such as `~/.claude`.
 
@@ -67,7 +70,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `dashboardSource` | none | where the dashboard comes from ("Tiles") |
 | `dashboardEverySeconds` | 60 | how often it is read |
 | `alerts` | none | alerts read from Slack ("Tiles") |
-| `overview` | none | the file the overview shows ("The overview") |
+| `overview` | none | the file the topics view shows ("The topics") |
 
 `<dir>/launch.json` says how terminals start: `shell` (else `$SHELL`), `env` for every process started, and `args` for every `claude` the desk starts. A terminal gets the environment of a fresh login shell, with `env` on top.
 
@@ -77,7 +80,7 @@ The font, colours, cursor, padding, copy-on-select, bell and scroll speed come f
 
 ## Keys
 
-These are the window's own keys. Every other press goes to the terminal being typed into: the one on the stage, or a card's.
+These are the window's own keys. Every other press goes to the terminal being typed into: the one on the stage, or a card's. The tables say what a key does in the cards view; what differs in the topics view follows them.
 
 N is a place's key. On Programmer Dvorak it is the key whose Shift gives that digit: 1 to 9, then 0 for the tenth (`lib/keys.mjs`). Places from 11 up have no key. Caps is held as a modifier by Hammerspoon (`hammerspoon/init.lua`, `DeskKeys`). When Hammerspoon is installed and has not run for 15 seconds, a warning under the seats' line says so and how to start it, until it is back ("Tiles"; `lib/hammerspoon.mjs`).
 
@@ -143,7 +146,23 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | Keys | What they do |
 | --- | --- |
 | Ctrl + & | show or hide the strip of keys at the bottom |
-| Cmd + o, or the button at the bottom right once a file is set | show the overview, or leave it; Esc leaves it too |
+| Cmd + o, or the button at the bottom right | go to the other view; the choice is kept |
+
+**In the topics view** only the stage shows a terminal, so what reaches for a card reaches the stage:
+
+| Keys | What differs |
+| --- | --- |
+| Ctrl + N, a click on a name on the top line or on a bar, Opt + N | put that terminal on the stage |
+| Ctrl + Tab, Ctrl + Shift + Tab | stage the next or previous place. With a card beside the stage, go round the stage and the cards |
+| Cmd + Return | put the terminal staged before this one beside the stage, as the second stage, in the topics' place; again to end it |
+| Caps + p | the notes' card takes the topics' place while typed into |
+| Caps + h, t, n, s | to and from a card beside the stage; with none, to the next window |
+| Caps + Return | pins a card beside the stage; with none, says pins are for the cards view |
+| Caps + Shift + h, s and t, n | say that widths and heights are for the cards view |
+| Cmd + t | the new terminal takes the stage |
+| Drag a name on the top line | onto another, to swap their places |
+| Drop files | on the stage or on a name |
+| Cmd + Shift + s | a match in a terminal that is off the stage stages it |
 
 Closing a card returns the typing to the stage, or to whichever of the two stages had it last. Closing the staged terminal puts place 1's on the stage, or the lowest place left when that is the one closing.
 
@@ -155,7 +174,7 @@ A terminal is a login shell, as a Ghostty tab is, and what runs in it decides it
 - **An editor** is vim or nvim typed at the prompt with a file. One that another program opened, such as git for a commit message, is not counted. When it quits, the shell remains.
 - **A shell** is everything else.
 
-**Cards.** An open card shows its terminal's screen. A closed one shows its head, and for a session the last message. A card is open while it is typed into or pinned. What runs in it makes no difference, except that sending a message from a session's card pins it. The open cards share the column's height. When there is no room for about twelve rows each, only the card typed into opens, and the pins are kept for later. A stopped terminal has no screen, so its card stays closed, pinned or not, and keeps no other from opening unless it is on its way back.
+**Cards.** In the cards view, an open card shows its terminal's screen. A closed one shows its head, and for a session the last message. A card is open while it is typed into or pinned. What runs in it makes no difference, except that sending a message from a session's card pins it. The open cards share the column's height. When there is no room for about twelve rows each, only the card typed into opens, and the pins are kept for later. A stopped terminal has no screen, so its card stays closed, pinned or not, and keeps no other from opening unless it is on its way back.
 
 While no card is open, the closed ones divide the column by what their messages need: a short message is shown whole, the long ones share the rest evenly, and what no message needs stays empty at the bottom. Beside an open card, each has one line. Pointing at a message that is cut shows more of it.
 
@@ -193,7 +212,7 @@ The window compares its checkout with what is running every five seconds. When t
 
 From a shell it is `node cli.mjs update`, with `--dry-run` to see what it would do and `--holder` for the holder.
 
-What is typed while the server is away goes to the terminal it was typed into once the server is back, up to 4 KB and a minute old. The stage's head says when more than that was lost.
+What is typed while the server is away goes to the terminal it was typed into once the server is back, up to 4 KB and a minute old. The desk says when more than that was lost.
 
 **On its own.** The server and the page apply without a key once the window has been out of focus and unused for five minutes, if the change is committed and a minute old. Nothing is lost. A change to the window's main process waits for the key, and the page with it. Dependencies and the holder always wait. The log says why an update waits (`auto-update-deferred`).
 
@@ -246,9 +265,9 @@ Not yet seen: the visible window coming back after a real machine restart.
 
 ## Tiles
 
-Under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it.
+In the cards view, under the stage: a chart per thing counted, a box for the dashboard's health, one for alerts, and a line with the Claude seats' usage. A window under 600 px high shows none of it. The topics view says the same in its bottom line, and draws the charts under the topics where the window has the room.
 
-**Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage. The overview covers them, as it covers the tiles, but for the Hammerspoon line, which stands above the key strip while the overview is open.
+**Warnings** stand under the seats' line until what they say is put right, a row each, wrapped rather than cut: Hammerspoon not running ("Keys"), why the dashboard source could not be read, and the source's `note`. A window under 600 px high shows them alone, under the stage. In the topics view they lead the bottom line, in amber.
 
 `dashboardSource` is one of:
 
@@ -303,13 +322,17 @@ The source is JSON, every field optional but `version`:
 
 **The seats' line** reads `w1 3h:62% Tue 10h:71%`. The five-hour window has three hours and 62% left; the week resets on Tuesday at 10 and has 71% left. `!` marks one being used faster than it lasts. A seat not used in the last five hours shows only its week. The figures come from the files the statusline writes. `touch ~/.config/claude-model-limits` adds each model's own week, as `f:71%`.
 
-## The overview
+## The topics
 
-A trial. Cmd + o covers the terminals with the work under way, by topic, wherever its parts live: a session, GitHub, Jira, Slack, mail. A topic has one state: for the owner if any part is, else moving, else waiting, else live. What is for the owner shows whole; the other parts share a line, and a click on the topic's name or on "+3 more" shows each whole. Topics stand under their product, or all together by deadline. In both, those for the owner lead, the soonest deadline first.
+The default view. Over the stage, one line has every terminal with its place: a filled dot while it works (a short pause between turns does not count), a ring at its prompt, a red dash when stopped, "?" in amber while it asks. A click stages it. Right of the stage are the topics: the work under way, wherever its parts live (a session, GitHub, Jira, Slack, mail). A topic is for the owner if any part is, else moving, else waiting, else live.
 
-Nothing typed, pasted or dropped reaches a terminal while it is up. The window's other keys show the terminals again and then do what they always do. The exceptions are Ctrl + &, which only toggles the key strip, and Caps + h/t/n/s, which moves to the next window. A click on a part opens its link, or stages its session when it has none. The top line counts parts by state, those that have stopped apart from the moving. It names every session that is asking something now; its topics have the same "?".
+- What is for the owner has a line each, the soonest deadline first, with the deadline, the advice where it is a yes or a no (all of it on a big screen), and where it lives: a session's place, or the site's mark.
+- The other topics are names with a mark per part. A click on a name opens every part, live ones included.
+- A click on a part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. A changed file does not move what is being read or close an open topic.
 
-The rows come from a file that a session keeps, `overview` in `<dir>/settings.json` (absolute, or relative to `<dir>`). While the view is up, a change shows within a second.
+**Over the stage's first rows** stand the questions a key asks (Cmd + r, Cmd + u, Cmd + m), the line about stopped or restored terminals, and what the terminals off the stage ask: two bars, one on a low stage, then the rest by number. They cover rows and resize nothing. Notes that ask nothing stand at the end of the top line.
+
+The rows come from a file that a session keeps, `overview` in `<dir>/settings.json` (absolute, or relative to `<dir>`). While the view is up, a change shows within a second. With no file, or one that is missing or cannot be read, the panel says so and the desk works as before.
 
 ```json
 {
@@ -326,7 +349,7 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 ```
 
 - Only `state` (`you`, `waiting`, `moving`, `live`) and `title` are required, and every value is text. A `kind` of work is read and not shown.
-- Rows with the same `topic` are its parts. A row without one is a topic by its title, or a part of the topic that has that name. Names are compared without regard to case or extra spaces. A topic whose parts name several products goes under the one its parts for the owner name, else the first.
+- Rows with the same `topic` are its parts. A row without one is a topic by its title, or a part of the topic that has that name. Names are compared without regard to case or extra spaces. `product` groups the topics on the phone page alone: a topic whose parts name several goes under the one its parts for the owner name, else the first.
 - `from` says where a part lives. Without it, its link's host does, else its session.
 - `written` is when the rows were true, by the clock.
 - `due` is a day, which lasts to its end, or a time, local unless it names a zone.
@@ -334,7 +357,7 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 - `link` opens only when it is http or https.
 - Write the whole file under another name beside it and move it into place, so it is never read half written.
 
-The view shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving part whose session is not running is marked stopped, and so is a moving topic when all its moving parts are.
+The panel shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving part whose session is not running is marked stopped.
 
 For a phone, `node ~/dotfiles/desk-surface/overview-page.mjs [overview.json [page.html]]` writes the same topics as one HTML file, with no script and nothing loaded from outside, and prints its path. By default it reads the file above and writes `topics.html` beside it. It is a snapshot: it gives dates in place of "today", says nothing of which sessions run, and is never written inside this repo.
 
@@ -365,6 +388,8 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 **The window**
 
+- Changing view resizes only the stage. A terminal the topics view does not show keeps its size, so no session redraws for a view change (`lib/stage.mjs`, `ptySizes`). One never shown in the cards view takes its card's size on the first change to it.
+- The topics view has no card to open, so a key that would open one stages the terminal instead, and typing never goes to a terminal that is not on the screen.
 - Cards stay in place order, and opening one moves none. A terminal is where its number says, whatever runs in it.
 - A card opens only because the owner opened it or is in it. Opening those that run would fill the column with cards nobody is reading.
 - Caps + Return and Opt + N never close the card being typed into, since that would move the typing elsewhere.

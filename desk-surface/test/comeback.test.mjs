@@ -123,7 +123,7 @@ test('the line says what is coming, or what was lost and how to bring it back, n
   assert.equal(goneLine([x('a', 'coming'), x('b', 'waiting')]), 'Bringing back 2 terminals that stopped…');
   const offered = goneLine([x('a', 'stopped', { state: 'working' }), x('b', 'stopped', { unsent: 'hi' })]);
   assert.equal(offered, '2 terminals stopped. Lost: a: a turn in progress. Unsent text is saved for b and goes back. Click here, or Cmd + r on a stopped one, to bring them back.');
-  assert.equal(goneLine([{ ...x('c', 'elsewhere'), host: 'Ghostty' }]), 'c is running in Ghostty; once it has ended there, click its card to bring it back.');
-  assert.equal(goneLine([{ ...x('c', 'elsewhere'), host: null }]), 'c is running outside the desk; once it has ended there, click its card to bring it back.');
+  assert.equal(goneLine([{ ...x('c', 'elsewhere'), host: 'Ghostty' }]), 'c is running in Ghostty; once it has ended there, click it to bring it back.');
+  assert.equal(goneLine([{ ...x('c', 'elsewhere'), host: null }]), 'c is running outside the desk; once it has ended there, click it to bring it back.');
   assert.equal(goneLine([]), null);
 });

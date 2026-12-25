@@ -7,17 +7,19 @@
 <title>Desk</title>
 <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="overview.css">
+<link rel="stylesheet" href="topics.css">
 </head>
 <body>
+<nav id="line" aria-label="Sessions"><div id="names"></div><button id="names-more" hidden></button><div id="line-note"></div></nav>
 <main>
   <section id="stage-wrap">
+    <div id="bars"><div id="bar-say" role="status"></div><div id="bar-account"></div><div id="bar-asks" aria-live="polite"></div></div>
     <header id="stage-head"></header>
-    <div id="stage"><div id="stage-note" hidden></div></div>
+    <div id="stage"><div id="stage-room"></div><div id="stage-note" hidden></div></div>
   </section>
   <section id="tiles"></section>
   <aside id="places"></aside>
-  <section id="overview" aria-label="Overview" tabindex="-1" hidden></section>
+  <section id="topics" aria-label="Topics"><div id="topics-scroll"></div><button id="topics-more" hidden></button></section>
 </main>
 <div id="account" hidden></div>
 <div id="tip" hidden></div>
@@ -26,16 +28,17 @@
 <div id="all" hidden><div class="all-top"><input id="all-q" placeholder="Search every terminal" spellcheck="false" autocomplete="off"><span id="all-n"></span></div><div id="all-list"></div></div>
 <footer>
   <div id="update" hidden></div>
+  <div id="facts"></div>
   <div id="strip"></div>
   <div id="strip-off" hidden></div>
   <div id="status"></div>
-  <button id="overview-key" hidden>Overview <span class="k">Cmd + o</span></button>
+  <button id="view-key"></button>
 </footer>
 <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script src="../node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
 <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
 <script src="../node_modules/@xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.js"></script>
 <script src="renderer.js"></script>
-<script src="overview.js"></script>
+<script src="topics.js"></script>
 </body>
 </html>

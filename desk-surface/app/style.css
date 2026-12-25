@@ -143,7 +143,11 @@ main:not(.one-alert) .rest, .one-alert .newest, .one-alert .alert ~ .alert { dis
 #stage-note[hidden] { display: none; }
 #stage-note b { font-size: 16px; }
 /* The padding is Ghostty's window-padding, which the page sets. */
-.term { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
+.term, #stage-room { position: absolute; inset: var(--pad-top, 6px) var(--pad-right, 4px) var(--pad-bottom, 4px) var(--pad-left, 10px); }
+/* The room a terminal has on the stage, whichever is there (app/renderer.js,
+   measure). */
+#stage-room { visibility: hidden; }
+.term { display: none; -webkit-font-smoothing: var(--smoothing, antialiased); }
 .term.on { display: block; }
 /* Pasted pictures over the cells kept for them (app/renderer.js,
    drawImages). Opaque: the cells' own glyphs must not show round one. */
@@ -239,9 +243,9 @@ body.dragging .term { pointer-events: none; }
 .live > .term { inset: auto 6px 4px 6px; display: block; }
 /* Unseen, but focusable: a new terminal typed into takes keys while held. */
 .live > .term.hold { opacity: 0; pointer-events: none; }
-/* A selection in a card's own lines (app/renderer.js, startSelect), in the
+/* A selection in a card's own lines or the topics (app/renderer.js, startSelect), in the
    theme's selection colours as on the stage. */
-.card ::selection { background: var(--sel-bg, #504945); }
+.card ::selection, #topics ::selection { background: var(--sel-bg, #504945); }
 .kept { color: var(--ask); }
 
 /* What a move waits for or did, at the right of the stage's head. */
@@ -281,8 +285,8 @@ footer { display: flex; align-items: center; gap: 18px; padding: 6px 12px 8px; c
 .dropped { color: var(--typing); -webkit-line-clamp: 1; }
 
 /* A tip, shown at once on hover (app/renderer.js, tip). */
-#tip { position: fixed; z-index: 10; max-width: 380px; padding: 3px 7px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 12px; pointer-events: none; }
-#tip.said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; max-width: none; white-space: pre-line; }
+#tip { position: fixed; z-index: 10; max-width: 380px; padding: 3px 7px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 2px 8px #0008; font-size: 12px; white-space: pre-line; pointer-events: none; }
+#tip.said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; max-width: none; }
 #tip[hidden] { display: none; }
 /* Hammerspoon's hs.alert in its default style (renderer.js, pinNote). */
 #pin-note { position: fixed; z-index: 9; transform: translate(-50%, -50%); width: max-content; padding: 10px 22px; background: rgba(0, 0, 0, 0.75); color: #fff; border: 2px solid #fff; border-radius: 22px; font: 22px/1.25 -apple-system, system-ui, sans-serif; text-align: center; pointer-events: none; user-select: none; opacity: 0; visibility: hidden; transition: opacity 0.15s, visibility 0s 0.15s; }

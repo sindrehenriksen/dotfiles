@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parse, topics, arrange, counts, freshness, dueWords, runs, liveLabel, href, source, OLD_MS, agoWords, cantUse, stoppedWords } from '../lib/overview.mjs';
-import { overview, reader, takes } from '../lib/overview-file.mjs';
+import { parse, topics, arrange, counts, freshness, dueWords, runs, liveLabel, href, source, OLD_MS, agoWords, cantUse, isStill } from '../lib/overview.mjs';
+import { feed, reader } from '../lib/overview-file.mjs';
 
 const now = new Date(2026, 11, 15, 14, 0).getTime();
 const clock = (t) => new Date(t).toTimeString().slice(0, 5);
@@ -48,7 +48,7 @@ test('a field that cannot be used is named, and its row kept', () => {
 test('an empty or null field is a field not given', () => {
   const r = parse(file([{ state: 'you', title: 'Berth', due: null, product: ' ', advice: '' }]));
   assert.deepEqual(r.problems, []);
-  assert.deepEqual(arrange(topics(r.rows, []), 'product').map((g) => g.name), ['Other']);
+  assert.deepEqual(arrange(topics(r.rows, [])).map((g) => g.name), ['Other']);
 });
 
 const of = (rows, cards = []) => topics(parse(file(rows)).rows, cards);
@@ -73,7 +73,7 @@ test('names are compared without case or extra spaces, and a row titled as a top
   ]);
   assert.deepEqual(names(all), ['New paint']);
   assert.deepEqual(titles(all[0].rest), ['Sand the hull', 'Order the paint', 'new  paint']);
-  assert.equal(arrange(of([{ state: 'live', title: 'a', product: 'Big  boat' }, { state: 'live', title: 'b', product: 'big boat' }]), 'product').length, 1);
+  assert.equal(arrange(of([{ state: 'live', title: 'a', product: 'Big  boat' }, { state: 'live', title: 'b', product: 'big boat' }])).length, 1);
   assert.equal(of([{ state: 'live', title: 'Deck  rope', topic: 'deck rope' }])[0].alone, true);
   // With no row naming the topic, two alike are two.
   assert.equal(of([{ state: 'live', title: 'Rope' }, { state: 'live', title: 'rope' }]).length, 2);
@@ -143,15 +143,9 @@ const rows = [
 ];
 
 test('under products, those asking the owner lead by their soonest deadline, then the file\'s order, Other last', () => {
-  const groups = arrange(of(rows), 'product');
+  const groups = arrange(of(rows));
   assert.deepEqual(names(groups), ['Harbour', 'Boat', 'Crew', 'Other']);
   assert.deepEqual(groups.map((g) => names(g.topics)), [['f', 'e'], ['c', 'a', 'g'], ['b'], ['d']]);
-});
-
-test('alone, topics go by their soonest deadline, those for the owner first', () => {
-  const groups = arrange(of(rows), 'deadline');
-  assert.equal(groups.length, 1);
-  assert.deepEqual(names(groups[0].topics), ['f', 'c', 'e', 'd', 'a', 'g', 'b']);
 });
 
 test('the deadline of what is done, or of others, does not move a topic for the owner', () => {
@@ -161,7 +155,7 @@ test('the deadline of what is done, or of others, does not move a topic for the 
     { state: 'waiting', title: 'c', topic: 'A', due: '2026-12-16' },
     { state: 'you', title: 'd', topic: 'D', due: '2026-12-18' },
   ]);
-  assert.deepEqual(names(arrange(all, 'deadline')[0].topics), ['D', 'A']);
+  assert.deepEqual(names(arrange(all)[0].topics), ['D', 'A']);
 });
 
 test('where a part lives: what it says, else its link, else its session', () => {
@@ -214,25 +208,24 @@ test('a session runs only where the desk shows its claude running; unknown befor
     { id: 't3', name: 'keel', kind: 'shell', state: 'shell' },
     { id: 't4', name: 'rig', kind: 'claude', state: 'permission', needsYou: true },
   ];
-  assert.deepEqual(runs('hull', cards), { id: 't1', running: true, asking: false });
-  assert.deepEqual(runs('rig', cards), { id: 't4', running: true, asking: true });
-  assert.deepEqual(runs('keel', cards), { id: null, running: false, asking: false });
-  assert.deepEqual(runs('mast', cards), { id: null, running: false, asking: false });
+  assert.deepEqual(runs('hull', cards), { id: 't1', running: true });
+  assert.deepEqual(runs('rig', cards), { id: 't4', running: true });
+  assert.deepEqual(runs('keel', cards), { id: null, running: false });
+  assert.deepEqual(runs('mast', cards), { id: null, running: false });
   assert.equal(runs('hull', []).running, null);
 });
 
 const card = (name, more = {}) => ({ id: name, name, kind: 'claude', state: 'idle', ...more });
 
-test('a moving topic is stopped only when nothing that moves it runs', () => {
+test('a moving part is stopped when its session does not run, known only once the cards are read', () => {
   const cards = [card('rig'), card('hull', { state: 'gone' })];
-  const still = (...sessions) => of(sessions.map((session, i) => ({ state: 'moving', title: `${i}`, topic: 'T', ...(session && { session }) })), cards)[0].still;
-  assert.equal(still('hull', 'mast'), true);
-  assert.equal(still('hull', 'rig'), false);
-  assert.equal(still('hull', null), false, 'a part with no session may be moving');
-  const mixed = (state) => of([{ state: 'moving', title: 'a', topic: 'T', session: 'hull' }, { state, title: 'b', topic: 'T', session: 'rig' }], cards)[0].still;
-  assert.equal(mixed('live'), true, 'the session of a part that is done moves nothing');
-  assert.equal(mixed('you'), false, 'only a moving topic stops');
-  assert.equal(of([{ state: 'moving', title: 'a', session: 'hull' }], [])[0].still, false, 'unknown before the cards are read');
+  const still = (more, list = cards) => isStill({ state: 'moving', ...more }, list);
+  assert.equal(still({ session: 'hull' }), true);
+  assert.equal(still({ session: 'mast' }), true);
+  assert.equal(still({ session: 'rig' }), false);
+  assert.equal(still({}), false, 'a part with no session may be moving');
+  assert.equal(still({ session: 'hull', state: 'you' }), false);
+  assert.equal(still({ session: 'hull' }, []), false);
 });
 
 test('a stopped part leads those that move, so the short line never hides it behind them', () => {
@@ -267,20 +260,6 @@ test('the stopped are counted apart, in a topic for the owner too', () => {
     cards,
   );
   assert.deepEqual(counts(all), { you: 1, moving: 1, waiting: 0, live: 0, stopped: 4 });
-  assert.equal(stoppedWords(1), '1 part stopped');
-  assert.equal(stoppedWords(4), '4 parts stopped');
-});
-
-test('a session that asks marks each topic it has a part in, once', () => {
-  const all = of(
-    [
-      { state: 'moving', title: 'a', topic: 'A', session: 'rig' },
-      { state: 'waiting', title: 'b', topic: 'A', session: 'rig' },
-      { state: 'live', title: 'c', session: 'hull' },
-    ],
-    [card('rig', { needsYou: true }), card('hull')],
-  );
-  assert.deepEqual(all.map((t) => t.asking), [['rig'], []]);
 });
 
 test('the states are counted by part, a stopped one not among the moving', () => {
@@ -324,71 +303,8 @@ test('the reader says what is not set, takes a change, and holds the last good r
   fs.rmSync(dir, { recursive: true });
 });
 
-test('while the view is up a plain key goes nowhere, but for those that move in it', () => {
-  const key = (code, mods = {}) => ({ type: 'keyDown', code, key: code, ...mods });
-  assert.equal(takes(key('KeyA'), true), true);
-  assert.equal(takes(key('KeyC', { control: true }), true), true);
-  assert.equal(takes(key('Enter'), false), true, 'before the page has the focus');
-  assert.equal(takes(key('Enter'), true), false);
-  assert.equal(takes(key('Tab', { shift: true }), true), false);
-  assert.equal(takes(key('KeyC', { meta: true }), true), false);
-});
-
 test('an age is said to the nearest hour', () => {
   assert.deepEqual([20000, 59 * 60000, 109 * 60000, 72 * 3600000].map(agoWords), ['just now', '59 min ago', '2 h ago', '3 days ago']);
-});
-
-test('Esc closes the view, and held down does not reach the terminal behind it', () => {
-  const { dir } = scratch();
-  const sent = [];
-  let closed = 0;
-  const view = overview({ dir, toPage: (_c, m) => sent.push(m.up), log: () => {}, closed: () => closed++ });
-  const esc = (type, isAutoRepeat = false) => view.key({ type, code: 'Escape', isAutoRepeat });
-  assert.equal(esc('keyDown'), false);
-  view.toggle();
-  assert.equal(esc('keyDown'), true);
-  assert.equal(view.up, false);
-  assert.equal(esc('keyDown', true), true);
-  esc('keyUp');
-  assert.equal(esc('keyDown'), false);
-  assert.deepEqual([sent, closed], [[true, false], 1]);
-  fs.rmSync(dir, { recursive: true });
-});
-
-test('Enter or Space held past the view does not reach the terminal behind it', () => {
-  const { dir } = scratch();
-  const view = overview({ dir, toPage: () => {}, log: () => {}, closed: () => {} });
-  const key = (code, type = 'keyDown', isAutoRepeat = false) => view.key({ type, code, isAutoRepeat });
-  for (const code of ['Enter', 'Space']) {
-    view.toggle();
-    view.focused();
-    assert.equal(key(code), false, `${code} reaches the view`);
-    // Enter would press again; Space presses on release, so its repeats pass.
-    assert.equal(key(code, 'keyDown', true), code === 'Enter');
-    // The press staged a session and the view went: the terminal gets nothing.
-    view.close();
-    assert.equal(key(code, 'keyDown', true), true);
-    assert.equal(key(code, 'keyUp'), false);
-    assert.equal(key(code), false, 'the next press is the terminal\'s');
-    assert.equal(key(code, 'keyDown', true), false);
-  }
-  view.toggle();
-  view.focused();
-  assert.equal(key('ArrowDown', 'keyDown', true), false, 'what moves in the view repeats');
-  view.close();
-  fs.rmSync(dir, { recursive: true });
-});
-
-test('the footer is offered the view only once a file is set', () => {
-  const { dir, put } = scratch();
-  let last;
-  const view = overview({ dir, toPage: (_c, m) => (last = m), log: () => {}, closed: () => {} });
-  view.loaded();
-  assert.equal(last.offered, false);
-  put('settings.json', '{"overview": "work.json"}');
-  view.check();
-  assert.equal(last.offered, true);
-  fs.rmSync(dir, { recursive: true });
 });
 
 test('what is not a regular file is not read; a link to a file is', () => {
@@ -414,21 +330,17 @@ test('things that cannot be used are counted in one line', () => {
   assert.equal(cantUse(3), "3 things in the file can't be used");
 });
 
-test('the grouping chosen is there the next time', () => {
-  const { dir } = scratch();
-  const make = () => {
-    let last;
-    const view = overview({ dir, toPage: (_c, m) => (last = m), log: () => {}, closed: () => {} });
-    view.loaded();
-    return { view, by: () => last.by };
-  };
-  const one = make();
-  assert.equal(one.by(), 'product');
-  one.view.group('deadline');
-  one.view.group('nonsense');
-  assert.equal(make().by(), 'deadline');
-  // A grouping there no longer is.
-  fs.writeFileSync(path.join(dir, 'overview-view.json'), '{"by":"kind"}');
-  assert.equal(make().by(), 'product');
+test('the topics view is sent what the file holds when that changes, and again to a page that loads anew', () => {
+  const { dir, put } = scratch();
+  const sent = [];
+  const view = feed({ dir, toPage: (channel, m) => sent.push([channel, m.unset ?? titles(m.data.rows)]) });
+  view.check();
+  view.check();
+  put('settings.json', '{"overview": "work.json"}');
+  put('work.json', file([{ state: 'you', title: 'one' }]));
+  view.check();
+  view.check();
+  view.loaded();
+  assert.deepEqual(sent, [['topics', true], ['topics', ['one']], ['topics', ['one']]]);
   fs.rmSync(dir, { recursive: true });
 });

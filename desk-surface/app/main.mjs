@@ -49,15 +49,15 @@ import { windowBounds } from '../lib/placement.mjs';
 import { action, chord, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS } from '../lib/spatial.mjs';
-import { layout, splitStep } from '../lib/layout.mjs';
+import { layout, splitStep, topicsLayout } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
-import { isReport, fit, typeahead, ptySize, backlog } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySizes, backlog } from '../lib/stage.mjs';
 import { RESTART_MAX_MS, LIMITS, armText, keysOf, lossText, restartStep } from '../lib/restart.mjs';
 import { logger, logFile, pageNote } from '../lib/log.mjs';
 import { hourCycle } from '../lib/clock.mjs';
 import { openable, isWheelData, isMouseReport } from '../lib/input.mjs';
 import * as ghostty from '../lib/ghostty.mjs';
-import { overview } from '../lib/overview-file.mjs';
+import { feed } from '../lib/overview-file.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -118,7 +118,6 @@ app.on('second-instance', (_e, _argv, _cwd, extra) => {
   const a = extra?.argv ?? [];
   const i = a.indexOf('--stage');
   if (i >= 0 && a[i + 1]) {
-    view.close();
     update(desk.stageId(d, a[i + 1]));
   }
   front('second start');
@@ -167,7 +166,6 @@ async function checkCode() {
   const set = readJson(path.join(dir, 'settings.json'));
   autoRestart = set?.autoRestart !== false;
   autoUpdate = set?.autoUpdate !== false;
-  view.check();
   const ping = server && (await server.request({ op: 'ping' }).catch(() => null));
   if (ping?.ok) {
     // A desk run from another checkout is `cli.mjs update`'s to explain.
@@ -253,7 +251,8 @@ function front(why) {
   app.focus({ steal: true });
 }
 
-let d = desk.empty();
+// The topics view unless the cards view was chosen.
+let d = { ...desk.empty(), view: 'topics' };
 try {
   d = { ...d, ...desk.fromSaved(JSON.parse(fs.readFileSync(deskFile, 'utf8')), NOTES_ID), moving: false, said: null };
 } catch {}
@@ -274,9 +273,12 @@ let watching = false;
 const LEFT_MS = 500;
 const leftAt = new Map();
 let grid = null;
+// The view the page measured that stage in: no pty takes a size until the page
+// has measured the stage of the view shown.
+let gridView = null;
 // Each card's { cols, rows } as the page measured it, for the terminals whose
 // card shows their screen, and the size each pty was last sent
-// (lib/stage.mjs, ptySize).
+// (lib/stage.mjs, ptySizes).
 let cardGrids = {};
 const applied = new Map();
 let lastCards = [];
@@ -291,7 +293,7 @@ const watched = new Map();
 // show that a moved window is saved.
 function save() {
   if (shot && !opt['set-bounds']) return;
-  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, slots: d.slots, stage: d.stage, open: d.open, second: d.second, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, bellHand: d.bellHand ?? {}, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
+  fs.writeFileSync(deskFile, JSON.stringify({ v: 4, view: d.view, slots: d.slots, stage: d.stage, open: d.open, second: d.second, strip: d.strip, win: d.win, accountSeen: d.accountSeen, updateSeen: d.updateSeen, rung: d.rung, bellHand: d.bellHand ?? {}, split: d.split ?? 0, heights: d.heights ?? {} }), { mode: 0o600 });
 }
 
 function placement() {
@@ -314,17 +316,12 @@ function windowMoved() {
 
 const toPage = (channel, msg) => win && !win.isDestroyed() && win.webContents.send(channel, msg);
 
-// The overview, over the stage and the cards (lib/overview-file.mjs). What
-// they show is seen again once it goes, as when the window is focused.
-const view = overview({ dir, toPage, log, keep: !(shot && opt.live), closed: () => update(d) });
-ipcMain.on('overview', (_e, m) => {
-  if (m?.do === 'focused') view.focused();
-  if (m?.do === 'close') view.close();
-  if (m?.do === 'toggle') act({ type: 'overview' }, 'click');
-  if (m?.do === 'group') view.group(m.by);
-  // A session's name: what Ctrl + its place does.
-  if (m?.do === 'stage' && d.slots.includes(m.id)) act({ type: 'focus', place: desk.placeOfId(d, m.id) }, 'overview');
-});
+// The file the topics view draws (lib/overview-file.mjs), looked at each
+// second while that view is shown.
+const topicsFile = feed({ dir, toPage });
+const FILE_EVERY_MS = 1000;
+setInterval(() => d.view === 'topics' && topicsFile.check(), FILE_EVERY_MS);
+ipcMain.on('view', () => act({ type: 'view' }, 'click'));
 
 // The screen the window is on, for the page's layout (app/layout.js); a
 // screenshot run's --screen WxH stands in for it.
@@ -361,15 +358,19 @@ function update(next) {
     if (was.second != null && d.second == null && d.typing == null) lastTyped = was.second;
   }
   if (d.stage !== was.stage || d.typing !== was.typing || JSON.stringify(d.slots) !== JSON.stringify(was.slots)) tellServer();
-  if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
+  if (d.view !== was.view) {
+    log('view', { view: d.view });
+    if (d.view === 'topics') topicsFile.check();
+  } else if (d.stage !== was.stage || d.typing !== was.typing) applySizes();
 }
 
-// Each pty at the size its terminal is shown at (lib/stage.mjs, ptySize):
+// Each pty at the size its terminal is shown at (lib/stage.mjs, ptySizes):
 // the stage's, or its card's. Every one is sent its size on each change of
 // layout (the window's size, the stage, the cards, a new terminal, a page
 // load), whatever it was last sent, so one resized behind the window's back
-// is put right by the next; the server skips one already at its size. The
-// page is told the sizes its own terminals take.
+// is put right by the next; the server skips one already at its size. In the
+// topics view one that is not shown is sent none. The page is told the sizes
+// its own terminals take.
 // A window being dragged to a new size, or a card column settling, resizes
 // once it has held still for a moment (applySoon), not on every frame.
 let sizing = Promise.resolve();
@@ -383,20 +384,17 @@ function applySoon(why) {
   sizeTimer = setTimeout(() => applySizes(why), 120);
 }
 async function sizeNow(why) {
-  if (!server || !grid) return;
+  if (!server || !grid || gridView !== d.view) return;
   const byId = new Map(lastCards.map((c) => [c.id, c]));
-  const sizeOf = (id) => {
+  const terms = [...watched.keys()].flatMap((id) => {
     const c = byId.get(id);
-    if (!c || c.state === 'gone' || c.state === 'exited') return null;
-    return ptySize({ id, stage: d.stage, grid, card: cardGrids[id] ?? null });
-  };
-  const sized = [];
-  for (const id of watched.keys()) {
-    const size = sizeOf(id);
-    if (!size) continue;
-    applied.set(id, size);
-    sized.push([id, size]);
-  }
+    if (!c || c.state === 'gone' || c.state === 'exited') return [];
+    // The size it was last sent, which the cards may not show yet.
+    return [{ id, ...(applied.get(id) ?? { cols: c.cols, rows: c.rows }) }];
+  });
+  const { send, show } = ptySizes({ terms, stage: d.stage, grid, cards: cardGrids, keep: d.view === 'topics' });
+  for (const [id, size] of Object.entries(show)) applied.set(id, size);
+  const sized = Object.entries(send);
   // The page's terminals take their sizes first, so what a program draws
   // once its pty is resized lands in a terminal already at that size.
   toPage('sizes', { grid, byId: Object.fromEntries(applied) });
@@ -431,7 +429,7 @@ let stageUnseen = false;
 let shownBadge = '';
 
 // Whether what the stage and the open cards show is seen.
-const isFocused = () => !!win && !win.isDestroyed() && win.isFocused() && !view.up;
+const isFocused = () => !!win && !win.isDestroyed() && win.isFocused();
 
 function onBells(ids) {
   const focused = isFocused();
@@ -601,7 +599,7 @@ function onInput(event, input) {
     updateLine();
   }
   const a = action(input, { moving: d.moving, armed: d.armed });
-  if (a ? !a.pass : view.key(input)) event.preventDefault();
+  if (a && !a.pass) event.preventDefault();
   // The page never sees an Esc taken here, and may have a drag to end.
   if (a?.type === 'cancel' && !a.pass) toPage('esc');
   if (a && a.type !== 'none') act(a);
@@ -632,22 +630,18 @@ function nowhere(c) {
   log('key-dropped', { id: c.id, chars: 1, reason: c.back === 'waiting' || c.back === 'coming' ? 'coming back' : 'stopped' });
   if (Date.now() - (d.saidAt ?? 0) < 3000) return;
   const name = c.name || c.id;
-  say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · click here to bring it back`);
+  const click = d.view === 'topics' ? 'click its name' : 'click here';
+  say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · ${click} to bring it back`);
 }
 
 // One of the window's keys, pressed (onInput), sent by Hammerspoon (capsKey,
 // `via`) or done with the mouse in the card column.
 function act(a, via) {
-  if (a.type === 'overview') {
-    if (d.moving || d.armed) update(desk.apply(d, { type: 'cancel' }));
-    log('key', { action: 'overview', via });
-    return view.toggle();
-  }
-  // Any other key acts on terminals: they are shown again first.
-  if (a.type !== 'strip') view.close();
   // Opt + N types into that terminal where it is, and refuses one that
-  // cannot take typing (typeInto).
-  if (a.type === 'open' && desk.idAt(d, a.place) != null && desk.idAt(d, a.place) !== d.typing) {
+  // cannot take typing (typeInto). The topics view types into what it shows
+  // and stages the rest (lib/desk.mjs, goTo).
+  const opened = a.type === 'open' ? desk.idAt(d, a.place) : null;
+  if (opened != null && opened !== d.typing && (d.view !== 'topics' || opened === d.stage || desk.isOpen(d, opened))) {
     log('key', { action: 'open', place: a.place, via, stage: d.stage });
     return typeInto(a.place);
   }
@@ -680,8 +674,9 @@ function act(a, via) {
   if (a.type === 'new') newTerminal();
   if (a.type === 'close') closeFocused();
   // A stopped terminal asked for by its place comes back, as it does for a
-  // click on it.
-  if (a.type === 'focus' && stoppedAt(desk.idAt(d, a.place))) bringBack([desk.idAt(d, a.place)]);
+  // click on it. Opt + N on the card typed into only pins it.
+  const asked = a.type === 'focus' || (a.type === 'open' && opened === d.stage) ? desk.idAt(d, a.place) : null;
+  if (stoppedAt(asked)) bringBack([asked]);
 }
 
 // The terminals with the notes review open in their editor, whose card
@@ -712,7 +707,6 @@ function stopped(cards) {
 // column. The editor says whether anything waits (lib/editor.mjs,
 // reviewVar): with nothing, the card says so and the notes stay open.
 function reviewKey() {
-  view.close();
   front('review');
   const id = notesEditor(lastCards);
   log('review-key', { to: id });
@@ -739,7 +733,8 @@ function reviewKey() {
 //   { key: 'open' }      Caps + Return: pin or unpin the card typed into
 //                        (lib/desk.mjs, keepOpen)
 //   { key: 'split', dir }   Caps + Shift + h/s: the line between the stage
-//                        and the cards a step west or east (lib/layout.mjs)
+//                        and the cards a step west or east (lib/layout.mjs);
+//                        the topics view says its widths stay
 //   { key: 'height', dir }  Caps + Shift + t/n: the card typed into a step
 //                        less or more height (lib/desk.mjs, height)
 //   { key: 'bell' }      Caps + b: the 🔔 on the terminal typed in put on by hand,
@@ -783,8 +778,6 @@ function capsKey(m) {
     return { ok: true, done: true };
   }
   if (m?.key === 'go' && DIRS.includes(m.dir)) {
-    // The overview is one pane: past it lies the next window.
-    if (view.up) return { ok: true, edge: true };
     const target = goTarget(d, m.dir, { skip: untypable(), level, last: lastTyped, shown: columnShown() });
     log('caps-go', { dir: m.dir, from: d.typing ?? 'stage', to: target == null ? null : target === d.stage ? 'stage' : target });
     if (target == null) return { ok: true, edge: true };
@@ -814,6 +807,7 @@ function capsKey(m) {
 function columnShown() {
   if (!win || win.isDestroyed()) return true;
   const { width, height } = win.getContentBounds();
+  if (d.view === 'topics') return topicsLayout({ width, height }).cards > 0;
   return layout({ width, height, screen: screenSize().width, split: d.split }).cards > 0;
 }
 
@@ -1000,7 +994,6 @@ function runUpdate({ holder = false } = {}) {
 function onAsk(a) {
   log('window-ask', { kind: a.kind, id: a.id });
   if (a.kind === 'show') {
-    view.close();
     update(desk.stageId(d, a.id));
     front('show');
   } else if (a.kind === 'front') front('asked');
@@ -1097,7 +1090,6 @@ ipcMain.on('input', (_e, { id, data }) => {
   if (isReport(data)) return;
   const focus = FOCUS.test(data);
   const mouse = isMouseReport(data);
-  if (view.shown && !focus) return dropped(id, data, 'the overview is up');
   if (!focus && !mouse && ahead.hold(data)) return;
   const target = id === d.stage || id === d.typing;
   if (!target && !focus && !(justLeft(id) && !mouse)) {
@@ -1154,8 +1146,9 @@ ipcMain.on('page-hello', (_e, m) => {
 
 // The stage's size: every pty not shown in its card takes it, so a session
 // comes on the stage without a redraw at a new width.
-ipcMain.on('size', (_e, { box, cell }) => {
+ipcMain.on('size', (_e, { box, cell, view }) => {
   grid = fit(box, cell);
+  gridView = view ?? d.view;
   applySoon('stage');
 });
 
@@ -1247,11 +1240,12 @@ ipcMain.on('open-link', (_e, { uri, kind } = {}) => {
 // by how many files, or characters of text, and where, never what.
 ipcMain.on('drop', (_e, m) => {
   usedAt = Date.now();
-  const { place = null, id = null, data = '', files = 0, unread = 0, chars = 0 } = m ?? {};
+  const { place = null, id = null, data = '', files = 0, unread = 0, chars = 0, off = false } = m ?? {};
   const where = place == null ? d.stage : desk.idAt(d, place);
   const target = where != null && where === d.stage ? 'stage' : where != null && where === d.typing ? 'typing' : 'card';
   const fields = { place, id: where, target, files, unread, chars };
   const refuse = (why, text) => (log('drop', { ...fields, refused: why }), say(text));
+  if (off) return refuse('no terminal there', 'drop on the stage or on a session\'s name');
   if (where == null) return refuse('nothing there', place == null ? 'nothing on the stage to drop into' : `place ${place} is empty`);
   if (where !== id) return refuse('desk changed', 'the desk changed under the drop; drop again');
   const c = lastCards.find((x) => x.id === where);
@@ -1370,7 +1364,7 @@ function createWindow() {
     sendScreen();
     toPage('legend', { strip: STRIP_KEY, move: MOVE_KEY, arm: ARM_KEYS, holder: HOLDER_KEY, newKey: NEW_KEY, closeKey: CLOSE_KEY, stageKey: STAGE_KEY.label, secondKey: SECOND_KEY.label, pinKey: PIN_KEY.label, markKey: MARK_KEY.label, reviewKey: REVIEW_KEY.label, capsGo: 'Caps + h/t/n/s', capsSize: 'Caps + Shift + h/t/n/s' });
     toPage('desk', d);
-    view.loaded();
+    topicsFile.loaded();
     shownLine = null;
     updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a

@@ -37,6 +37,11 @@
 //     back: id | null           the terminal staged before this one, which
 //                               the stage key on the stage brings back
 //     strip: bool               the key strip shown
+//     view: 'topics' | 'cards'  how the window shows the desk; saved. 'topics'
+//                               has the stage and the work by topic, and no
+//                               card but one typed into or the second
+//                               stage's (panelCards); anything else, the
+//                               stage and the cards
 //     armed: 'restart' | 'update' | 'holder' | 'close' | null
 //                               a restart, an update or the holder's
 //                               confirmation waits for its letter (a restart
@@ -74,6 +79,9 @@
 //                               their way back (stoppedIn), which have no
 //                               screen to show (crowded); not saved
 //   }
+//
+// In the topics view pins and heights are kept and show nothing: what they
+// say holds in the cards view.
 //
 // A card is open (its terminal's screen, in its place in the column) or
 // closed (its head, and a session's last message): open while typed into,
@@ -294,6 +302,7 @@ export const cardsInOrder = (d, skip = []) => held(d).filter((id) => id !== d.st
 // unpinned card it goes to the next or previous pinned card by place, never
 // to the stage.
 export function step(d, dir, skip = []) {
+  if (d.view === 'topics') return stepShown(d, dir, skip);
   const second = secondOf(d);
   const two = second != null && !skip.includes(second) ? second : null;
   const loose = two != null && d.typing != null && d.typing !== two && !d.open.includes(d.typing);
@@ -302,6 +311,19 @@ export function step(d, dir, skip = []) {
   if (!order.length) return { ...d, moving: false };
   const at = order.indexOf(d.typing ?? d.stage);
   const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
+  return { ...d, typing: next === d.stage ? null : next, moving: false };
+}
+
+// The topics view shows the stage alone, so Ctrl + Tab stages the next or
+// previous terminal by place; with a card beside it (panelCards), the typing
+// goes round the stage and that.
+function stepShown(d, dir, skip) {
+  const beside = panelCards(d).filter((id) => !skip.includes(id));
+  const order = beside.length ? [d.stage, ...beside] : held(d).filter((id) => id === d.stage || !skip.includes(id));
+  if (!order.length) return { ...d, moving: false };
+  const at = order.indexOf(beside.length ? (d.typing ?? d.stage) : d.stage);
+  const next = order[at < 0 ? 0 : (at + dir + order.length) % order.length];
+  if (!beside.length) return { ...onStage(d, next), typing: null, moving: false };
   return { ...d, typing: next === d.stage ? null : next, moving: false };
 }
 
@@ -416,11 +438,19 @@ export function crowded(d) {
 // close again as the rest come.
 export const stoppedIn = (cards) => cards.filter((c) => c.state === 'gone' && c.back !== 'waiting' && c.back !== 'coming').map((c) => c.id);
 
+// The cards the topics view shows where its topics are: the second stage's,
+// and the one typed into. Null in the cards view.
+export function panelCards(d) {
+  return d.view === 'topics' ? [...new Set([secondOf(d), d.typing].filter((id) => id != null))] : null;
+}
+
 // Whether the card of terminal `id` is open: one that has the column
 // (taking); else typed into, or pinned open by the owner where the column
 // has room for every such card (crowded). Whether its session is mid-turn has
 // no say.
 export function isOpen(d, id) {
+  const panel = panelCards(d);
+  if (panel) return panel.includes(id);
   const have = taking(d);
   if (have) return have.includes(id);
   return id === d.typing || (d.open.includes(id) && !crowded(d));
@@ -484,15 +514,19 @@ export const alone = (d, id) => {
 // stage while there is one, that ends, its card as open as it was before.
 // On the stage without one, the card typed into last (`last`) becomes it,
 // the typing staying on the stage. One that cannot take typing (`skip`) is
-// refused.
+// refused. In the topics view, where nothing but the stage is typed into,
+// the one staged before becomes it first, and ending it ends the typing
+// there too.
 export function toggleSecond(d, { last = null, skip = [] } = {}) {
+  const topics = d.view === 'topics';
   const two = secondOf(d);
-  if (two != null && (d.typing == null || d.typing === two)) return { ...d, second: null, said: 'second stage ended' };
-  const id = d.typing ?? (last !== d.stage && d.slots.includes(last) ? last : null);
-  if (id == null) return { ...d, said: 'Cmd + Return makes a card typed into a second stage; type into one first' };
+  if (two != null && (d.typing == null || d.typing === two)) return { ...d, second: null, typing: topics ? null : d.typing, said: 'second stage ended' };
+  const id = d.typing ?? (topics ? [d.back, last] : [last]).find((x) => x !== d.stage && d.slots.includes(x)) ?? null;
+  if (id == null) return { ...d, said: topics ? 'Cmd + Return puts the terminal staged before this one beside the stage; stage another first' : 'Cmd + Return makes a card typed into a second stage; type into one first' };
   const place = placeOfId(d, id);
   if (skip.includes(id)) return { ...d, said: `place ${place} is not running: no second stage` };
-  return { ...d, second: id, said: `second stage: place ${place} · Ctrl + (Shift +) Tab goes round the stage and the pinned cards · Cmd + Return ends it` };
+  const round = topics ? 'Ctrl + (Shift +) Tab goes between the two' : 'Ctrl + (Shift +) Tab goes round the stage and the pinned cards';
+  return { ...d, second: id, said: `second stage: place ${place} · ${round} · Cmd + Return ends it` };
 }
 
 // The second stage unpinned: it ends, and its card is no longer pinned, so
@@ -506,6 +540,7 @@ function unpinSecond(d) {
 // takes the column once the typing leaves this one, that it opens after, or,
 // on a column too short for every pinned card, that it opens when they fit.
 const pinWord = (d, id) => {
+  if (d.view === 'topics') return 'pinned-cards';
   const left = { ...d, typing: null };
   return crowded(left) ? 'pinned-crowded' : isOpen(left, id) ? 'pinned' : 'pinned-folded';
 };
@@ -544,6 +579,8 @@ export function goTo(d, place) {
   const id = idAt(d, place);
   if (id == null) return { ...d, said: `nothing in place ${place}` };
   if (id === d.typing) return togglePin(d, id);
+  // The topics view has no card to open for one it does not show.
+  if (d.view === 'topics' && id !== d.stage && !isOpen(d, id)) return { ...focus(d, place), typing: null };
   return type(d, place);
 }
 
@@ -554,6 +591,7 @@ export function goTo(d, place) {
 export function keepOpen(d) {
   if (d.typing != null) return togglePin(d, d.typing);
   if (secondOf(d) != null) return toggleOpen(d, placeOfId(d, d.second));
+  if (d.view === 'topics') return { ...d, said: 'pins are for the cards view (Cmd + o)' };
   const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
   if (back == null) return { ...d, said: 'Caps + Return pins the card typed into, or opens the terminal staged before this one; there is neither' };
   return toggleOpen(d, placeOfId(d, back));
@@ -569,7 +607,9 @@ export function sent(d, id) {
 // stage keeps what it shows.
 export function arrived(d, id) {
   if (!d.slots.includes(id) || id === d.stage) return d;
-  return { ...d, typing: id, open: d.open.includes(id) ? d.open : [...d.open, id] };
+  const open = d.open.includes(id) ? d.open : [...d.open, id];
+  // In the topics view it takes the stage, and the typing with it.
+  return d.view === 'topics' ? { ...onStage(d, id), typing: null, open } : { ...d, typing: id, open };
 }
 
 // Caps + Shift + t, n: the card typed into a step less or more height
@@ -577,6 +617,7 @@ export function arrived(d, id) {
 // terminal goes. Each step is half as much again (app/renderer.js, `--grow`).
 export const HEIGHT_STEPS = 3;
 export function height(d, dir) {
+  if (d.view === 'topics') return { ...d, said: 'the topics view keeps its heights: Caps + Shift + t, n size a card in the cards view' };
   const id = d.typing;
   if (id == null) return { ...d, said: 'Caps + Shift + t, n size the card typed into; type into one first' };
   if (alone(d, id)) return { ...d, said: 'this card has the whole column' };
@@ -639,7 +680,14 @@ export function apply(d, a) {
         return toggleMark(was);
       case 'pin':
         return keepOpen(was);
+      case 'view': {
+        const view = was.view === 'topics' ? 'cards' : 'topics';
+        // The typing stays with a card the topics view shows.
+        const stays = was.typing === secondOf(was) || was.reviewing?.includes(was.typing);
+        return { ...was, view, typing: view === 'topics' && !stays ? null : was.typing };
+      }
       case 'split':
+        if (was.view === 'topics') return { ...was, said: 'the topics view keeps its widths: Caps + Shift + h, s move the line in the cards view' };
         return a.to == null ? { ...was, said: a.dir > 0 ? 'the stage is as wide as it goes' : 'the cards are as wide as they go' } : { ...was, split: a.to };
       case 'height':
         return height(was, a.dir);

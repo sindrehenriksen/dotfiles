@@ -1,15 +1,12 @@
-// The overview's rows: what its file may hold, the topics they make up, how
-// those are grouped and ordered, and when they are too old to trust. Pure, for the tests; the page
-// loads it as a module (app/overview.js), the window reads the file with it
-// (lib/overview-file.mjs), and the phone page is written from it
-// (overview-page.mjs). The format is in the README, "The overview".
+// The topics file's rows: what it may hold, the topics they make up, how
+// those are grouped and ordered, and when they are too old to trust. Pure,
+// for the tests; the page loads it as a module (app/topics.js), the window
+// reads the file with it (lib/overview-file.mjs), and the phone page is
+// written from it (overview-page.mjs). The format is in the README, "The
+// topics".
 
 // In the order they decide: a topic has the first of these any part has.
 export const STATES = ['you', 'moving', 'waiting', 'live'];
-export const GROUPINGS = [
-  { by: 'product', label: 'By product' },
-  { by: 'deadline', label: 'By deadline' },
-];
 const OTHER = 'Other';
 // Past this the view says the file is old: a working day has several
 // updates in it, and most rows still hold an hour or two later.
@@ -88,13 +85,11 @@ function keyer() {
 }
 
 // The topics the rows make up, in the file's order: { key, name, alone,
-// product, state, still, stopped, asking, due, yours, rest, n }. `yours` are
-// its parts for the owner and `rest` the others, those that stopped first,
-// then by deadline. `alone`: its name is all its one part says. `still`: it
-// should move, and no session runs that would. `stopped`: how many of its
-// parts no session runs. `asking`: its sessions that ask the owner something
-// now. A topic's `key`, and each part's, names it from one read of the file
-// to the next.
+// product, state, stopped, due, yours, rest, n }. `yours` are its parts for
+// the owner and `rest` the others, those that stopped first, then by
+// deadline. `alone`: its name is all its one part says. `stopped`: how many
+// of its parts no session runs. A topic's `key`, and each part's, names it
+// from one read of the file to the next.
 export function topics(rows, cards) {
   const named = new Set(rows.filter((r) => r.topic).map((r) => norm(r.topic)));
   const made = new Map();
@@ -115,16 +110,13 @@ export function topics(rows, cards) {
     const open = parts.filter((r) => r.state !== 'you').sort((a, b) => (a.state === 'live') - (b.state === 'live') || compare(dueAt(a), dueAt(b)) || byDue(a, b));
     const rest = [...open].sort((a, b) => isStill(b, cards) - isStill(a, cards));
     const state = STATES.find((s) => parts.some((r) => r.state === s));
-    const moving = parts.filter((r) => r.state === 'moving');
     return {
       key,
       name,
       alone: parts.length === 1 && same(parts[0].title, name),
       product: (parts.find((r) => r.state === 'you' && r.product) ?? parts.find((r) => r.product))?.product,
       state,
-      still: state === 'moving' && moving.every((r) => isStill(r, cards)),
       stopped: parts.filter((r) => isStill(r, cards)).length,
-      asking: [...new Set(parts.map((r) => r.session))].filter((s) => s && runs(s, cards).asking),
       due: state === 'live' ? undefined : (yours[0] ?? open[0]).due,
       yours,
       rest,
@@ -133,15 +125,13 @@ export function topics(rows, cards) {
   });
 }
 
-// The groups, each { name, topics }: one per product, or for 'deadline' one
-// of them all, without a name. In both, topics for the owner lead, by their
-// soonest deadline, then the rest by theirs, then by state. Products go by
-// their first topic for the owner, else in the file's order, "Other" last
-// among equals.
-export function arrange(all, by) {
+// The groups, each { name, topics }, one per product. Topics for the owner
+// lead, by their soonest deadline, then the rest by theirs, then by state.
+// Products go by their first topic for the owner, else in the file's order,
+// "Other" last among equals.
+export function arrange(all) {
   const order = (a, b) => (b.state === 'you') - (a.state === 'you') || byDue(a, b);
   const sorted = [...all].sort(order);
-  if (by === 'deadline') return [{ name: null, topics: sorted }];
   const groups = new Map();
   for (const t of all) {
     const name = t.product ?? OTHER;
@@ -173,14 +163,13 @@ export function source(r) {
 }
 
 // A session as the desk's cards know it, by its name: the terminal to stage,
-// whether its claude runs there (null before the cards are read), and
-// whether it asks the owner something.
+// and whether its claude runs there (null before the cards are read).
 export function runs(name, cards) {
-  if (!cards.length) return { id: null, running: null, asking: false };
+  if (!cards.length) return { id: null, running: null };
   const named = cards.filter((c) => c.kind === 'claude' && c.name === name);
   const up = named.find((c) => c.state !== 'gone' && c.state !== 'exited');
   const c = up ?? named[0];
-  return { id: c?.id ?? null, running: !!up, asking: !!up?.needsYou };
+  return { id: c?.id ?? null, running: !!up };
 }
 
 // Whether a row the file calls moving has no session running to move it.
@@ -197,8 +186,6 @@ export function counts(all) {
   }
   return n;
 }
-
-export const stoppedWords = (count) => `${count} ${count === 1 ? 'part' : 'parts'} stopped`;
 
 // When the rows were true: what the file says, or when it changed where it
 // says nothing (`said: 'none'`) or a time later than its own last change

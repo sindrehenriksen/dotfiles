@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, crowded, stoppedIn, shareLines, heightsDue, tipLines, alone, closed, keepOpen, sent, arrived, focusedId, submitted } from '../lib/desk.mjs';
+import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, toggleOpen, placeOfId, apply, stageId, bellsRung, rang, unmark, dropped, typeId, fromSaved, idAt, isOpen, taking, crowded, stoppedIn, shareLines, heightsDue, tipLines, alone, closed, keepOpen, sent, arrived, focusedId, submitted, panelCards } from '../lib/desk.mjs';
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
@@ -861,4 +861,104 @@ test('a move of a named terminal, as a drag makes, swaps it wherever the typing 
   assert.equal(moved.said, 'swapped places 3 and 1');
   // One gone meanwhile moves nothing.
   assert.deepEqual(apply(d, { type: 'move', id: 'z', place: 1 }).slots, ['a', 'b', 'c']);
+});
+
+// The topics view shows the stage and no cards, but for a card typed into or
+// the second stage, which take the topics' place.
+const topics = (over = {}) => ({ ...place(empty(), ['a', 'b', 'c', 'd']), view: 'topics', ...over });
+const press = (d, type, more = {}) => remember(d, apply(d, { type, ...more }));
+const shownOf = (d) => [d.stage, d.typing];
+
+test('in the topics view only the card typed into and the second stage are open, pins and all', () => {
+  const d = topics({ open: ['b', 'c'] });
+  assert.deepEqual(['b', 'c', 'd'].filter((id) => isOpen(d, id)), []);
+  assert.deepEqual(panelCards(d), []);
+  assert.deepEqual(panelCards(topics({ second: 'c' })), ['c']);
+  assert.deepEqual(panelCards(topics({ second: 'c', typing: 'c' })), ['c']);
+  assert.deepEqual(panelCards(topics({ second: 'c', typing: 'b' })), ['c', 'b']);
+  assert.equal(panelCards({ ...d, view: 'cards' }), null);
+  // A pinned card is not seen there, so its bell stays.
+  assert.deepEqual(rang(d, ['b'], { focused: true }).rung, ['b']);
+});
+
+test('changing view keeps the stage, and the typing only where it is still shown', () => {
+  assert.equal(press(topics(), 'view').view, 'cards');
+  assert.equal(press(topics({ view: 'cards' }), 'view').view, 'topics');
+  assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', open: ['b'] }), 'view')), ['a', null]);
+  assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', second: 'b' }), 'view')), ['a', 'b']);
+  assert.deepEqual(shownOf(press(topics({ view: 'cards', typing: 'b', reviewing: ['b'] }), 'view')), ['a', 'b']);
+  assert.deepEqual(shownOf(press(topics({ typing: 'b', second: 'b' }), 'view')), ['a', 'b']);
+  // The pins are the cards view's, kept while in the other.
+  assert.deepEqual(press(topics({ open: ['c'] }), 'view').open, ['c']);
+});
+
+test('in the topics view Opt + N stages a terminal not shown, and types into the second stage', () => {
+  assert.deepEqual(shownOf(press(topics(), 'open', { place: 3 })), ['c', null]);
+  assert.deepEqual(shownOf(press(topics({ second: 'c' }), 'open', { place: 3 })), ['a', 'c']);
+  assert.deepEqual(shownOf(press(topics({ second: 'c', typing: 'c' }), 'open', { place: 2 })), ['b', null]);
+  assert.deepEqual(shownOf(press(topics({ second: 'c', typing: 'c' }), 'open', { place: 1 })), ['a', null]);
+  // On the second stage typed into, it unpins, which ends it, as on a card.
+  assert.equal(press(topics({ second: 'c', typing: 'c' }), 'open', { place: 3 }).second, null);
+});
+
+test('in the topics view Ctrl + Tab stages the next or previous terminal by place', () => {
+  let d = topics();
+  d = press(d, 'cycle', { dir: 1 });
+  assert.deepEqual(shownOf(d), ['b', null]);
+  d = press(d, 'cycle', { dir: -1 });
+  d = press(d, 'cycle', { dir: -1 });
+  assert.deepEqual(shownOf(d), ['d', null]);
+  assert.deepEqual(shownOf(press(topics(), 'cycle', { dir: 1, skip: ['b'] })), ['c', null]);
+});
+
+test('with a second stage in the topics view, Ctrl + Tab goes between the two', () => {
+  const d = topics({ second: 'c', open: ['b'] });
+  const one = press(d, 'cycle', { dir: 1 });
+  assert.deepEqual(shownOf(one), ['a', 'c']);
+  assert.deepEqual(shownOf(press(one, 'cycle', { dir: 1 })), ['a', null]);
+  assert.deepEqual(shownOf(press(d, 'cycle', { dir: -1 })), ['a', 'c']);
+});
+
+test('in the topics view Cmd + Return puts the terminal staged before beside the stage', () => {
+  const on = press(press(topics(), 'focus', { place: 2 }), 'second', { last: 'd' });
+  assert.deepEqual([on.stage, on.second, on.typing], ['b', 'a', null]);
+  assert.match(on.said, /goes between the two/);
+  assert.doesNotMatch(on.said, /pinned/);
+  // With none staged before, the card typed into last; with neither, it says.
+  assert.equal(press(topics(), 'second', { last: 'd' }).second, 'd');
+  const none = press(topics(), 'second');
+  assert.equal(none.second, null);
+  assert.match(none.said, /stage/);
+  // Ending it leaves no card behind, from either stage.
+  for (const typing of [null, 'a']) {
+    const off = press({ ...on, typing }, 'second');
+    assert.deepEqual([off.second, off.typing], [null, null]);
+    assert.deepEqual(panelCards(off), []);
+  }
+});
+
+test('in the topics view a pin on the stage says whose pins are, and the cards view keeps what it had', () => {
+  const d = topics({ back: 'b' });
+  const next = press(d, 'pin');
+  assert.deepEqual(next.open, []);
+  assert.match(next.said, /cards view/);
+  assert.equal(press(topics({ second: 'c' }), 'pin').second, null);
+  // On a card shown there, it pins, and says where that shows.
+  const pinned = press(topics({ typing: 'b', reviewing: ['b'] }), 'pin');
+  assert.deepEqual(pinned.open, ['b']);
+  assert.equal(pinned.pinNote.what, 'pinned-cards');
+});
+
+test('in the topics view widths and heights stay as they are, and it says so', () => {
+  const tall = press(topics({ typing: 'b', second: 'b' }), 'height', { dir: 1 });
+  assert.equal(tall.heights, undefined);
+  assert.match(tall.said, /cards view/);
+  const next = press(topics(), 'split', { dir: 1, to: 1 });
+  assert.equal(next.split, undefined);
+  assert.match(next.said, /cards view/);
+});
+
+test('in the topics view a new terminal takes the stage, pinned for the cards view', () => {
+  const next = arrived(topics({ typing: 'c', second: 'c' }), 'd');
+  assert.deepEqual([next.stage, next.typing, next.second, next.open], ['d', null, 'c', ['d']]);
 });

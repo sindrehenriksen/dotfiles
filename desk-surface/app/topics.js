@@ -1,0 +1,382 @@
+// The topics view: the sessions on one line over the stage, the work by topic
+// beside it, what the sessions off the screen ask in bars over the stage, and
+// the dashboard's facts in the bottom line. The rows come from the window
+// (lib/overview-file.mjs); lib/overview.mjs groups and words them, and
+// lib/topics.mjs orders them and says the rest. Loaded after renderer.js,
+// whose state and helpers it uses; the stage and the cards a second stage or
+// a typed-into card takes the topics' place with are drawn there.
+'use strict';
+
+{
+  let lib = null;
+  let says = null;
+  let file = null;
+  // The topic opened to show every part, by its key.
+  let openKey = null;
+
+  Promise.all([import('../lib/overview.mjs'), import('../lib/topics.mjs')])
+    .then(([a, b]) => ((lib = a), (says = b), drawView()))
+    .catch((e) => ($('status').textContent = `topics: ${e.message}`));
+
+  window.desk.on('topics', (m) => {
+    file = m;
+    drawView();
+  });
+
+  const svg = (body) => `<svg viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`;
+  const stroke = (path, width = 1.4) => svg(`<path d="${path}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`);
+  const ICONS = {
+    slack: stroke('M6.2 2.2v4M13.8 6.2h-4M9.8 13.8v-4M2.2 9.8h4M2.4 6.2h.1M9.8 2.4v.1M13.6 9.8h-.1M6.2 13.6v-.1', 2.4),
+    mail: stroke('M1.7 3.5h12.6v9H1.7zM2 4l6 5 6-5'),
+    // GitHub's own mark, from Octicons (MIT).
+    github: svg('<path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/>'),
+    // A ticked box: Jira's own mark is a diamond, as what waits has.
+    jira: stroke('M2.2 2.2h11.6v11.6H2.2zM5 8.2l2.2 2.2L11 5.8'),
+    session: stroke('M1.7 2.7h12.6v10.6H1.7zM4.5 6l2 2-2 2M8.5 10.3h3'),
+    link: stroke('M6.5 3.5h-4v10h10v-4M9 2.5h4.5V7M13.2 2.8 7.5 8.5'),
+  };
+
+  const main = () => document.querySelector('main');
+  const panelCards = () => deskLib?.panelCards(d) ?? [];
+
+  function drawView() {
+    if (!inTopics() || !lib) return;
+    drawLine();
+    drawBars();
+    drawPanel();
+    drawFacts();
+  }
+  window.drawTopics = drawView;
+
+  // The sessions: each its number and name, a dot filled while it works and
+  // hollow at its prompt, a question mark while it asks.
+  const STATE_WORDS = { asks: 'asks you', works: 'working', prompt: 'at its prompt', stopped: 'stopped' };
+  const DOT = { asks: '<span class="q" aria-hidden="true">?</span>', works: '<i class="dot works" aria-hidden="true"></i>', prompt: '<i class="dot" aria-hidden="true"></i>', stopped: '<i class="dot stopped" aria-hidden="true"></i>' };
+  const SHORT_NAME = 5;
+  // Places past the tenth have no key.
+  const keyOf = (place) => (place <= 9 ? `Ctrl + ${place}` : null);
+  function session(id, i, now, panel) {
+    const place = placeAt(i);
+    const c = cards.get(id);
+    const state = says.sessionState(c, now);
+    const name = c?.name || id;
+    const cls = ['s', id === d.stage && 'on', state === 'asks' && 'asks', panel.includes(id) && 'beside', c?.state === 'gone' && 'off', name.length <= SHORT_NAME && 'short'].filter(Boolean).join(' ');
+    const draft = c?.unsent || c?.unrestored ? '<span class="draft-mark">✎<span class="sr"> draft</span></span>' : '';
+    const dropped = d.drops?.[id] ? '<span class="dropped-mark">dropped in</span>' : '';
+    const stands = c && standing(c);
+    const tip = [c?.folder, c?.seat && `seat ${c.seat}`, c && `${stateLabel(c)}${warmFor(c)}`, c?.unsent && `draft: ${draftStart(c.unsent)}`, keyOf(place)].filter(Boolean).join(' · ') + (stands ? `\n${stands.text}${stands.full ? `: ${stands.full}` : ''}` : '');
+    const words = [state && STATE_WORDS[state], id === d.stage && 'on the stage', panel.includes(id) && 'beside the stage'].filter(Boolean).join(', ');
+    return `<button class="${cls}" data-place="${place}" data-id="${esc(id)}" data-tip="${esc(tip)}"${id === d.stage ? ' aria-current="true"' : ''}><span class="sl">${place}</span>${state ? DOT[state] : ''}<span class="n">${bellMark(id)}${esc(name)}</span>${draft}${dropped}<span class="sr">${words ? `, ${words}` : ''}</span></button>`;
+  }
+
+  // What a terminal's own note says for as long as it holds.
+  function standing(c) {
+    const hint = restartHint(c);
+    if (hint) return { text: hint[0], full: hint[1] ?? '' };
+    return c.unrestored ? { text: 'not put back', full: c.unrestored } : null;
+  }
+  // At the line's end, what was a note in the stage's head: what is said for a
+  // moment, else what holds for the staged terminal or for one that failed.
+  function noteWords() {
+    const s = said();
+    if (s && !s.asking) return { html: s.html, full: '', brief: true };
+    const staged = cards.get(d.stage);
+    const c = (staged && standing(staged) && staged) ?? [...cards.values()].find((x) => x.restartFailed);
+    const x = c && standing(c);
+    return x ? { html: `${esc(c.name || c.id)}: ${esc(x.text)}${c.unrestored && x.text === 'not put back' ? `: ${esc(draftStart(c.unrestored))}` : ''}`, full: x.full } : null;
+  }
+  const NOTE_ROOM = 90;
+  function placeNote() {
+    const el = $('line-note');
+    el.classList.remove('over', 'none');
+    if (!el.firstChild || el.scrollWidth <= el.clientWidth) return;
+    if (el.firstChild.classList.contains('brief')) el.classList.add('over');
+    else el.classList.toggle('none', el.clientWidth < NOTE_ROOM);
+  }
+
+  function drawLine() {
+    const now = Date.now();
+    const panel = panelCards();
+    const items = d.slots.map((id, i) => (id != null ? session(id, i, now, panel) : '')).join('');
+    const note = noteWords();
+    put('line-note', note ? `<span${note.brief ? ' class="brief"' : ''}${note.full ? ` data-tip="${esc(note.full)}"` : ''}>${note.html}</span>` : '');
+    if (put('names', items)) markDrag();
+    if (stagedIn !== d.stage) {
+      stagedIn = d.stage;
+      const [box, el] = [$('names').getBoundingClientRect(), $('names').querySelector('.on')?.getBoundingClientRect()];
+      if (el && (el.left < box.left || el.right > box.right)) $('names').scrollLeft += el.left - box.left;
+    }
+    fitLine();
+  }
+  // The staged terminal is brought into sight once, so a scroll holds.
+  let stagedIn = null;
+  // How many names are out of sight, to either side.
+  function countNames() {
+    const box = $('names');
+    const more = $('names-more');
+    more.hidden = true;
+    if (box.scrollWidth <= box.clientWidth + 1) return;
+    more.hidden = false;
+    const { left, right } = box.getBoundingClientRect();
+    const n = [...box.children].filter((el) => el.getBoundingClientRect().left < left - 2 || el.getBoundingClientRect().right > right + 2).length;
+    more.textContent = `+${n}`;
+    more.dataset.tip = `${n} more: click to scroll there`;
+  }
+  const fitLine = () => (countNames(), placeNote());
+  $('names').addEventListener('scroll', countNames);
+  new ResizeObserver(fitLine).observe($('line'));
+  // On to the first name not whole at the right, and from the end back to the
+  // start.
+  $('names-more').addEventListener('click', () => {
+    const box = $('names');
+    const { left, right } = box.getBoundingClientRect();
+    const next = [...box.children].find((el) => el.getBoundingClientRect().right > right + 2);
+    if (next) box.scrollLeft += next.getBoundingClientRect().left - left;
+    else box.scrollLeft = 0;
+  });
+
+  // Over the stage's first rows: what a key asks, then what the sessions off
+  // the screen ask. A low stage has room for one of those.
+  const LOW_STAGE = 500;
+  function drawBars() {
+    const s = said();
+    put('bar-say', s?.asking ? `<div class="bar"><span class="say asking">${s.html}</span></div>` : '');
+    const { bars, more } = says.askBars({ slots: d.slots, cards, shown: [d.stage, ...panelCards()], limit: $('stage').clientHeight < LOW_STAGE ? 1 : 2 });
+    const bar = ({ id, place, card }) => {
+      const a = says.asked(card);
+      const name = card.name || id;
+      const full = [a.title, a.words, a.code].filter(Boolean).join('\n');
+      return `<button class="bar ask-bar" data-place="${place}" data-tip="${esc(`${full}\nClick puts it on the stage${keyOf(place) ? `, as ${keyOf(place)} does` : ''}`)}"><span class="sl">${place}</span><b>${esc(name)}</b><span class="what">${a.title ? `<span class="dim">${esc(a.title)}:</span> ` : ''}${esc(a.words)}${a.code ? ` <code>${esc(a.code)}</code>` : ''}</span><span class="cut" hidden>cut short</span>${card.since ? `<span class="since dim">since ${esc(hhmm(card.since))}</span>` : ''}</button>`;
+    };
+    const rest = more.length ? `<button class="bar more-bar" data-place="${more[0].place}">+${more.length} more asking: ${more.map((x) => `<span class="sl">${x.place}</span> ${esc(x.card.name || x.id)}`).join(' ')}</button>` : '';
+    if (put('bar-asks', bars.map(bar).join('') + rest)) markCut();
+  }
+  // A long command is cut, and the bar says so.
+  function markCut() {
+    for (const el of $('bar-asks').querySelectorAll('.ask-bar')) {
+      const what = el.querySelector('.what');
+      el.querySelector('.cut').hidden = true;
+      el.querySelector('.cut').hidden = what.scrollWidth <= what.clientWidth;
+    }
+  }
+  new ResizeObserver(markCut).observe($('bar-asks'));
+
+  // Where a part lives: its session's number, as in the line on top, else the
+  // place's own mark, which opens the link where there is one.
+  function where(r, list) {
+    const run = r.session ? lib.runs(r.session, list) : null;
+    const at = run?.id != null ? d.slots.indexOf(run.id) : -1;
+    if (at >= 0) return `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
+    const source = lib.source(r);
+    if (!source) return '';
+    const icon = ICONS[source.kind] ? `${ICONS[source.kind]}<span class="sr">${esc(source.name)}</span>` : `<span class="from">${esc(source.name)}</span>`;
+    const link = lib.href(r.link);
+    return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>` : `<span class="at" data-tip="${esc(source.name)}">${icon}</span>`;
+  }
+
+  // A part's words: a click opens its link, or stages its session where there
+  // is none, and its tip says what the line leaves out.
+  function what(r, list, words) {
+    const link = lib.href(r.link);
+    const run = !link && r.session ? lib.runs(r.session, list) : null;
+    const id = run?.id != null && d.slots.includes(run.id) ? run.id : null;
+    const does = link ? `Click opens ${new URL(link).hostname}` : id ? `Click puts ${r.session} on the stage` : '';
+    const tip = [r.advice && lib.adviceWords(r), r.ifNothing && lib.ifNothingWords(r), lib.waitsWords(r), does].filter(Boolean).join('\n');
+    const attrs = `class="what" data-key="part ${esc(r.key)}"${tip ? ` data-tip="${esc(tip)}"` : ''}`;
+    if (link) return `<button ${attrs} data-link="${esc(link)}">${words}</button>`;
+    return id ? `<button ${attrs} data-stage="${esc(id)}">${words}</button>` : `<span ${attrs}>${words}</span>`;
+  }
+
+  const stopped = (r, list) => (lib.isStill(r, list) ? ' <span class="stopped">stopped</span>' : '');
+  const path = (r) => (r.link && !lib.href(r.link) ? ` <span class="path">${esc(r.link)}</span>` : '');
+
+  // A question for the owner, on its line. `full`: the advice whole.
+  function ask(r, list, now, full, lead = false) {
+    const due = lib.deadlineWords(r, now, hhmm);
+    const advice = !r.advice ? '' : full ? `<span class="said">${esc(lib.adviceWords(r))}</span>` : says.shortAdvice(r) ? ` <span class="adv">${esc(says.shortAdvice(r))}</span>` : '';
+    const words = `<span${lead ? ' class="lead"' : ''}>${esc(r.title)}</span>${due ? ` <span class="due">${esc(due.words)}</span>` : ''}${full ? path(r) : ''}${advice}`;
+    return `<div class="ask"><i class="you" aria-hidden="true"></i>${what(r, list, words)}${where(r, list)}</div>`;
+  }
+
+  // Every part of a topic but those for the owner, under its state's words.
+  const GROUPS = { moving: 'moving', waiting: 'waiting for others', live: 'already live' };
+  function groups(t, list) {
+    return Object.entries(GROUPS)
+      .map(([state, words]) => {
+        const parts = t.rest.filter((r) => r.state === state);
+        if (!parts.length) return '';
+        const part = (r) => {
+          const waits = state === 'waiting' && r.waitsFor ? ` <span class="dim">${esc(r.waitsFor)}</span>` : '';
+          return `<div class="p">${what(r, list, `${esc(r.title)}${waits}${stopped(r, list)}${path(r)}`)}${where(r, list)}</div>`;
+        };
+        return `<div class="grp"><div class="dim">${words}</div><div>${parts.map(part).join('')}</div></div>`;
+      })
+      .join('');
+  }
+
+  // A mark per part that moves or waits.
+  function marks(t, list) {
+    const kinds = t.rest.filter((r) => r.state !== 'live').map((r) => (lib.isStill(r, list) ? 'still' : r.state));
+    const said = [['moving', 'moving'], ['still', 'stopped'], ['waiting', 'waiting for others']]
+      .map(([k, words]) => [kinds.filter((x) => x === k).length, words])
+      .filter(([n]) => n)
+      .map(([n, words]) => `${n} ${words}`)
+      .join(', ');
+    return `<span class="marks" aria-hidden="true">${kinds.map((k) => `<i class="${k}"></i>`).join('')}</span><span class="sr">, ${said}</span>`;
+  }
+
+  const toggle = (t) => `data-open="${esc(t.key)}" aria-expanded="${openKey === t.key}"`;
+
+  function row(t, list, now, full) {
+    if (t.alone) return `<section class="row alone" data-row data-key="row ${esc(t.key)}">${ask(t.yours[0], list, now, full, true)}</section>`;
+    const open = openKey === t.key;
+    return `<section class="row${open ? ' here' : ''}" data-row data-key="row ${esc(t.key)}"><button class="name" ${toggle(t)}>${esc(t.name)}</button><div>${t.yours.map((r) => ask(r, list, now, full || open)).join('')}${open ? groups(t, list) : ''}</div></section>`;
+  }
+
+  function quietPart(quiet, list, now, cols) {
+    if (!quiet.length) return '';
+    const per = Math.ceil(quiet.length / cols);
+    const names = quiet.map((t, i) => `<button class="qt${openKey === t.key ? ' here' : ''}" data-row data-key="q ${esc(t.key)}" ${toggle(t)} style="grid-area: ${(i % per) + 1} / ${Math.floor(i / per) + 1}"><span>${esc(t.name)}</span>${marks(t, list)}</button>`).join('');
+    const open = quiet.find((t) => t.key === openKey);
+    const box = open ? `<div class="opened" data-key="opened ${esc(open.key)}"><button class="name" ${toggle(open)}>${esc(open.name)}</button>${groups(open, list)}</div>` : '';
+    const still = quiet.some((t) => t.stopped) ? '<span><i class="still"></i>stopped</span>' : '';
+    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr))">${names}</div>${box}</div>`;
+  }
+
+  const empty = (title, ...lines) => `<div class="empty"><b>${title}</b>${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
+
+  function panelHtml() {
+    if (!file) return '';
+    const now = Date.now();
+    const { unset, error, data, settings, file: at } = file;
+    const code = (s) => `<code>${esc(s)}</code>`;
+    const sentence = (s) => esc(s[0].toUpperCase() + s.slice(1));
+    if (unset) return empty('No topics file is set', `Add ${code('"overview": "/path/to/the/file.json"')} to ${code(settings)}`, 'The README\'s "The topics" has the format.');
+    if (error && !data) return empty('The topics can\'t be shown', sentence(error), at && code(at));
+    const age = lib.freshness(data, now);
+    const today = new Date(age.at).toDateString() === new Date(now).toDateString();
+    const when = `${today ? '' : `${lib.dateWords(age.at)} `}${hhmm(age.at)}`;
+    const asOf = `${age.said === 'file' ? 'as of' : 'file changed'} ${when}`;
+    const written = `<span class="when${age.old ? ' old' : ' dim'}">${esc(age.old ? `Old: ${asOf}, ${lib.agoWords(now - age.at)}` : asOf)}</span>`;
+    const notes = [];
+    if (error) notes.push(`<div class="problem">The file can't be read now: ${esc(error)}. These are from ${esc(when)}.</div>`);
+    if (data.problems.length) notes.push(`<div class="problem" data-tip="${esc(data.problems.join('\n'))}">${lib.cantUse(data.problems.length)}</div>`);
+    const list = [...cards.values()];
+    const all = lib.topics(data.rows, list);
+    const you = lib.counts(all).you;
+    const head = `<div class="head"><span class="you"><b>${you}</b> for you</span>${written}</div>${notes.join('')}`;
+    if (!data.rows.length) return `${head}${empty('The file has no rows', code(at))}`;
+    const { mine, quiet } = says.panel(all);
+    const wide = main().classList.contains('wide');
+    const width = $('topics').clientWidth;
+    return `${head}${mine.map((t) => row(t, list, now, wide)).join('')}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}`;
+  }
+
+  // The panel is drawn anew when what it says changes, with what was at its
+  // top kept there, so a changed file never moves what is being read.
+  let panelShown = null;
+  function drawPanel() {
+    const html = panelHtml();
+    if (html === panelShown) return;
+    panelShown = html;
+    const box = $('topics-scroll');
+    const top = box.getBoundingClientRect().top;
+    const anchor = box.scrollTop > 0 ? [...box.querySelectorAll('[data-key]')].find((el) => el.getBoundingClientRect().bottom > top + 1) : null;
+    const was = anchor && { key: anchor.dataset.key, y: anchor.getBoundingClientRect().top - top };
+    const held = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    box.innerHTML = html;
+    const same = was && box.querySelector(`[data-key="${CSS.escape(was.key)}"]`);
+    if (same) box.scrollTop += same.getBoundingClientRect().top - top - was.y;
+    if (held) box.querySelector(`[data-key="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
+    countMore();
+  }
+
+  // How many topics lie under the panel's lower edge.
+  function countMore() {
+    const box = $('topics-scroll');
+    const under = box.scrollHeight - box.scrollTop - box.clientHeight > 2;
+    const end = box.getBoundingClientRect().bottom;
+    const n = [...box.querySelectorAll('[data-row]')].filter((el) => el.getBoundingClientRect().top + 12 > end).length;
+    $('topics-more').hidden = !under;
+    $('topics-more').textContent = n ? `+${n} more below` : 'More below';
+  }
+  $('topics-scroll').addEventListener('scroll', countMore);
+  new ResizeObserver(() => {
+    panelShown = null;
+    drawView();
+  }).observe($('topics'));
+
+  // The bottom line: the warnings first, then the health, what was used (where
+  // no charts show it) and the seats.
+  function drawFacts() {
+    const f = says.facts(tilesNow, hhmm);
+    const { health, alerts } = tilesNow?.data ?? {};
+    // Their words are on hover too, where the line cuts them.
+    const out = (url, words, html = esc(words), cls = '') => {
+      const tag = url ? 'button' : 'span';
+      return `<${tag} class="${cls}" data-tip="${esc(words)}"${url ? ` data-href="${esc(url)}"` : ''}>${html}</${tag}>`;
+    };
+    const warnings = f.warnings.map((w) => `<span class="warn">${esc(w)}</span>`).join('');
+    const level = f.health && chart ? `<span class="mark ${chart.healthMark(f.health.status, false)}" aria-hidden="true"></span>` : '';
+    const state = [
+      f.health && out(health?.url, f.health.words, `${level}${esc(f.health.words)}`),
+      f.alerts && out(alerts?.url, f.alerts, undefined, 'some'),
+      !warnings && !main().classList.contains('wide') && f.usage && out(null, f.usage),
+    ].filter(Boolean).join('');
+    const parts = [
+      warnings && `<span class="warns">${warnings}</span>`,
+      state && `<span class="state">${state}</span>`,
+      f.seats.length && `<span class="seats">Claude left: ${f.seats.map(esc).join('   ')}</span>`,
+    ];
+    put('facts', parts.filter(Boolean).join(''));
+  }
+
+  // Clicks leave the typing where it is. Text is selected as a card's is, and
+  // any other press ends the selection.
+  function press(e) {
+    e.preventDefault();
+    if (!e.target.closest('button') && $('topics').contains(e.target)) startSelect(e);
+    else getSelection().removeAllRanges();
+  }
+  for (const id of ['topics', 'bars', 'facts']) {
+    $(id).addEventListener('mousedown', (e) => {
+      // Not the stage's own: a bar lies over it.
+      e.stopPropagation();
+      press(e);
+    });
+  }
+
+  function go(el) {
+    const { stage, link, href, open } = el.dataset;
+    if (open) {
+      openKey = openKey === open ? null : open;
+      drawPanel();
+      $('topics-scroll').querySelector('.opened, .row.here')?.scrollIntoView({ block: 'nearest' });
+      return countMore();
+    }
+    if (link || href) return window.desk.openLink(link || href, link ? 'topics' : 'tile');
+    // The stage's terminal: asked for by its place, which brings a stopped
+    // one back.
+    const place = el.dataset.place ?? (stage ? placeAt(d.slots.indexOf(stage)) : null);
+    if (place == null) return;
+    acted = { id: idAt(Number(place)), kind: 'stage' };
+    window.desk.click(Number(place), 'stage');
+    focusTyping();
+  }
+  for (const id of ['topics', 'bar-asks', 'facts']) {
+    $(id).addEventListener('click', (e) => {
+      // A second press is stray.
+      if (e.detail > 1) return;
+      const el = e.target.closest('button');
+      if (el) go(el);
+    });
+  }
+  $('topics-more').addEventListener('mousedown', (e) => e.preventDefault());
+  $('topics-more').addEventListener('click', () => $('topics-scroll').scrollBy({ top: $('topics-scroll').clientHeight * 0.8, behavior: 'smooth' }));
+  // By keyboard; the pointer's clicks on the line are renderer.js's, which
+  // also drags a name to another place.
+  $('line').addEventListener('click', (e) => {
+    const el = e.target.closest('.s');
+    if (el && e.detail === 0) go(el);
+  });
+}

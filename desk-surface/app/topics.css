@@ -1,0 +1,177 @@
+/* The topics view (topics.js): the sessions' line, the bars over the stage,
+   the topics and the bottom line. The colours are style.css's. */
+
+#line, #bars, #topics, #facts { display: none; }
+body.topics { --soft: #b9bfc5; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#view-key { flex: none; margin: -3px 0; min-height: 24px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--fg); font: inherit; cursor: pointer; }
+#view-key .k { color: var(--dim); }
+#view-key:hover { border-color: var(--dim); }
+body button:focus-visible { outline: 2px solid var(--typing); outline-offset: -2px; border-radius: 3px; }
+
+/* The sessions, one line over everything, of one height whatever it holds, so
+   the stage under it keeps its size. */
+body.topics #line { flex: none; position: relative; display: flex; align-items: center; gap: 12px; height: 32px; padding: 6px 12px 0; white-space: nowrap; overflow: clip; color: var(--soft); }
+/* Names shrink to about five letters, a shorter one not at all; past that the
+   line scrolls, and says how many are out of sight. */
+#names { flex: 0 1 auto; min-width: 0; display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+#names::-webkit-scrollbar { display: none; }
+#names-more { flex: none; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--fg); font: inherit; cursor: pointer; }
+#names-more:hover { border-color: var(--dim); }
+#names-more[hidden] { display: none; }
+#line .s { flex: 0 1 auto; min-width: 84px; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 2px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+#line .s .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#line .s.short, #line .s:has(.dropped-mark) { flex-shrink: 0; min-width: 0; }
+#line .s:has(.draft-mark) { min-width: 102px; }
+#line .s.on { color: var(--fg); font-weight: 600; flex-shrink: 0; max-width: 240px; }
+#line .s.on .sl { background: var(--stage); color: #000; }
+#line .s.beside .sl { outline: 2px solid var(--stage); }
+#line .s.asks { color: var(--ask); font-weight: 600; }
+#line .s.off .n { color: var(--dim); }
+.dot { flex: none; width: 7px; height: 7px; border: 1px solid var(--dim); border-radius: 50%; }
+.dot.works { border: 0; background: var(--ok); }
+.dot.stopped { height: 2px; border: 0; border-radius: 0; background: var(--down); }
+.q { flex: none; width: 15px; height: 15px; border-radius: 8px; background: var(--ask); color: var(--bg); font-size: 11px; font-weight: 700; line-height: 15px; text-align: center; }
+.dropped-mark { flex: none; color: var(--typing); font-size: 12px; }
+/* What is left of the line: a note never takes room from the names. One said
+   for a moment lies over them where it has too little; one that stands is in
+   its terminal's tip too, and goes. */
+#line-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: var(--dim); font-size: 12px; }
+#line-note:empty { display: none; }
+#line-note.none { visibility: hidden; }
+#line-note.over { position: absolute; right: 0; bottom: 0; max-width: 100%; padding: 4px 12px; background: var(--card); border-radius: 4px; color: var(--fg); }
+#line .s.dragged { outline: 2px dashed var(--ask); opacity: 0.5; }
+#line .s.landing { outline: 2px solid var(--ask); background: var(--askbg); }
+#line .drop-over { outline: 2px dashed var(--typing); }
+
+main.topics { padding-top: 7px; position: relative; }
+main.topics #stage-wrap { grid-row: 1 / -1; position: relative; }
+main.topics #stage-head { display: none; }
+main.topics #topics { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; position: relative; background: var(--card); border-radius: 7px; }
+main.topics.no-tiles #topics { grid-row: 1 / -1; }
+main.topics #tiles { grid-column: 2; grid-row: 2; }
+/* The charts alone: the rest is in the bottom line. */
+main.topics #tiles > :not(.charts) { display: none; }
+main.topics.no-tiles #tiles { display: none; }
+/* A second stage, or a card typed into, takes the topics' place. */
+main.topics #places { grid-column: 2; grid-row: 1 / -1; }
+/* A name goes last. */
+main.topics .h:not(.fitting) .st { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+main.topics:not(.beside) #places, main.topics.beside #topics, main.topics.beside #tiles, main.topics.no-cards #topics { display: none; }
+
+/* Over the stage's first rows, which hold its oldest text; the terminal keeps
+   its size. */
+main.topics #bars { display: block; position: absolute; z-index: 5; top: 0; left: 0; right: 0; border-radius: 5px 5px 0 0; overflow: hidden; }
+#bars .bar, #bars #account { width: 100%; display: flex; align-items: baseline; gap: 8px; min-height: 34px; margin: 0; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--ask); border-radius: 0; background: var(--askbg); color: var(--fg); font: inherit; line-height: 20px; text-align: left; white-space: nowrap; }
+#bars button.bar { cursor: pointer; }
+#bars .bar b { font-weight: 600; }
+#bars .dim { color: #b5aa90; }
+#bars .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#bars code { margin-left: 4px; font: 12px var(--font); color: #ebdbb2; }
+#bars .cut { flex: none; color: var(--ask); font-size: 12px; }
+#bars .cut[hidden] { display: none; }
+#bars .since { flex: none; margin-left: auto; font-size: 12px; }
+#bars .say { white-space: normal; overflow-wrap: anywhere; }
+#bars #account { display: block; white-space: normal; font-size: 12px; cursor: pointer; }
+#bars #account[hidden] { display: none; }
+
+#topics-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; padding: 0 12px; }
+#topics-scroll::-webkit-scrollbar { display: none; }
+#topics button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#topics-more { flex: none; min-height: 26px; border-top: 1px solid var(--line) !important; text-align: center !important; color: var(--soft) !important; font-size: 12px !important; }
+#topics-more[hidden] { display: none; }
+#topics .head { position: sticky; top: 0; z-index: 1; flex: none; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; background: var(--card); }
+#topics .head .you { color: var(--ask); font-size: 14px; white-space: nowrap; }
+#topics .head .when { font-size: 12px; text-align: right; }
+#topics .head .old { color: var(--ask); }
+#topics .problem { flex: none; margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--stopped); border-radius: 4px; background: #3a2422; overflow-wrap: anywhere; }
+#topics .empty { margin: 40px 0 0; text-align: center; overflow-wrap: anywhere; }
+#topics .empty b { font-size: 15px; }
+#topics .empty p { margin: 10px 0 0; }
+#topics code { font: 12px var(--font); user-select: text; }
+
+#topics .row { flex: none; padding: 1px 0 3px; border-top: 1px solid var(--line); }
+#topics .name { display: block; min-height: 24px; margin-left: 21px; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+#topics .name:hover, #topics button.what:hover, #topics .qt:hover > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
+#topics .ask { display: flex; gap: 10px; line-height: 19px; }
+#topics .ask .what { flex: 1; min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
+#topics .ask i.you { margin-top: 6px; }
+#topics .lead { font-weight: 600; }
+#topics .at { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: flex-end; min-width: 24px; height: 24px; color: var(--dim); }
+#topics .at svg { width: 14px; height: 14px; margin: 0 3px; }
+#topics .at .sl { line-height: 17px; }
+#topics .from { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.due { color: var(--ask); font-weight: 600; white-space: nowrap; }
+.adv { color: var(--dim); white-space: nowrap; }
+#topics .said { display: block; color: var(--dim); }
+#topics .stopped { color: var(--down); font-size: 12px; }
+#topics .path { color: var(--dim); font: 12px var(--font); }
+
+/* What needs nothing from the owner: names, and a mark for each part. */
+#topics .quiet { flex: 1 0 auto; margin: 0 -12px; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #1d2126; font-size: 12px; }
+#topics .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 4px; color: var(--dim); }
+#topics .legend i { margin-right: 6px; }
+#topics .legend i.waiting { margin: 1px 7px 1px 1px; }
+#topics .names { display: grid; column-gap: 18px; color: var(--soft); }
+#topics .qt { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; white-space: nowrap; }
+#topics .qt > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#topics .qt.here { color: var(--fg); font-weight: 600; }
+.marks { flex: none; display: flex; align-items: center; gap: 2px; }
+
+#topics .opened { margin: 8px 0 0; padding: 8px 10px; background: #2b3038; border-radius: 5px; font-size: 13px; }
+#topics .opened .name { margin: 0; }
+#topics .opened .dim { color: #9aa0a7; }
+#topics .grp { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 10px; padding-top: 6px; line-height: 19px; font-size: 13px; }
+#topics .grp > .dim { padding-top: 4px; font-size: 12px; line-height: 16px; }
+#topics .p { display: flex; justify-content: space-between; gap: 10px; }
+#topics .p .what { min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
+#topics .row > div > .grp { margin-left: 21px; }
+
+/* The big screen: a topic's name beside its questions, advice whole. */
+main.topics.wide #topics-scroll { padding: 0 16px; }
+main.topics.wide #topics .head { padding: 10px 0 8px; }
+main.topics.wide #topics .row:not(.alone) { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 14px; padding: 9px 0 10px; }
+main.topics.wide #topics .row.alone { padding: 9px 0 10px; }
+main.topics.wide #topics .row.alone .ask { margin-left: 264px; }
+main.topics.wide #topics .row .name { align-self: start; margin: 0; padding-top: 2px; }
+main.topics.wide #topics .row > div > .grp { margin-left: 21px; }
+main.topics.wide #topics .quiet { margin: 0 -16px; padding: 14px 16px; font-size: 13px; }
+main.topics.wide #topics .names { column-gap: 28px; }
+main.topics.wide #topics .qt { min-height: 28px; }
+
+#topics i, .legend i { flex: none; display: inline-block; }
+#topics i.you { width: 11px; height: 11px; border-radius: 3px; background: var(--ask); }
+#topics i.moving { width: 7px; height: 7px; border: 1.5px solid var(--soft); border-radius: 50%; }
+#topics i.waiting { width: 6px; height: 6px; margin: 1px; background: #6d747c; transform: rotate(45deg); }
+#topics i.still { width: 7px; height: 2px; background: var(--down); }
+
+/* The bottom line, one line so the stage over it keeps its size: the rest is
+   cut before a warning is, and warnings too long for the line wrap. */
+body.topics footer { gap: 8px 26px; overflow: visible; }
+body.topics #facts { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 26px; overflow: clip; overflow-clip-margin: 4px; line-height: 18px; white-space: nowrap; }
+#facts > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#facts button { margin: -3px 0; min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+#facts button:hover { color: var(--fg); }
+#facts .warns { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; gap: 4px 26px; white-space: normal; }
+#facts .warn { color: var(--ask); font-weight: 600; overflow-wrap: anywhere; }
+#facts .some { color: var(--ask); }
+#facts .seats { flex: none; max-width: 100%; font: 12px var(--font); white-space: pre; }
+#facts .state { flex: 0 1 auto; display: flex; align-items: center; gap: 26px; }
+#facts .state > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#facts .state > .some { flex: none; }
+/* A narrow window has no room for one line. It has two, the seats on their
+   own, whatever they say: a figure that wrapped would resize the stage. */
+@media (max-width: 1200px) {
+  body.topics #facts { flex-direction: column; align-items: stretch; justify-content: end; gap: 4px; min-height: 40px; }
+  #facts .seats { text-overflow: ellipsis; }
+}
+body.topics #strip-off { display: none; }
+/* The keys' strip, when on, is a line of its own above. */
+body.topics footer:has(#strip:not([hidden])) { flex-wrap: wrap; }
+body.topics #strip { order: -1; flex: 1 0 100%; }
+body.topics #status:empty { display: none; }
+body.topics #view-key { margin-left: auto; }
+
+/* The strip's words that differ between the views. */
+body.topics #strip .cards-only, body:not(.topics) #strip .topics-only { display: none; }

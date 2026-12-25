@@ -1,6 +1,7 @@
 // The page: one xterm.js terminal per hosted terminal, fed by the server's
 // view of its pty, shown on the stage or in its open card, the same
-// terminal either way; and a card per terminal, in its numbered place. It
+// terminal either way; and a card per terminal, in its numbered place, or in
+// the topics view (topics.js) the cards that view shows. It
 // decides nothing: the desk (places, stage, open cards, the card typed into)
 // comes from the main process, and keys the window binds never reach this
 // page. Typing goes to the page terminal it is for, the staged one or the
@@ -19,7 +20,11 @@ let cards = new Map();
 // takes, as its pty does.
 let grid = null;
 let sizes = {};
-const sizeOf = (id) => sizes[id] ?? grid;
+// The topics view, else the cards view.
+const inTopics = () => d.view === 'topics';
+// One not shown in the topics view keeps the size its pty has, which the
+// stage's is not.
+const sizeOf = (id) => sizes[id] ?? (inTopics() && id !== d.stage ? null : grid);
 const seenNow = new Map();
 const FRESH_MS = 2400;
 
@@ -336,12 +341,19 @@ function cellSize(term) {
   return { width: r.width / 100, height: Math.ceil(r.height) };
 }
 
+// The room is the stage's own: a terminal just staged can still be in its
+// card. The cell is any terminal's that is laid out, all being alike.
 function measure() {
-  const t = terms.get(d.stage) ?? terms.values().next().value;
+  const t = [terms.get(d.stage), ...terms.values()].find((x) => x?.el.offsetWidth);
   if (!t) return;
-  const box = t.el.getBoundingClientRect();
-  if (!box.width || !box.height) return;
-  window.desk.size({ width: box.width, height: box.height }, cellSize(t.term));
+  const cell = cellSize(t.term);
+  // The topics view's stage is so many columns at most.
+  if (cell.width !== cellWidth) {
+    cellWidth = cell.width;
+    if (inTopics()) layout();
+  }
+  const { width, height } = $('stage-room').getBoundingClientRect();
+  if (width && height) window.desk.size({ width, height }, cell, d.view ?? 'cards');
 }
 new ResizeObserver(measure).observe($('stage'));
 
@@ -350,14 +362,19 @@ new ResizeObserver(measure).observe($('stage'));
 // (the page's own window.screen until it does). Until it has loaded, the
 // style sheet's shares stand.
 let screenWidth = null;
+let cellWidth = null;
 let shares = null;
+let topicsShares = null;
 import('../lib/layout.mjs')
-  .then((m) => ((shares = m.layout), layout()))
+  .then((m) => ((shares = m.layout), (topicsShares = m.topicsLayout), layout()))
   .catch((e) => ($('status').textContent = `layout: ${e.message}`));
 function layout() {
   if (!shares) return;
   const main = document.querySelector('main');
-  const l = shares({ width: window.innerWidth, height: window.innerHeight, screen: screenWidth ?? window.screen.availWidth, split: d.split ?? 0 });
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  const l = inTopics() ? topicsShares({ ...size, cell: cellWidth ?? undefined }) : shares({ ...size, screen: screenWidth ?? window.screen.availWidth, split: d.split ?? 0 });
+  main.classList.toggle('topics', inTopics());
+  main.classList.toggle('wide', !!l.wide);
   main.style.setProperty('--stage-w', `${l.stage}px`);
   main.style.setProperty('--cards-w', 'minmax(0, 1fr)');
   main.style.setProperty('--tiles-h', `${l.tiles}px`);
@@ -470,6 +487,7 @@ function drawTiles() {
   $('tiles').innerHTML = box + seats + standing;
   keysWarned = t.keys ?? null;
   drawNotice();
+  window.drawTopics?.();
 }
 $('tiles').addEventListener('click', (e) => {
   const a = e.target.closest('[data-href]');
@@ -546,8 +564,7 @@ function placeTerms() {
   focusTyping();
 }
 
-// While the overview is up the focus is its own (app/overview.js).
-const focusTyping = () => (window.overviewFocus?.() ? null : everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
+const focusTyping = () => (everywhere ? $('all-q').focus() : finding ? $('find-q').focus() : terms.get(d.typing ?? d.stage)?.term.focus());
 
 // Cmd + F: find in the terminal typed into, the staged one or a card's,
 // the bar over the top right of that terminal. Enter finds the next match,
@@ -735,7 +752,8 @@ function chooseAll(i) {
   closeAll(false);
   pendingFind = { id: r.id, q, nth: r.nth, until: Date.now() + 3000 };
   if (r.id === d.stage && d.typing) window.desk.click(null, 'untype');
-  else if (r.id !== d.stage && r.id !== d.typing) window.desk.click(placeAt(d.slots.indexOf(r.id)), 'type');
+  // The topics view types into what it shows, and stages the rest.
+  else if (r.id !== d.stage && r.id !== d.typing) window.desk.click(placeAt(d.slots.indexOf(r.id)), inTopics() && !isOpen(r.id) ? 'stage' : 'type');
   openPending();
 }
 // Once the typing is in its terminal and that terminal has drawn at the
@@ -855,12 +873,34 @@ window.desk.on('sizes', (m) => {
 window.desk.on('desk', (next) => {
   const moved = next.stage !== d.stage || next.typing !== d.typing;
   const split = (next.split ?? 0) !== (d.split ?? 0);
+  const changed = next.view !== d.view;
   d = next;
-  if (split) layout();
+  if (changed) changeView();
+  else if (split) layout();
   if (moved) show();
   draw();
-  if (moved) openPending();
+  if (!moved) return;
+  // The first terminal laid out may be one that arrived before it was known to
+  // be the stage's, and nothing else says to measure then.
+  measure();
+  openPending();
 });
+
+// The other view: the stage takes its size there, measured and said before
+// the cards are, so no pty is sized for a view half drawn.
+function changeView() {
+  document.body.classList.toggle('topics', inTopics());
+  // The stopped terminals' line lies over the stage in the topics view.
+  if (inTopics()) $('bar-account').appendChild($('account'));
+  else document.body.insertBefore($('account'), $('tip'));
+  $('view-key').innerHTML = `${inTopics() ? 'Cards' : 'Topics'} <span class="k">Cmd + o</span>`;
+  layout();
+  measure();
+  fitStrip();
+}
+// The press leaves the focus where it is, with the typing.
+$('view-key').addEventListener('mousedown', (e) => e.preventDefault());
+$('view-key').addEventListener('click', () => window.desk.view());
 
 window.desk.on('cards', (list) => {
   cards = new Map(list.map((c) => [c.id, c]));
@@ -891,10 +931,8 @@ window.desk.on('account', (a) => {
   drawNotice();
 });
 function drawNotice() {
-  // `gone` carries the Hammerspoon line too, for a page without warnings. It
-  // stays here while the overview covers the tiles' one.
-  const covered = !$('overview').hidden;
-  const gone = notice?.gone?.split(' · ').filter((part) => covered || part !== keysWarned).join(' · ');
+  // `gone` carries the Hammerspoon line too, for a page without warnings.
+  const gone = notice?.gone?.split(' · ').filter((part) => part !== keysWarned).join(' · ');
   const a = notice?.gone ? (gone ? { gone } : null) : notice;
   account = a?.gone ? null : a;
   $('account').hidden = !a;
@@ -904,7 +942,6 @@ function drawNotice() {
   if (html !== noticeHtml) $('account').innerHTML = noticeHtml = html;
   $('account').title = a.gone ?? a.line;
 }
-new MutationObserver(drawNotice).observe($('overview'), { attributeFilter: ['hidden'] });
 $('account').addEventListener('click', () => {
   if (account) window.desk.click(null, 'account', account.at);
   else window.desk.click(null, 'bring-back');
@@ -940,18 +977,18 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
   const entries = [
     `Ctrl + ${kbd(strip.symbol)}: hide`,
     `Ctrl + ${N}: stage`,
-    `click a card: to the stage`,
+    `<span class="cards-only">click a card: to the stage</span><span class="topics-only">click a name: to the stage</span>`,
     `${esc(stageKey)}: to the stage, again: back`,
     `Ctrl + (Shift +) Tab: next / previous`,
     `${esc(secondKey)}: second stage on / off`,
-    `${esc(move.label)}, ${N} or drag a head: move`,
+    `${esc(move.label)}, ${N} or drag a <span class="cards-only">head</span><span class="topics-only">name</span>: move`,
     `Cmd + ${esc(closeKey)} twice: close`,
     `Cmd + ${esc(newKey)}: new terminal`,
-    `Opt + ${N}: type there`,
-    `${esc(pinKey)}: pin / unpin`,
+    `<span class="cards-only">Opt + ${N}: type there</span><span class="topics-only">Opt + ${N}: stage</span>`,
+    `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`,
     // From a window that sends it: the Caps chords come through its socket.
     ...(capsGo ? [`${esc(capsGo)}: type that way`] : []),
-    ...(capsSize ? [`${esc(capsSize)}: resize`] : []),
+    ...(capsSize ? [`<span class="cards-only">${esc(capsSize)}: resize</span>`] : []),
     ...(markKey ? [`${esc(markKey)}: 🔔 on / off`] : []),
     ...(reviewKey ? [`${esc(reviewKey)}: suggestions`] : []),
     ...armed,
@@ -970,7 +1007,8 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, stageKey
 function fitStrip() {
   const el = $('strip');
   const all = [...el.querySelectorAll('.e')];
-  for (const e of all) e.hidden = false;
+  // One with nothing to say in this view goes, its separator with it.
+  for (const e of all) e.hidden = [...e.children].some((x) => x.classList.contains('cards-only')) && e.querySelector('.topics-only') == null && inTopics();
   const byNeed = all.sort((a, b) => b.dataset.need - a.dataset.need);
   for (const e of byNeed) {
     if (el.scrollWidth <= el.clientWidth || e.dataset.need === '0') break;
@@ -1001,23 +1039,38 @@ function droppedNote(id) {
   return `<div class="t dropped"><span class="k">dropped in:</span> ${esc(what)} · click to go there</div>`;
 }
 
-// What a waiting move needs, and what the last step did, in words. Said in
-// the stage's head, which keeps its height, so nothing moves.
+// What a waiting move needs, and what the last step did, in words:
+// { asking, html }, `asking` what waits for a key, or null. Said in the
+// stage's head, which keeps its height, so nothing moves; in the topics view
+// a question lies over the stage and the rest ends the sessions' line.
 let saidTimer = null;
-function moveLine() {
+function said() {
   // A move acts on the terminal typed in (lib/desk.mjs, focusedId).
   const focused = d.typing ?? d.stage;
   if (d.moving) {
     const c = cards.get(focused);
-    return `<span class="say asking">Move <b>${esc(c?.name || focused)}</b> to: press a place's number · Esc cancels</span>`;
+    return { asking: true, html: `Move <b>${esc(c?.name || focused)}</b> to: press a place's number · Esc cancels` };
   }
   // The main process words these whole.
-  if (d.armed === 'restart' || d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return `<span class="say asking">${esc(d.armedText || '')}</span>`;
+  if (d.armed === 'restart' || d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return { asking: true, html: esc(d.armedText || '') };
   const left = d.said ? d.saidAt + 3000 - Date.now() : 0;
-  if (left <= 0) return '';
+  if (left <= 0) return null;
   clearTimeout(saidTimer);
   saidTimer = setTimeout(draw, left + 50);
-  return `<span class="say">${esc(d.said)}</span>`;
+  return { asking: false, html: esc(d.said) };
+}
+function moveLine() {
+  const s = said();
+  return s ? `<span class="say${s.asking ? ' asking' : ''}">${s.html}</span>` : '';
+}
+
+// Why a restart would be worth it, or that one just happened or failed:
+// [short, whole], or null.
+function restartHint(c) {
+  if (c.restartFailed) return [`restart failed at ${hhmm(c.restartFailed.at)}`, c.restartFailed.why];
+  if (c.restarted) return [`restarted ${staleShort(c.restarted.reason)} at ${hhmm(c.restarted.at)}`, c.restarted.reason];
+  if (c.stale) return [`restart ${staleShort(c.stale[0])}`, c.stale.join('\n')];
+  return c.configChanged ? ['config changed', configTip(c)] : null;
 }
 
 // The ids of the open cards that show their terminal's screen (putCards).
@@ -1312,7 +1365,7 @@ function foldMark(place, open, chosen, typing, second) {
 // for a card rather than a screen. It sits over the card rather than in
 // it, so a closed card's head-sized box shows it whole, and takes no
 // pointer and never the focus.
-const PIN_WORDS = { pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free', 'pinned-crowded': 'Pinned: stays open where there is room', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
+const PIN_WORDS = { 'pinned-cards': 'Pinned: shows in the cards view', pinned: 'Pinned: stays open', 'pinned-folded': 'Pinned: opens when the column is free', 'pinned-crowded': 'Pinned: stays open where there is room', unpinned: 'Unpinned: closes when you leave it', closed: 'Unpinned: closed', 'no-suggestions': 'No suggestions waiting' };
 const PIN_NOTE_MS = 2000;
 let pinShown = null;
 let pinTimer = null;
@@ -1387,7 +1440,7 @@ const tipMoved = new MutationObserver(() => {
   if (!tipFor || tipFor.isConnected) return;
   tip(pointer && tipAt(document.elementFromPoint(pointer.x, pointer.y)), $('tip').hidden ? {} : { wait: false });
 });
-for (const id of ['places', 'stage-head']) tipMoved.observe($(id), { childList: true, subtree: true });
+for (const id of ['places', 'stage-head', 'line']) tipMoved.observe($(id), { childList: true, subtree: true });
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
@@ -1531,22 +1584,19 @@ function draw() {
   const staged = cards.get(d.stage);
   const at = d.slots.indexOf(d.stage);
   const n = at < 0 ? '' : placeAt(at);
-  const hint = staged?.restartFailed
-    ? [`restart failed at ${hhmm(staged.restartFailed.at)}`, staged.restartFailed.why]
-    : staged?.restarted
-      ? [`restarted ${staleShort(staged.restarted.reason)} at ${hhmm(staged.restarted.at)}`, staged.restarted.reason]
-      : staged?.stale
-        ? [`restart ${staleShort(staged.stale[0])}`, staged.stale.join('\n')]
-        : staged?.configChanged
-          ? ['config changed', configTip(staged)]
-          : null;
+  const hint = staged ? restartHint(staged) : null;
+  // The cards the topics view shows in its topics' place; null in the cards
+  // view, which has one per place.
+  const beside = inTopics() ? (deskLib?.panelCards(d) ?? []) : null;
+  document.querySelector('main').classList.toggle('beside', !!beside?.length);
   const head = staged
     ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   if (put('stage-head', head + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
   // card.
-  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null && staged?.state !== 'gone');
+  // With no card beside it there is nowhere else the typing could be.
+  $('stage-wrap').classList.toggle('typing', !d.typing && d.stage != null && staged?.state !== 'gone' && beside?.length !== 0);
   stageNote(staged);
   $('strip').hidden = !d.strip;
   $('strip-off').hidden = !!d.strip;
@@ -1554,14 +1604,15 @@ function draw() {
   // A place gets a card when a terminal is in it; an empty one keeps its
   // number and key, and shows nothing. The column is in place order, 0 after
   // 9, whatever runs in the terminals.
-  const items = d.slots.filter((id) => id != null).map((id) => {
+  const items = d.slots.filter((id) => id != null && (!beside || beside.includes(id))).map((id) => {
     const place = placeAt(d.slots.indexOf(id));
     const cls = ['card'];
     const c = cards.get(id);
     // A height given with Caps + Shift + t/n, half as much again per step
     // (lib/desk.mjs, height): style.css multiplies a card's share by it. A
-    // card with the column to itself has all of it.
-    const grow = d.heights?.[id] && !deskLib?.alone(d, id) ? String(1.5 ** d.heights[id]) : '';
+    // card with the column to itself has all of it, and the topics view
+    // shares evenly.
+    const grow = d.heights?.[id] && !beside && !deskLib?.alone(d, id) ? String(1.5 ** d.heights[id]) : '';
     const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(c.name || c.id);
@@ -1639,6 +1690,7 @@ function draw() {
     fitCardHeads();
     placeFind();
   }
+  window.drawTopics?.();
   markDrag();
   pinNote();
 }
@@ -1719,13 +1771,13 @@ let pressed = null;
 // What the last click sent did: { id, kind }.
 let acted = null;
 // Ahead of everything a stray press must not reach: the cards, and the
-// terminals the overview was over.
+// topics view's line, bars and topics.
 addEventListener(
   'mousedown',
   (e) => {
     if (e.button !== 0) return;
     if (e.detail === 1) return void (acted = null);
-    const el = e.target.closest?.('.card');
+    const el = e.target.closest?.('.card, #line .s, #bars [data-place], #topics [data-place]');
     if (!input?.strayPress({ detail: e.detail, last: acted, id: el ? idAt(Number(el.dataset.place)) : null })) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1755,17 +1807,37 @@ $('places').addEventListener('mousedown', (e) => {
 // `drag`: the card's terminal and the place it would take now.
 let drag = null;
 const pointOf = (e) => ({ x: e.clientX, y: e.clientY });
+// A card, or its terminal's name in the topics view's line.
+const DRAGGED = '#places .card, #line .s';
 function landingAt(id, e) {
-  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#places .card');
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(DRAGGED);
   return input.landing(placeAt(d.slots.indexOf(id)), over ? Number(over.dataset.place) : null);
 }
 function markDrag() {
   document.body.classList.toggle('dragging', !!drag);
-  for (const [id, c] of cardEls) {
-    c.el.classList.toggle('dragged', drag?.id === id);
-    c.el.classList.toggle('landing', drag?.to != null && idAt(drag.to) === id);
+  for (const el of document.querySelectorAll(DRAGGED)) {
+    const id = idAt(Number(el.dataset.place));
+    el.classList.toggle('dragged', drag?.id === id);
+    el.classList.toggle('landing', drag?.to != null && idAt(drag.to) === id);
   }
 }
+// A press on a name is a click or a move, as on a card's head.
+$('line').addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  const el = e.button === 0 ? e.target.closest('.s') : null;
+  pressed = el ? { id: el.dataset.id, head: true, x: e.clientX, y: e.clientY } : null;
+}, true);
+$('line').addEventListener('mouseup', (e) => {
+  if (e.button !== 0) return;
+  const was = pressed;
+  pressed = null;
+  const down = input?.clickTarget({ down: was, detail: e.detail });
+  const i = down ? d.slots.indexOf(down.id) : -1;
+  if (i < 0 || input.dragged(was, pointOf(e))) return;
+  acted = { id: down.id, kind: 'stage' };
+  window.desk.click(placeAt(i), 'stage');
+  focusTyping();
+});
 function endDrag() {
   pressed = null;
   drag = null;
@@ -1852,7 +1924,7 @@ document.addEventListener(
 function selectAround(at, what) {
   const node = at.startContainer;
   if (what === 'row') {
-    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.t, .h');
+    const row = (node.nodeType === 1 ? node : node.parentElement)?.closest('.t, .h, .ask, .p, .head');
     if (row) getSelection().selectAllChildren(row);
     return;
   }
@@ -1870,7 +1942,7 @@ function selectedIn() {
   if (!s.rangeCount || s.isCollapsed) return null;
   const n = s.getRangeAt(0).commonAncestorContainer;
   const el = n.nodeType === 1 ? n : n.parentElement;
-  return $('places').contains(el) ? el : null;
+  return $('places').contains(el) || $('topics').contains(el) ? el : null;
 }
 // The selection's text as a terminal copies it: rows without their
 // trailing blanks.
@@ -1953,13 +2025,15 @@ function dropMark(el) {
   dropOver = el;
   el?.classList.add('drop-over');
 }
-const dropCard = (e) => e.target.closest?.('.card') ?? null;
+const dropCard = (e) => e.target.closest?.('.card, #line .s') ?? null;
+// The topics are no place to drop into.
+const offDrop = (e) => inTopics() && !dropCard(e) && !e.target.closest?.('#stage-wrap');
 document.addEventListener(
   'dragover',
   (e) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    dropMark(dropCard(e) ?? $('stage-wrap'));
+    dropMark(offDrop(e) ? null : (dropCard(e) ?? $('stage-wrap')));
   },
   true,
 );
@@ -1970,6 +2044,7 @@ document.addEventListener(
     e.preventDefault();
     e.stopPropagation();
     dropMark(null);
+    if (offDrop(e)) return window.desk.drop({ off: true });
     const card = dropCard(e);
     const place = card ? Number(card.dataset.place) : null;
     const id = place == null ? d.stage : idAt(place);

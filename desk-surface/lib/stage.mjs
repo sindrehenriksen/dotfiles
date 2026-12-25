@@ -43,6 +43,28 @@ export function ptySize({ id, stage, grid, card }) {
   return id === stage || !card ? grid : card;
 }
 
+// What each running terminal's pty is sent (`send`, by id), and the size the
+// page's terminal for it takes (`show`). With `keep` (the topics view, which
+// shows no closed cards), a terminal neither on the stage nor in a shown card
+// is sent nothing and stays as it is: a resize disturbs what runs there, and
+// it takes the stage's size when it is staged.
+//
+//   terms    the running terminals, each { id, cols, rows } as its pty is now
+//   cards    { id: { cols, rows } } of the cards shown, as the page measured
+export function ptySizes({ terms, stage, grid, cards, keep = false }) {
+  const send = {};
+  const show = {};
+  for (const { id, cols, rows } of terms) {
+    const card = cards[id] ?? null;
+    if (keep && id !== stage && !card) show[id] = { cols, rows };
+    else {
+      const size = ptySize({ id, stage, grid, card });
+      if (size) send[id] = show[id] = size;
+    }
+  }
+  return { send, show };
+}
+
 // Where in a ring the pty changed size, so that a window replaying it
 // draws each stretch at the size it was written at: a shell's output and
 // its prompt, redrawn at each resize, garble when replayed at one size.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isReport, fit, typeahead, ptySize, ringSizes, backlog } from '../lib/stage.mjs';
+import { isReport, fit, typeahead, ptySize, ringSizes, backlog, ptySizes } from '../lib/stage.mjs';
 
 test('answers the stage terminal gives to terminal queries are reports', () => {
   for (const r of [
@@ -95,4 +95,48 @@ test('held typing is bounded: past the size, what follows is cut off until it is
   // Expiry is reported by a push too, so a server that stays away still says it.
   b.push('a', 'x', 0);
   assert.deepEqual(b.push('a', 'y', 70000), [{ id: 'a', chars: 1 }]);
+});
+
+// The terminals as their ptys are, with what a step of the window sends them.
+function ptys(sizes) {
+  const terms = () => Object.entries(sizes).map(([id, s]) => ({ id, ...s }));
+  return {
+    // The ids whose pty changed size.
+    step({ stage, grid, cards = {}, keep = false }) {
+      const { send } = ptySizes({ terms: terms(), stage, grid, cards, keep });
+      const changed = Object.entries(send).filter(([id, s]) => s.cols !== sizes[id].cols || s.rows !== sizes[id].rows);
+      for (const [id, s] of changed) sizes[id] = s;
+      return changed.map(([id]) => id);
+    },
+    size: (id) => sizes[id],
+  };
+}
+
+test('the topics view resizes the terminal on the stage and leaves the others at their size', () => {
+  const cardsGrid = { cols: 91, rows: 39 };
+  const topicsGrid = { cols: 111, rows: 49 };
+  const open = { cols: 73, rows: 20 };
+  const p = ptys({ a: cardsGrid, b: cardsGrid, c: open });
+  const topics = (stage, cards) => p.step({ stage, grid: topicsGrid, cards, keep: true });
+  const cards = (stage) => p.step({ stage, grid: cardsGrid, cards: { c: open } });
+  assert.deepEqual(topics('a'), ['a']);
+  // Back and forth: the staged one alone.
+  assert.deepEqual(cards('a'), ['a']);
+  assert.deepEqual(topics('a'), ['a']);
+  // Staging takes one resize, the first time, and none back.
+  assert.deepEqual(topics('b'), ['b']);
+  assert.deepEqual(topics('a'), []);
+  assert.deepEqual(topics('b'), []);
+  // A card's size is kept, too, until it is staged.
+  assert.deepEqual(p.size('c'), open);
+  // The cards view brings those staged meanwhile to its own stage size.
+  assert.deepEqual(cards('b').sort(), ['a', 'b']);
+});
+
+test('the page is told what size each terminal has, resized or not', () => {
+  const grid = { cols: 111, rows: 49 };
+  const terms = [{ id: 'a', cols: 91, rows: 39 }, { id: 'b', cols: 120, rows: 40 }, { id: 'c', cols: 91, rows: 39 }];
+  const r = ptySizes({ terms, stage: 'a', grid, cards: { c: { cols: 73, rows: 20 } }, keep: true });
+  assert.deepEqual(r.send, { a: grid, c: { cols: 73, rows: 20 } });
+  assert.deepEqual(r.show, { a: grid, b: { cols: 120, rows: 40 }, c: { cols: 73, rows: 20 } });
 });

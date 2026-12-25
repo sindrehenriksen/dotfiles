@@ -48,6 +48,26 @@ export function layout({ width, height, screen, split = 0 }) {
   return { stage, cards: room - stage, tiles, alerts };
 }
 
+// The topics view: the stage, the topics in their own column at the right, and
+// the dashboard's charts under them where there is room. The topics take 600 px
+// where the window has 1430 for both, and narrow with it, to none under 520.
+// The stage stops at 150 columns of `cell` px, since longer lines are hard to
+// read, and the topics take the rest; with 900 px of it in a window at least
+// that high (`wide`), they are drawn in full, with the charts under them.
+const TOPICS = 600;
+const STAGE_COLS = 150;
+const STAGE_EDGES = 18; // the stage's border and the terminal's padding
+const WIDE = 900;
+
+export function topicsLayout({ width, height, cell = 7.8 }) {
+  if (width < 520) return { stage: width - 2 * PAD, cards: 0, tiles: 0, wide: false };
+  const room = width - 3 * PAD;
+  const panel = width < 760 ? 240 : Math.min(TOPICS, Math.max(320, Math.round(width * 0.42)));
+  const stage = Math.min(room - panel, Math.round(STAGE_COLS * cell) + STAGE_EDGES);
+  const wide = room - stage >= WIDE && height >= WIDE;
+  return { stage, cards: room - stage, tiles: wide ? tilesFor(height) : 0, wide };
+}
+
 // The split one step `dir` (1 wider stage, -1 wider cards) from `split` in a
 // window of `dims`, or null when the line goes no further that way. Steps
 // past a bound (a split kept from a wider window) are dropped first, so the

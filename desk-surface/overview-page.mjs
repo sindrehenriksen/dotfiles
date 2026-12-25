@@ -1,7 +1,7 @@
 // The overview as one HTML file to read on a phone: the desk's topics, order
 // and words (lib/overview.mjs), with no script and nothing loaded from
 // outside. A snapshot, so it says dates rather than "today", and nothing of
-// which sessions run. The command is in the README, "The overview".
+// which sessions run. The command is in the README, "The topics".
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -79,7 +79,7 @@ export function page(data, now = Date.now()) {
     .map((c) => `<li class="${c.state}">${mark(c.state)}<b>${c.n}</b> ${esc(c.words)}</li>`)
     .join('');
   const problems = data.problems.length ? `<details class="problems"><summary>${esc(lib.cantUse(data.problems.length))}</summary><ul>${data.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>` : '';
-  const groups = lib.arrange(all, lib.GROUPINGS[0].by).map((g) => `<h2>${esc(g.name)}</h2>${g.topics.map((t) => topic(t, now)).join('\n')}`);
+  const groups = lib.arrange(all).map((g) => `<h2>${esc(g.name)}</h2>${g.topics.map((t) => topic(t, now)).join('\n')}`);
   const body = data.rows.length ? `<ul class="counts">${counts}</ul>${problems}${groups.join('\n')}` : `${problems}<p>The file has no rows.</p>`;
   return `<!doctype html>
 <html lang="en">
@@ -101,7 +101,7 @@ ${body}
 `;
 }
 
-// The marks are the desk's (app/overview.css).
+// The marks are the desk's shapes (app/topics.css).
 const STYLE = `
 :root { --bg: #f4f2ed; --card: #fff; --fg: #1d2025; --dim: #5d646c; --line: #dedad2; --ask: #e3a300; --due: #8a5a00; --down: #b3261e; --link: #0a5cad; --stage: #4b7f8c; }
 @media (prefers-color-scheme: dark) {

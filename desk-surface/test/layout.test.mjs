@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, splitStep } from '../lib/layout.mjs';
+import { layout, splitStep, topicsLayout } from '../lib/layout.mjs';
 
 // Window widths as the window manager places them (hammerspoon/init.lua:
 // 10 px from a screen's edge, 5 px from the next column).
@@ -67,4 +67,23 @@ test('a split step stops at a bound, and the first press back moves the line', (
 test('a low window lists one alert, a taller one three', () => {
   assert.equal(layout({ width: 1512, height: 949, screen: 1512 }).alerts, 1);
   assert.equal(layout({ width: 2278, height: 1372, screen: 3440 }).alerts, 3);
+});
+
+test('the topics view gives the topics 600 px and the stage the rest, with no charts on a laptop', () => {
+  assert.deepEqual(topicsLayout({ width: 1512, height: 949 }), { stage: 882, cards: 600, tiles: 0, wide: false });
+});
+
+test('on a big screen the stage stops at 150 columns, and the topics take the rest, over the charts', () => {
+  assert.deepEqual(topicsLayout({ width: 2278, height: 1400, cell: 7.8 }), { stage: 1188, cards: 1060, tiles: 290, wide: true });
+  assert.equal(topicsLayout({ width: 2278, height: 1400, cell: 8.4 }).stage, 1278);
+  // Wide and low: no charts.
+  assert.equal(topicsLayout({ width: 2278, height: 800 }).tiles, 0);
+});
+
+test('a smaller window narrows the topics, and the narrowest has none', () => {
+  for (const [width, cards] of [[1280, 538], [900, 378], [740, 240], [500, 0]]) {
+    const l = topicsLayout({ width, height: 800 });
+    assert.equal(l.cards, cards, `at ${width}`);
+    assert.equal(l.stage, width - (cards ? 30 : 20) - cards);
+  }
 });

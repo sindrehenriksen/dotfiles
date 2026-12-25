@@ -67,8 +67,8 @@ test('Ctrl + & shows or hides the strip; # is no longer the window\'s', () => {
   assert.equal(action(down('Equal', { control: true, key: '#' })), null);
 });
 
-test('Cmd + o opens the overview or goes back; with other modifiers it is not the window\'s', () => {
-  assert.deepEqual(action(down('KeyS', { meta: true, key: 'o' })), { type: 'overview' });
+test('Cmd + o changes view; with other modifiers it is not the window\'s', () => {
+  assert.deepEqual(action(down('KeyS', { meta: true, key: 'o' })), { type: 'view' });
   assert.equal(action(down('KeyS', { meta: true, shift: true, key: 'O' })), null);
   assert.equal(action(down('KeyS', { control: true, key: 'o' })), null);
 });

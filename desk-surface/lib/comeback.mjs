@@ -125,7 +125,7 @@ export function goneLine(gone) {
   if (coming.length) return `Bringing back ${coming.length} ${s(coming.length)} that stopped…`;
   const there = gone.filter((x) => x.back === 'elsewhere');
   const here = gone.filter((x) => x.back !== 'elsewhere');
-  const said = there.map((x) => `${nameOf(x.rec)} is ${elsewhereIn(x.host)}; once it has ended there, click its card to bring it back.`);
+  const said = there.map((x) => `${nameOf(x.rec)} is ${elsewhereIn(x.host)}; once it has ended there, click it to bring it back.`);
   if (here.length) {
     const lost = here.map((x) => [x.rec, lostOf(x.rec)]).filter(([, l]) => l).map(([rec, l]) => `${nameOf(rec)}: ${l}`);
     const saved = here.filter((x) => x.rec.unsent || x.rec.unrestored).map((x) => nameOf(x.rec));
