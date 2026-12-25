@@ -790,6 +790,8 @@ async function cardOf(s) {
     }
     c.name = rec.name || c.name;
     c.unrestored = rec.unrestored ?? null;
+    // Also one its screen shows no whole box for, as it was last read.
+    c.draft = at.box ? c.unsent : (rec.unsent ?? '');
     c.restarted = restarts.noteShown(rec.autoRestart);
     c.restartFailed = restarts.noteShown(rec.restartFailed);
   }

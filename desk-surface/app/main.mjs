@@ -861,6 +861,8 @@ async function closeFocused() {
 const say = (text) => update({ ...d, said: text, saidAt: Date.now() });
 const hold = (text) => update({ ...d, armedText: text });
 
+// How much of a draft a question quotes.
+const DRAFT_START = 60;
 // The first press of a restart or update: what the second would do. An
 // armed update offers the holder on its own letter, whose confirmation
 // repeats what it costs.
@@ -868,7 +870,9 @@ async function armed(what) {
   if (what === 'close') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
     if (!c) return hold('nothing to close');
-    return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id} · any other key cancels`);
+    const draft = (c.draft || c.unsent || c.unrestored || '').replace(/\s+/g, ' ').trim();
+    const start = draft.length > DRAFT_START ? `${draft.slice(0, DRAFT_START).trimEnd()}…` : draft;
+    return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id}${start && ` and lose its unsent draft "${start}"`} · any other key cancels`);
   }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
