@@ -143,7 +143,9 @@ This adds to the global instructions, "Calibrating what surfaces".
   done, and what is still open or waiting on them. An item they have
   answered, parked or dropped is closed, and the close leaves it out.
 - Ask the owner to check something by hand only when no check an agent
-  can run covers it, and say what that is.
+  can run covers it, and say what that is. Look first for what another
+  part of the repo already does (a test user, a seeded session), and say
+  with the ask what would let an agent or CI do it next time.
 - A picture for the owner is checked by the agent that made it or the
   critic, never opened in the main thread: the Claude app shows what the
   lead reads, so the owner would see it twice.
