@@ -433,3 +433,12 @@ test('a long title: a draft cut at its top is not read as a box', () => {
   // Nor is the cut border itself one, narrow enough to look like a title.
   assert.equal(classify(longBox(15, '─── ↑ 3 more ─', { rows: { 36: '❯ text' }, cursor: { x: 6, y: 36 } })).cut, true);
 });
+
+test('a draft taller than its box is recognised in a named session', () => {
+  // The title follows the count in the cut border; scrolled to the top, the
+  // title's row stands whole and the cut border is the one under the box.
+  for (const name of ['title-mid-tall-120', 'title-long-tall-120', 'title-long-tall-58', 'title-long-tall-top-58']) {
+    const c = classify(fixture(name));
+    assert.deepEqual([c.state, c.cut, c.turn], ['other', true, 'idle'], `${name}: ${c.reason}`);
+  }
+});

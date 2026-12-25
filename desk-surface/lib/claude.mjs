@@ -14,8 +14,9 @@ import { SHIFT_ENTER } from './input.mjs';
 
 const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
-// The border of a box holding more rows than it shows (about fifteen).
-const CUT_BORDER = /^─+ [↑↓] \d+ more ─+$/;
+// The border of a box holding more rows than it shows (about fifteen). The
+// session's title, if it has one, follows on the same row.
+const CUT_BORDER = /^─+ [↑↓] \d+ more (?:─+| .+ ─|─+ .+ ─)$/;
 // The session's title is written into the border over the prompt box and
 // under a dialog. A long one leaves under ten ─ before it, or one space
 // alone (titled).
