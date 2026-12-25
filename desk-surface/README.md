@@ -179,7 +179,7 @@ Both searches see what the terminal holds. For a shell that is 5,000 lines back.
 | c | write a comment: put what the row is about (its title and topic, its state, its session or source, its link or key) in the prompt of the session on the stage, after any draft there, and type on from it. Nothing is sent. It works in Claude Code at its prompt, at work or not, and else says why |
 | Caps + h, Esc, Tab, a click on the stage | back to the stage. The other keys that go to a terminal, or to a search, leave the list too |
 
-A sentence typed there by mistake does nothing. From the first letter that is no key of the list, or once a comment was refused, only Esc and the Caps chords work until the typing has stopped for 0.7 s, and the line under the list says so. The Esc or Return that left the list, held or pressed again within a second, does not reach the terminal. A list left with no rows keeps the typing until Esc.
+A sentence typed there by mistake goes to no terminal, unless it begins with c, which makes it a comment to the session on the stage. From the first letter that is no key of the list, or once a comment was refused, only Esc and the Caps chords work until the typing has stopped for 0.7 s, and the line under the list says so; the sentence's own Return does nothing even later. Letters typed within 0.7 s of a g that went to a session are dropped, which is said. The Esc or Return that left the list, held or pressed again within a second, does not reach the terminal. A list left with no rows keeps the typing until Esc.
 
 Closing a card returns the typing to the stage, or to whichever of the two stages had it last. Closing the staged terminal puts place 1's on the stage, or the lowest place left when that is the one closing.
 

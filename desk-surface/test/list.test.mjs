@@ -65,18 +65,46 @@ test('the Esc or Return that left is the list\'s for a second or until another k
   const l = listTyping();
   const left = (code) => (l.press({ key: 'leave', code }, 0), l.leave(0));
   left('Escape');
-  assert.equal(l.again({ code: 'Escape' }, AGAIN_MS - 1), true);
-  assert.equal(l.again({ code: 'Escape', isAutoRepeat: true }, 9 * AGAIN_MS), true);
+  assert.equal(l.again({ code: 'Escape' }, AGAIN_MS - 1), 'again');
+  assert.equal(l.again({ code: 'Escape', isAutoRepeat: true }, 9 * AGAIN_MS), 'again');
   assert.equal(l.again({ code: 'Escape' }, 9 * AGAIN_MS), false);
   left('Escape');
   assert.equal(l.again({ code: 'KeyA' }, 10), false);
   assert.equal(l.again({ code: 'Escape' }, 20), false);
   left('KeyG');
-  assert.equal(l.again({ code: 'KeyG', isAutoRepeat: true }, 600), true);
+  assert.equal(l.again({ code: 'KeyG', isAutoRepeat: true }, 600), 'again');
   assert.equal(l.again({ code: 'KeyG' }, 700), false, 'a letter is a word\'s');
   // Left by something else: a click, a chord.
   l.press({ key: 'open', code: 'Enter' }, 0);
   l.stayed();
   l.leave(10);
   assert.equal(l.again({ code: 'Enter' }, 11), false);
+});
+
+test('the Return of a sentence typed by mistake is stray however late, once', () => {
+  const l = listTyping();
+  l.press({ key: null, types: true }, 0);
+  assert.equal(l.press({ key: 'open' }, 5000), 'stray');
+  assert.equal(l.press({ key: 'open' }, 5000 + STILL_MS), 'open');
+  l.press({ key: null, types: true }, 9000);
+  assert.equal(l.press({ key: 'down' }, 10000), 'down');
+  assert.equal(l.press({ key: 'open' }, 10001), 'open', 'a key of the list in between starts afresh');
+});
+
+test('a word that g began, typed slowly, reaches nothing where g went', () => {
+  const l = listTyping();
+  const go = () => {
+    l.press({ key: 'go', code: 'KeyG', types: true }, 0);
+    assert.equal(l.due(), true);
+    l.leave(G_MS);
+  };
+  go();
+  assert.equal(l.again({ code: 'KeyO', types: true }, 400), 'word');
+  assert.equal(l.again({ code: 'KeyD', types: true }, 1000), 'word');
+  assert.equal(l.again({ code: 'Enter', types: true }, 1600), 'word');
+  assert.equal(l.again({ code: 'KeyO', types: true }, 1600 + STILL_MS), false);
+  go();
+  assert.equal(l.again({ code: 'KeyO', types: true }, STILL_MS), false, 'typed once there');
+  go();
+  assert.equal(l.again({ code: 'Digit1' }, 400), false, 'a chord');
 });

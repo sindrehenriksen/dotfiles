@@ -594,7 +594,7 @@ function onInput(event, input) {
     updateLine();
   }
   // The key that left the topics' list, held or pressed again.
-  if (input.type === 'keyDown' && !d.list && chord(input) && hand.again(input, Date.now())) return event.preventDefault();
+  if (input.type === 'keyDown' && !d.list && chord(input) && afterList(input)) return event.preventDefault();
   let a = action(input, { moving: d.moving, armed: d.armed, list: !!d.list });
   if (d.list && a && a.type !== 'list' && a.type !== 'none') {
     // A chord of the window's among keys gone astray is one of them.
@@ -644,6 +644,12 @@ function toList(key) {
   log('list-key', { key });
   listWaits = { keys: [], timer: setTimeout(() => listDone({}), LIST_WAITS_MS) };
 }
+// Whether a press after the list was left is no key for the terminal.
+function afterList(input) {
+  const of = hand.again({ ...input, types: typedText(input) != null }, Date.now());
+  if (of === 'word') say('what you typed right after g went nowhere');
+  return !!of;
+}
 // Said for as long as such keys keep coming.
 function stray() {
   clearTimeout(strayTimer);
@@ -661,7 +667,7 @@ function listDone({ say: words, comment: text, refused }) {
   if (d.list) hand.stayed();
   for (const [key, input] of keys) {
     if (d.list) listKey(key, input);
-    else if (input && !hand.again(input, Date.now())) {
+    else if (input && !afterList(input)) {
       const data = typedText(input);
       if (data) typedInto(desk.focusedId(d), data);
     }

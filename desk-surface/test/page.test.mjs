@@ -367,6 +367,10 @@ test('the topics\' list: whatever leaves it, what is typed at once goes where th
   await enter();
   await l.keys('g');
   await l.until(`d.stage === 's3'`, 'did not go');
+  // A slow word that g began ends nowhere; once the hand has been still, typing lands.
+  await l.keys('o', 'd', 'Enter');
+  await l.until(`/right after g/.test(document.body.innerText)`, 'not said');
+  await new Promise((r) => setTimeout(r, 800));
   await l.keys('j', 'c', 'x');
   assert.deepEqual(await l.typed(3), ['s3 j', 's3 c', 's3 x']);
   await l.left();
