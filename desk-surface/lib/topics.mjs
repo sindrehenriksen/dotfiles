@@ -54,15 +54,12 @@ export function panel(all) {
   return { mine: sorted.filter((t) => t.state === 'you'), quiet: sorted.filter((t) => t.state === 'moving' || t.state === 'waiting') };
 }
 
-const SHORT_ADVICE = 24;
-
-// Where the panel is narrow, only advice that answers with a yes or a no: the
-// rest is read when the topic is opened.
+// Where the panel is narrow, only advice that answers with a yes or a no, with
+// its condition (the page cuts a long one): the rest is read when the topic is
+// opened.
 export function shortAdvice(r) {
-  const m = /^(yes|no)\b(?!['’])/i.exec(r.advice ?? '');
-  if (!m) return null;
-  const whole = r.advice.replace(/\.$/, '');
-  const s = whole.length <= SHORT_ADVICE ? whole : m[0];
+  if (!/^(yes|no)\b(?!['’])/i.test(r.advice ?? '')) return null;
+  const s = r.advice.replace(/\.$/, '');
   return `Advice: ${s[0].toLowerCase()}${s.slice(1)}`;
 }
 

@@ -899,6 +899,24 @@ test('changing view keeps the typing with its terminal, which takes the stage wh
   assert.deepEqual(press(topics({ open: ['c'] }), 'view').open, ['c']);
 });
 
+test('the typing goes back to its card only while its terminal is still on the stage', () => {
+  // A new terminal, a jump by id and a close change the stage on their own.
+  const away = press(topics({ view: 'cards', typing: 'b', stage: 'c' }), 'view');
+  const made = remember(away, arrived(place(away, ['a', 'b', 'c', 'd', 'e']), 'e'));
+  assert.deepEqual(shownOf(press(made, 'view')), ['e', null]);
+  assert.deepEqual(shownOf(press(remember(away, stageId(away, 'd')), 'view')), ['d', null]);
+  const shut = place(remember(away, closed(away, 'b')), ['a', 'c', 'd']);
+  assert.deepEqual(shownOf(press(shut, 'view')), ['a', null]);
+});
+
+test('Cmd + o leaves a second stage made in the topics view, not giving its terminal the stage back', () => {
+  const two = press(press(topics({ view: 'cards', typing: 'b' }), 'view'), 'second');
+  assert.deepEqual([two.stage, two.second], ['b', 'a']);
+  const back = press(two, 'view');
+  assert.deepEqual([back.stage, back.second, back.typing], ['b', 'a', null]);
+  assert.equal(press(press(back, 'view'), 'view').second, 'a');
+});
+
 test('in the topics view Opt + N stages a terminal not shown, and types into the second stage', () => {
   assert.deepEqual(shownOf(press(topics(), 'open', { place: 3 })), ['c', null]);
   assert.deepEqual(shownOf(press(topics({ second: 'c' }), 'open', { place: 3 })), ['a', 'c']);

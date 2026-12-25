@@ -326,8 +326,8 @@ The source is JSON, every field optional but `version`:
 
 The default view. Over the stage, one line has every terminal with its place: a filled dot while it works (a short pause between turns does not count), a ring at its prompt, a red dash when stopped, "?" in amber while it asks. A click stages it. Right of the stage are the topics: the work under way, wherever its parts live (a session, GitHub, Jira, Slack, mail). A topic is for the owner if any part is, else moving, else waiting, else live.
 
-- What is for the owner has a line each, the soonest deadline first, with the deadline, the advice where it is a yes or a no (all of it on a big screen), and where it lives: a session's place, or the site's mark.
-- The other topics are names with a mark per part. A click on a name opens every part, live ones included.
+- What is for the owner has a line each, the soonest deadline first, with the deadline, the advice where it is a yes or a no, with its condition (all advice on a big screen), and where it lives: its session's place, its link's site, or both.
+- The other topics are names with a mark per part: a triangle for what moves, a diamond for what waits, a red dash for what stopped. A click on a name opens every part, live ones included.
 - A click on a part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. A changed file does not move what is being read or close an open topic.
 
 **What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics nothing there moves: a change waits until it leaves, or has lain still for half a minute. With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.

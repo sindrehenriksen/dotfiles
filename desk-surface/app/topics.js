@@ -115,10 +115,16 @@
     const box = $('names');
     const more = $('names-more');
     more.hidden = true;
-    if (box.scrollWidth <= box.clientWidth + 1) return;
-    more.hidden = false;
+    more.hidden = box.scrollWidth <= box.clientWidth + 1;
     const { left, right } = box.getBoundingClientRect();
-    const n = [...box.children].filter((el) => el.getBoundingClientRect().left < left - 2 || el.getBoundingClientRect().right > right + 2).length;
+    let n = 0;
+    // One cut by the edge would be a number with no name.
+    for (const el of box.children) {
+      const { left: from, right: to } = el.getBoundingClientRect();
+      const out = !more.hidden && (from < left - 2 || to > right + 2);
+      el.classList.toggle('out', out);
+      n += out;
+    }
     more.textContent = `+${n}`;
     more.dataset.tip = `${n} more: click to scroll there`;
   }
@@ -151,7 +157,7 @@
   }
   function askTip({ card, place }) {
     const a = says.asked(card);
-    return `${[a.title, a.words, a.code].filter(Boolean).join('\n')}\nClick puts it on the stage${keyOf(place) ? `, as ${keyOf(place)} does` : ''}`;
+    return `${[a.title, a.words, a.code].filter(Boolean).join('\n')}\n${card.since ? `Since ${hhmm(card.since)}. ` : ''}Click puts it on the stage${keyOf(place) ? `, as ${keyOf(place)} does` : ''}`;
   }
   function bar(x, short = false) {
     const { id, place, card } = x;
@@ -190,17 +196,20 @@
     box.style.top = low ? '' : `${over}px`;
   }
 
-  // Where a part lives: its session's number, as in the line on top, else the
-  // place's own mark, which opens the link where there is one.
+  // Where a part lives: its session's number, as in the line on top, and the
+  // mark of the place its link opens; with no link, its place's mark where it
+  // has no session here.
   function where(r, list) {
     const run = r.session ? lib.runs(r.session, list) : null;
     const at = run?.id != null ? d.slots.indexOf(run.id) : -1;
-    if (at >= 0) return `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
+    const here = at < 0 ? '' : `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
+    const link = lib.href(r.link);
+    if (here && !link) return here;
+    const away = !here && link && r.session ? `<span class="at" data-tip="${esc(`${r.session}, not in the desk`)}">${ICONS.session}<span class="sr">${esc(r.session)}</span></span>` : '';
     const source = lib.source(r);
     if (!source) return '';
     const icon = ICONS[source.kind] ? `${ICONS[source.kind]}<span class="sr">${esc(source.name)}</span>` : `<span class="from">${esc(source.name)}</span>`;
-    const link = lib.href(r.link);
-    return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>` : `<span class="at" data-tip="${esc(source.name)}">${icon}</span>`;
+    return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>${here || away}` : `<span class="at" data-tip="${esc(source.name)}">${icon}</span>`;
   }
 
   // A part's words: a click opens its link, or stages its session where there
@@ -235,7 +244,7 @@
         const parts = t.rest.filter((r) => r.state === state);
         if (!parts.length) return '';
         const part = (r) => {
-          const waits = state === 'waiting' && r.waitsFor ? ` <span class="dim">${esc(r.waitsFor)}</span>` : '';
+          const waits = state === 'waiting' && r.waitsFor ? ` <span class="dim">· ${esc(r.waitsFor)}</span>` : '';
           return `<div class="p">${what(r, list, `${esc(r.title)}${waits}${stopped(r, list)}${path(r)}`)}${where(r, list)}</div>`;
         };
         return `<div class="grp"><div class="dim">${words}</div><div>${parts.map(part).join('')}</div></div>`;
@@ -289,7 +298,7 @@
     const today = new Date(age.at).toDateString() === new Date(now).toDateString();
     const when = `${today ? '' : `${lib.dateWords(age.at)} `}${hhmm(age.at)}`;
     const asOf = `${age.said === 'file' ? 'as of' : 'file changed'} ${when}`;
-    const written = `<span class="when${age.old ? ' old' : ' dim'}">${esc(age.old ? `Old: ${asOf}, ${lib.agoWords(now - age.at)}` : asOf)}</span>`;
+    const written = `<span class="asof${age.old ? ' old' : ' dim'}">${esc(age.old ? `Old: ${asOf}, ${lib.agoWords(now - age.at)}` : asOf)}</span>`;
     const notes = [];
     if (error) notes.push(`<div class="problem">The file can't be read now: ${esc(error)}. These are from ${esc(when)}.</div>`);
     if (data.problems.length) notes.push(`<div class="problem" data-tip="${esc(data.problems.join('\n'))}">${lib.cantUse(data.problems.length)}</div>`);
@@ -319,6 +328,8 @@
   // Drawn anew when what it says changes, with what was at the list's top
   // kept there, so neither a changed file nor a question moves what is being
   // read. `own`: the owner's own press, in the list, which waits for nothing.
+  // `panelShown`: what is drawn, the part over the list and the list apart,
+  // since such a press draws the list alone.
   let panelShown = null;
   const WHOLE = 2;
   function drawPanel(own) {
@@ -326,13 +337,13 @@
     const { bars } = askers(Infinity);
     const { top, list } = panelHtml(bars.length);
     const asks = bars.map((x, i) => bar(x, i >= WHOLE)).join('');
-    const html = `${top}${asks}${list}`;
+    const head = `${top}${asks}`;
     clearTimeout(letGo);
-    if (html === panelShown) return;
+    // One answered meanwhile fades and keeps its room, until it asks again.
+    for (const el of $('topics-asks').children) el.classList.toggle('done', !bars.some((x) => x.id === el.dataset.id));
+    if (head === panelShown?.head && list === panelShown.list) return;
     const held = panelShown != null && pointed();
     if (held) letGo = setTimeout(() => drawPanel(false), pointerAt + HOLD_MS - Date.now() + 50);
-    // One answered meanwhile fades and keeps its room.
-    if (held) for (const el of $('topics-asks').children) el.classList.toggle('done', !bars.some((x) => x.id === el.dataset.id));
     if (held && !own) return;
     const box = $('topics-scroll');
     const edge = box.getBoundingClientRect().top;
@@ -340,10 +351,10 @@
     const was = anchor && { key: anchor.dataset.key, y: anchor.getBoundingClientRect().top };
     const focus = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     if (!held) {
-      panelShown = html;
       put('topics-top', top);
       if (put('topics-asks', asks)) markCut($('topics-asks'));
     }
+    panelShown = { head: held ? panelShown.head : head, list };
     box.innerHTML = list;
     const same = was && box.querySelector(`[data-key="${CSS.escape(was.key)}"]`);
     if (same) box.scrollTop += same.getBoundingClientRect().top - was.y;
@@ -354,10 +365,10 @@
   // How many topics lie under the panel's lower edge.
   function countMore() {
     const box = $('topics-scroll');
-    const under = box.scrollHeight - box.scrollTop - box.clientHeight > 2;
+    // Shown or not first: the button takes its height from the list.
+    $('topics-more').hidden = !(box.scrollHeight - box.scrollTop - box.clientHeight > 2);
     const end = box.getBoundingClientRect().bottom;
     const n = [...box.querySelectorAll('[data-row]')].filter((el) => el.getBoundingClientRect().top + 12 > end).length;
-    $('topics-more').hidden = !under;
     $('topics-more').textContent = n ? `+${n} more below` : 'More below';
   }
   $('topics-scroll').addEventListener('scroll', countMore);

@@ -24,6 +24,7 @@ body.topics #line { flex: none; position: relative; display: flex; align-items: 
 #line .s .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #line .s.short, #line .s:has(.dropped-mark) { flex-shrink: 0; min-width: 0; }
 #line .s:has(.draft-mark) { min-width: 102px; }
+#line .s.out { opacity: 0; }
 #line .s.on { color: var(--fg); font-weight: 600; flex-shrink: 0; max-width: 240px; }
 #line .s.on .sl { background: var(--stage); color: #000; }
 #line .s.beside .sl { outline: 2px solid var(--stage); }
@@ -48,7 +49,7 @@ body.topics #line { flex: none; position: relative; display: flex; align-items: 
 main.topics { padding-top: 7px; position: relative; }
 main.topics #stage-wrap { grid-row: 1 / -1; position: relative; }
 main.topics #stage-head { display: none; }
-main.topics #topics { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; position: relative; background: var(--card); border-radius: 7px; }
+main.topics #topics { display: flex; flex-direction: column; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; overflow: hidden; container: topics / inline-size; position: relative; background: var(--card); border-radius: 7px; }
 main.topics.no-tiles #topics { grid-row: 1 / -1; }
 main.topics #tiles { grid-column: 2; grid-row: 2; }
 /* The charts alone: the rest is in the bottom line. */
@@ -88,6 +89,7 @@ button.bar { cursor: pointer; }
 #topics-asks:not(:empty) { border-top: 1px solid var(--ask); }
 #topics-asks .what { -webkit-line-clamp: 6; }
 #topics-asks .short .what { display: block; white-space: nowrap; text-overflow: ellipsis; }
+@container topics (max-width: 420px) { #topics-asks .since { display: none; } }
 #topics-asks .short code { white-space: nowrap; }
 #topics-asks .short .cut { display: none; }
 #topics-asks .done > * { opacity: 0.45; }
@@ -99,7 +101,7 @@ button.bar { cursor: pointer; }
 #topics-more[hidden] { display: none; }
 #topics .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0 5px; }
 #topics .head .you { color: var(--ask); font-size: 14px; white-space: nowrap; }
-#topics .head .when { font-size: 12px; text-align: right; }
+#topics .head .asof { font-size: 12px; text-align: right; }
 #topics .head .old { color: var(--ask); }
 #topics .problem { flex: none; margin: 0 0 6px; padding: 4px 10px; border-left: 3px solid var(--stopped); border-radius: 4px; background: #3a2422; overflow-wrap: anywhere; }
 #topics .empty { margin: 40px 0 0; text-align: center; overflow-wrap: anywhere; }
@@ -119,7 +121,7 @@ button.bar { cursor: pointer; }
 #topics .at .sl { line-height: 17px; }
 #topics .from { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .due { color: var(--ask); font-weight: 600; white-space: nowrap; }
-.adv { color: var(--dim); white-space: nowrap; }
+.adv { display: inline-block; vertical-align: bottom; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); white-space: nowrap; }
 #topics .said { display: block; color: var(--dim); }
 #topics .stopped { color: var(--down); font-size: 12px; }
 #topics .path { color: var(--dim); font: 12px var(--font); }
@@ -127,8 +129,7 @@ button.bar { cursor: pointer; }
 /* What needs nothing from the owner: names, and a mark for each part. */
 #topics .quiet { flex: 1 0 auto; margin: 0 -12px; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #1d2126; font-size: 12px; }
 #topics .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 4px; color: var(--dim); }
-#topics .legend i { margin-right: 6px; }
-#topics .legend i.waiting { margin: 1px 7px 1px 1px; }
+#topics .legend span { display: flex; align-items: center; gap: 6px; }
 #topics .names { display: grid; column-gap: 18px; color: var(--soft); }
 #topics .qt { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; white-space: nowrap; }
 #topics .qt > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -140,8 +141,9 @@ button.bar { cursor: pointer; }
 #topics .opened .dim { color: #9aa0a7; }
 #topics .grp { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 10px; padding-top: 6px; line-height: 19px; font-size: 13px; }
 #topics .grp > .dim { padding-top: 4px; font-size: 12px; line-height: 16px; }
-#topics .p { display: flex; justify-content: space-between; gap: 10px; }
-#topics .p .what { min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
+#topics .p { display: flex; gap: 10px; }
+#topics .at + .at { margin-left: -6px; }
+#topics .p .what { flex: 1; min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
 #topics .row > div > .grp { margin-left: 21px; }
 
 /* The big screen: a topic's name beside its questions, advice whole. */
@@ -159,7 +161,7 @@ main.topics.wide #topics .qt { min-height: 28px; }
 
 #topics i, .legend i { flex: none; display: inline-block; }
 #topics i.you { width: 11px; height: 11px; border-radius: 3px; background: var(--ask); }
-#topics i.moving { width: 7px; height: 7px; border: 1.5px solid var(--soft); border-radius: 50%; }
+#topics i.moving { width: 6px; height: 8px; margin: 0 0.5px; background: var(--soft); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 #topics i.waiting { width: 6px; height: 6px; margin: 1px; background: #6d747c; transform: rotate(45deg); }
 #topics i.still { width: 7px; height: 2px; background: var(--down); }
 

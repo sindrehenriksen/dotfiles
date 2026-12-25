@@ -687,7 +687,8 @@ export function apply(d, a) {
       case 'view': {
         const view = was.view === 'topics' ? 'cards' : 'topics';
         const { fromCard, ...rest } = was;
-        if (view === 'cards') return fromCard && was.typing == null && was.slots.includes(fromCard.stage) ? { ...rest, view, stage: fromCard.stage, typing: fromCard.card } : { ...rest, view };
+        const back = fromCard && was.typing == null && was.stage === fromCard.card && was.slots.includes(fromCard.stage) && secondOf(was) !== fromCard.stage;
+        if (view === 'cards') return back ? { ...rest, view, stage: fromCard.stage, typing: fromCard.card } : { ...rest, view };
         // The terminal typed into keeps the typing: in its card, where the
         // topics view shows that, else on the stage.
         if (was.typing == null || was.typing === secondOf(was) || was.reviewing?.includes(was.typing)) return { ...rest, view };

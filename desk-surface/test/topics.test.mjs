@@ -68,10 +68,10 @@ test('the panel lists the topics for the owner, soonest first, then those that m
   assert.deepEqual(quiet.map((t) => t.name), ['Splicing', 'Paint', 'Sails']);
 });
 
-test('short of room, only advice that is a yes or a no, whole where it is short', () => {
+test('short of room, only advice that is a yes or a no, with its condition', () => {
   const short = (advice) => shortAdvice({ advice });
   assert.equal(short('Yes, for a year.'), 'Advice: yes, for a year');
-  assert.equal(short('No. It costs more than the boat is worth.'), 'Advice: no');
+  assert.equal(short('Yes, after a green trial of the new pump in the yard'), 'Advice: yes, after a green trial of the new pump in the yard');
   assert.equal(short('Ask the harbour office first'), null);
   assert.equal(short('Yesterday’s price'), null);
   assert.equal(short(undefined), null);
