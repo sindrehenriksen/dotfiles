@@ -369,3 +369,67 @@ test('nameFromScreen: a name cut to fit is not a new name; a different one is', 
   assert.equal(nameFromScreen('ferry-plan', 'harbour-work'), 'ferry-plan');
   assert.equal(nameFromScreen('ferry…', null), 'ferry…');
 });
+
+// A long title fills the border over the prompt box and under a dialog,
+// leaving few ─ before it, or one space. The title-* fixtures are captures.
+test('a long title: the box and the dialogs under it are read', () => {
+  const idle = classify(fixture('title-long-idle-120'));
+  assert.deepEqual([idle.state, idle.vim, idle.box.empty], ['idle', 'INSERT', true], idle.reason);
+  assert.equal(classify(fixture('title-long-draft-58')).box.text, 'half typed text that goes on past the edge');
+  assert.equal(classify(fixture('title-long-permission-58')).state, 'permission');
+  assert.equal(classify(fixture('title-long-question-120')).state, 'choice');
+});
+
+// title-long-idle-120 with its box at another width and with another top border.
+const longBox = (width, top, changes = {}) => {
+  const rows = { 35: top, 37: '─'.repeat(width), ...changes.rows };
+  return { ...edit('title-long-idle-120', { ...changes, rows }), cols: width };
+};
+const TITLE = 'Urgent: hold all outward steps in the harbour project until the tide table is checked';
+const titled = (width, lead, title = TITLE.repeat(3)) => {
+  const head = `${'─'.repeat(lead)} `;
+  return `${head}${title.slice(0, width - head.length - 3)}… ─`;
+};
+
+test('a long title: however few ─ are left, at any width, whole or with wide characters', () => {
+  for (const [width, top] of [...[1, 2, 9].flatMap((lead) => [60, 220].map((w) => [w, titled(w, lead)])), [120, `── ${'x'.repeat(115)} ─`], [118, `─ ${'港'.repeat(56)}… ─`]]) {
+    const c = classify(longBox(width, top));
+    assert.equal(c.state, 'idle', `${top}: ${c.reason}`);
+  }
+});
+
+test('a long title: a running turn, a reply and the card work as with a short one', () => {
+  const idle = fixture('title-long-idle-120');
+  assert.equal(classify(edit('title-long-idle-120', { rows: { 33: '✢ Propagating… (3s · thinking)' } })).state, 'working');
+  assert.equal(plan('reply', { text: 'yes' }, idle).ok, true);
+  assert.equal(card(idle).name, idle.lines[35].slice(1, -2));
+});
+
+test('a long title: without a vim mode, or with the cursor outside, the refusal says so', () => {
+  const noVim = edit('title-long-idle-120', { rows: { 38: '  w1 | haiku' } });
+  assert.deepEqual([classify(noVim).state, classify(noVim).vim], ['idle', null]);
+  assert.match(plan('reply', { text: 'yes' }, noVim).reason, /\[I\]\/\[N\]/);
+  const outside = edit('title-long-idle-120', { cursor: { x: 2, y: 30 } });
+  assert.match(classify(outside).reason, /cursor outside/);
+  assert.match(plan('reply', { text: 'yes' }, outside).reason, /cursor outside/);
+});
+
+test('a row ending in ─ is no border without the shape of one', () => {
+  const top = titled(120, 1);
+  const not = (screen, why) => assert.equal(classify(screen).state, 'other', why);
+  not(longBox(120, '─ src/tide.js ─'), 'shorter than the box');
+  not(longBox(120, `⏺ ${'some text '.repeat(12).slice(0, 114)}… ─`), 'a message of Claude Code');
+  not(longBox(120, `| a | b | ${'c '.repeat(60).slice(0, 106)}… ─`), 'a row of a table');
+  not(longBox(120, top.replace(/^─ /, '❯ ')), 'a message of the user');
+  not(longBox(120, top.replace(/^─ /, '  ')), 'a row of a draft');
+  not(longBox(120, top, { rows: { 36: 'plain output' } }), 'no prompt character');
+  not(longBox(120, top, { rows: { 37: '' } }), 'no bottom border');
+});
+
+test('a long title: a draft cut at its top is not read as a box', () => {
+  // The row above, a message quoting a border, must not stand in for the top.
+  const cut = longBox(120, `${'─'.repeat(50)} ↑ 3 more ${'─'.repeat(60)}`, { rows: { 32: titled(120, 1), 33: '❯ an earlier message', 34: '  more of it', 36: '  the draft goes on' } });
+  assert.equal(classify(cut).cut, true);
+  // Nor is the cut border itself one, narrow enough to look like a title.
+  assert.equal(classify(longBox(15, '─── ↑ 3 more ─', { rows: { 36: '❯ text' }, cursor: { x: 6, y: 36 } })).cut, true);
+});

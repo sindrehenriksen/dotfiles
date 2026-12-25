@@ -16,6 +16,12 @@ const BORDER = /^─{10,}(?: .+ ─)?$/;
 const PURE_BORDER = /^─{10,}$/;
 // The border of a box holding more rows than it shows (about fifteen).
 const CUT_BORDER = /^─+ [↑↓] \d+ more ─+$/;
+// The session's title is written into the border over the prompt box and
+// under a dialog. A long one leaves under ten ─ before it, or one space
+// alone (titled).
+const TITLED = /^(?:─{1,9} | )[^ ❯─].* ─$/;
+// Characters two cells wide, as far as a title holds them.
+const WIDE = /[\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF00-\uFF60]/gu;
 const OPTION = /^ {0,2}(❯)? *(\d+)\. (.+)$/;
 // The owner's status line puts the vim mode letter first, in brackets.
 const VIM = /^ {0,4}\[([INV])\](?: |$)/;
@@ -35,6 +41,15 @@ function lastNonEmpty(lines) {
   return -1;
 }
 
+// A border that is mostly title. Such a row looks like text, so it counts
+// only when it takes the box's whole width.
+function titled(row, width) {
+  return TITLED.test(row) && !CUT_BORDER.test(row) && [...row].length + (row.match(WIDE)?.length ?? 0) >= width - 2;
+}
+
+// The box pads the "❯" with a no-break space once it holds text.
+const PROMPT = /^❯(?:[ \u00a0]|$)/;
+
 // The prompt box: a border, one or more rows starting with "❯ " then "  ",
 // and a plain border; below it only the status rows. The cursor must be
 // inside it. Returns null when the screen does not have exactly that shape.
@@ -50,14 +65,13 @@ function readBox(screen) {
   if (bottom < 2 || !PURE_BORDER.test(lines[bottom])) return null;
   let top = -1;
   for (let y = bottom - 1; y >= 0; y--) {
-    if (BORDER.test(lines[y])) {
+    if (BORDER.test(lines[y]) || titled(lines[y], lines[bottom].length)) {
       top = y;
       break;
     }
   }
   if (top < 0 || bottom - top < 2) return null;
-  // The box pads the "❯" with a no-break space once it holds text.
-  if (!/^❯(?:[  ]|$)/.test(lines[top + 1])) return null;
+  if (!PROMPT.test(lines[top + 1])) return null;
   for (let y = top + 2; y < bottom; y++) if (!/^[  ]{2}|^$/.test(lines[y])) return null;
   const inside = cursor.y > top && cursor.y < bottom;
   const rows = [];
@@ -98,7 +112,7 @@ function readVim(statusRows) {
 function readDialog(screen) {
   const { lines, cursor } = screen;
   const last = lastNonEmpty(lines);
-  if (last < 3 || !BORDER.test(lines[last])) return null;
+  if (last < 3 || !(BORDER.test(lines[last]) || titled(lines[last], screen.cols ?? Infinity))) return null;
   let y = last - 1;
   while (y >= 0 && !lines[y].trim()) y--;
   const hint = lines[y]?.trim() ?? '';
@@ -230,7 +244,7 @@ export function card(screen, tailRows = 8) {
   else now = c.reason;
 
   return {
-    name: sessionName(lines),
+    name: sessionName(lines, screen.cols),
     state: c.state,
     needsYou: c.state === 'permission' || c.state === 'choice',
     now,
@@ -263,10 +277,13 @@ const NAMED_BORDER = /^─{10,} (.+) ─$/;
 const MESSAGE = /^⏺ (.+)$/;
 const TOOL_CALL = /^[\w:.-]+\(/;
 
-function sessionName(lines) {
+function sessionName(lines, cols = Infinity) {
+  const last = lastNonEmpty(lines);
   for (let y = lines.length - 1; y >= 0; y--) {
     const m = NAMED_BORDER.exec(lines[y]);
     if (m) return m[1];
+    // A long title's row, over the prompt box or under a dialog.
+    if (titled(lines[y], cols) && (y === last || PROMPT.test(lines[y + 1] ?? ''))) return lines[y].replace(/^─* ?/, '').replace(/ ─$/, '');
   }
   return null;
 }
