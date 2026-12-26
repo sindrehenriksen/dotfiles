@@ -31,7 +31,9 @@ Publication forces it a second way, which is why the tier appears even with no
 employer and no team in sight. This repo is public, so a portfolio's own names,
 hosts and account registry cannot go in it however personal they are — and the
 product repos are each too narrow to hold what spans them. A private repo above
-them is again the only home.
+them is again the only home. Private notes about this setup itself go there
+too, in the bridging repo whose session looks after it, and get a repo of their
+own only once they outgrow that.
 
 The rule that falls out: **generic mechanism public, specific content private.**
 The public tier describes a shape; the private tier fills it with names, paths
