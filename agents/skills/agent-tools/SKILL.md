@@ -1,0 +1,104 @@
+---
+name: agent-tools
+description: 'Designing and testing an MCP server, or other tools that agents outside our control use: descriptions, answers, refusals, what reaches which client, intent and feedback, access rules, the test layers. USE FOR: building, changing, reviewing or testing an MCP server, a connector or its tool texts. DO NOT USE FOR: using or installing an MCP server, prompts for a model we run ourselves, API reference for a model vendor (claude-api).'
+---
+
+# Tools for other people's agents
+
+**Expect these rules to change,** the test numbers included. Facts about
+clients and standards were read on 26 December 2026. Check them again after
+about three months. Most measurements are one author's, in one domain, mostly
+on Claude models. Tags such as (Q16) point to
+[references/evidence.md](references/evidence.md). Read it before choosing an
+answer's format or a standard, supporting a client, adding intent or feedback,
+or listing in a directory.
+
+**A new learning** goes in the evidence file with its source, date and
+whether it was measured. Change the rule here only if it changes what to do.
+Product-specific findings go in that product's docs.
+
+## Descriptions
+
+- **Say when to use the tool and what it doesn't have.** Options without a
+  line on when to pick them were seldom picked (Q26b).
+- **Keep them short.** Shorter schemas saved about a fifth of the tokens with
+  no loss (Q25).
+- **Under 4,096 characters, input schema under 5,000,** held by a test. Past
+  that, some clients cut the text or drop every parameter description.
+- **Nothing important only in the server instructions.** Some clients never
+  pass them on. Put what matters most in the first 512 characters.
+- **A guide tool is for something large and rare, worded as required.** A
+  small model followed an optional pointer 0 times of 10, a required one 10
+  of 10 (Q8, Q8b).
+
+## Answers and refusals
+
+- **What is needed to read an answer comes with it.** One line of 181
+  characters there did as well as a block of 5,020, and better than the same
+  text in the description (Q14). A rule alone gave 2 of 20 right; with the
+  data it needed, 15 of 20 (Q16).
+- **The server works out figures and gives the unit.** Models left to do it
+  got 2 of 60 right, against 20 of 20 (L1).
+- **Missing data is said to be missing,** never returned as zero.
+- **A refusal says how to put the call right** (10 of 10, Q22c).
+- **Answer in text.** Some clients show the model only the structured copy
+  when there is one, so a partial copy hides the rest.
+- **Check guidance like code.** A wrong line is worse than none. Correcting a
+  plausible but misleading one took a case from 0 to 59 of 60 (BT).
+
+## Access is enforced below the model
+
+A model can be talked into any call.
+
+- The server acts with the person's own token, holds no key that reaches
+  further, and no tool takes a user id.
+- Put access rules in the database where practical, so they hold when our
+  code has a fault.
+- A read-only mark on a tool stops nobody. The server or database refuses the
+  write.
+- A tool hidden from an account is also refused for it, since a client may
+  hold an old or shared list.
+- Text written by others comes back in named fields, marked as quoted data.
+  That lowers the risk of planted instructions but doesn't remove it.
+
+## Intent, conversation and feedback
+
+Intent and feedback are vendor habits, outside the specification.
+
+- **Intent** is one optional short free text. It shows patterns, such as a
+  missing tool. Whether the reasons are true is unmeasured.
+- **Conversation id:** the client's own if it sends one, otherwise one the
+  server makes and the model passes back. A missing one never stops a call.
+- **Feedback** is its own tool with one required text, sent after the person
+  says yes. Don't count on agents using it unasked.
+- **Collect little.** Directories restrict conversation data and intent
+  fields, so read their rules before asking for a listing.
+
+## Testing
+
+| Layer | When | What |
+|---|---|---|
+| 1. No model | Every change | Another person's data can't be reached, whatever a call asks for. Then lengths, schemas, that no rule sits only in the server instructions, and what each kind of account sees and stores |
+| 2. Model matrix | A text the model reads changes, or a new model comes out | Old texts against new on made-up data: a fixed set of 5 to 10 questions, about 10 runs each, on a small, a middle and a large model. Graded by rule where the answer is a figure or a tool choice |
+| 3. The real client | Before it is named as supported, and when it changes | Sign-in, what reaches the model, a question of each kind, a refusal, feedback |
+
+Layer 2 includes conversations where a later question builds on an earlier
+answer. A few long ones, run seldom, mix in unrelated talk, calls to unrelated
+tools and gradual shifts of topic, to check that our tools are used when
+relevant and left alone otherwise. Keeping a very long conversation in shape
+is their agent's job.
+
+At ten runs, a gap under four is noise. Count calls from the server's log.
+
+What to accept depends on the kind of failure:
+
+- **Not up to the model:** reaching another person's data.
+- **Never, on any model:** a change nobody asked for, feedback sent without
+  a yes.
+- **Rare on every model:** an invented or recalculated figure, missing data
+  told as zero.
+- **May be worse on a small model:** the shortest way to the answer, the
+  number of calls, a good reason in the intent field.
+
+When the small model fails, look first for something missing in a description
+or an answer, which was the cause of most failures in the tests cited.

@@ -1,0 +1,134 @@
+# Evidence, clients and standards
+
+Read on 26 December 2026 unless another date is given. "Measured" is the
+source's own test, "practice" is what someone does or recommends, and
+"inferred" is a conclusion drawn here.
+
+## What reaches the model
+
+Measured by Golverdingen on 17 November 2026, mostly two runs per client
+(HD2).
+
+| Client | Tool description | Server instructions | Answer |
+|---|---|---|---|
+| Claude Code | 4,096 characters, 16,384 through tool search | 4,096 | only the structured copy, when there is one |
+| Claude on the web | 16,384 | 4,096, after the first call | text |
+| ChatGPT | whole | 512 | text and structured; in Chat, only structured when the tool has an output schema |
+| Codex | whole | whole | text and structured |
+| Mistral | whole | none | only the structured copy, when there is one |
+
+- Codex and ChatGPT's Work mode drop every parameter description when a
+  tool's input schema passes 5,000 characters.
+- On 21 December only 2 of 9 new Claude chats on the web had the
+  instructions from the start (HD4, still open).
+- Resources and skills served by a server weren't measured.
+
+## Measurements behind the rules
+
+Golverdingen's, by the tags in his
+[evidence file](https://github.com/DaveGold/mcp-metadata-demo/blob/main/.claude/skills/rich-domain-mcp-server/references/evidence.md),
+which holds the runs. By his count a gap under four in ten runs is noise,
+and four to seven shows only the direction.
+
+| Tag | Result |
+|---|---|
+| Q14 | How to read a figure, given with the answer: one line of 181 characters 20 of 20, a block of 5,020 also 20 of 20. Given only in the description: 8 of 20 (small model) |
+| Q25 | Shorter schemas: about a fifth fewer tokens, no loss |
+| Q8, Q8b | Optional pointer to guidance: small model 0 of 10, larger 10 of 10. Worded as required: small model 10 of 10 |
+| Q16 | A rule alone: 2 of 20. With the data it needed: 15 of 20 |
+| Q26b | Options in an input schema, small model: without a line on when to pick them 0 to 3 of 10, with it 6 to 10 of 10 |
+| L1 | Figure worked out by the server: 20 of 20. Otherwise: 2 of 60 |
+| Q22c | A refusal that names the fix: 10 of 10 ended right |
+| BT | One sentence correcting misleading guidance: 0 to 59 of 60 |
+
+Practice: Notion words its pointer to guidance as required.
+
+## Intent, conversation and feedback
+
+No proposal to add intent or feedback to the specification was found.
+
+**Why the agent calls**
+
+- Usually one short free text. Ramp requires it. Sanity's is optional and is
+  filled in on 88% of calls. Golverdingen's is optional (`queryIntent`).
+  PostHog adds one called `context`. Snowplow uses fixed labels as well.
+- Ramp reads the same phrase over and over as a tool that is missing. At
+  Golverdingen's company it showed that about 23% of calls to one tool
+  wanted the whole record.
+- Fixed labels hold no private text and are easy to count, but only find
+  what someone thought of beforehand. Free text can be sorted into labels
+  later; the reverse isn't possible.
+- Nobody was found to have measured whether the reasons are true.
+
+**Which conversation**
+
+- Since the protocol dropped its own sessions in July 2026, the specification
+  points to an id the server makes and the model passes back as an ordinary
+  argument.
+- PostHog's documentation says ChatGPT, Claude and Cursor send a
+  conversation id of their own, and that most Claude Code calls don't. Not
+  checked against a real request.
+- `traceparent` is reserved for tracing. Nothing was found on whether Claude
+  sends it.
+
+**Feedback**
+
+- Ramp and Sanity let the agent report by itself when it is stuck.
+  Golverdingen finds that agents almost never do so unasked, even when each
+  answer invites it, and that people decide to.
+
+**What the directories allow**
+
+- Anthropic: "Software must not collect extraneous conversation data, even
+  for logging purposes." OpenAI allows a short intent field only where it
+  makes the tool work better. PostHog advises turning intent and
+  conversation id off before a listing review, without naming a case that
+  was turned down.
+- The rules cover what is listed. A connector someone adds by its address
+  isn't reviewed.
+
+## Standards
+
+**In use or usable now:** MCP itself; its sign-in, with protected resource
+metadata and the resource parameter; client registration by metadata
+document, with self-registration kept while the sign-in service has only
+that; tool annotations; MCP Apps, with text as fallback. A tool list may
+differ per account if it is marked private; whether every client respects
+that isn't known.
+
+**To watch:** skills served over MCP (beta), which could carry detail on
+demand; server cards and the registry; Claude's move to the July revision;
+whether personal ChatGPT plans can add a connector by address; tasks;
+OpenTelemetry's names for MCP.
+
+**Not needed until something changes** (the triggers are inferred):
+
+| Standard | What it is for | When it becomes relevant |
+|---|---|---|
+| A2A | An agent hands a whole task to another agent, which may take time and ask back | The product has an agent of its own that does more than its tools can, and people's agents can call A2A agents. Riker expects this pattern |
+| WebMCP | A web page offers tools to an agent in the browser, where the person is already signed in | It leaves preview and Safari has it, or people start having browser agents use the pages |
+| Web Bot Auth | A bot proves who it is to a site | Sites refuse a product's fetching but would let a known reader in, or agent traffic to its pages is worth telling apart |
+| llms.txt | A site's summary for models | An agent worth supporting documents that it reads the file |
+| Enterprise sign-in extensions | A company manages its people's connections | A company asks to use the product |
+
+## Sources
+
+- **David Golverdingen**, ["Your MCP server is an agent interface. Design it
+  as one."](https://ndc-ai.com/agenda/your-mcp-server-is-an-agent-interface-design-it-as-one),
+  NDC AI Oslo, 9 December 2026, with
+  [mcp-metadata-demo](https://github.com/DaveGold/mcp-metadata-demo) (MIT):
+  one server in a thin, a rich and a best version, with the test runs.
+- **Teddy Riker, Ramp**, ["Designing for Agents"](https://x.com/teddy_riker/status/2047312986696454584),
+  23 April 2026: a required reason on every call, a feedback tool, and asking
+  the agent for the context only it has.
+- **Sanity**, [feedback from agents](https://www.sanity.io/blog/how-to-get-product-feedback-from-agents),
+  built after Riker's post.
+- **PostHog**, [intent](https://posthog.com/docs/mcp-analytics/intent),
+  [conversation ids](https://posthog.com/docs/mcp-analytics/conversation-id)
+  and [directory review](https://posthog.com/docs/mcp-analytics/directory-review).
+- **Snowplow**, [agent self-tracking](https://snowplow.io/blog/introducing-agent-self-tracking):
+  what the user did, what the agent did, what the agent thought.
+- **The specification**, [revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog),
+  and the rules for listing a connector from
+  [Anthropic](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy)
+  and [OpenAI](https://developers.openai.com/apps-sdk/guides/security-privacy).
