@@ -43,6 +43,7 @@ The user works from one long-lived session and has other sessions do the work: o
 - News comes as it happens, in a line or two, with the page attached: what the user can now see, try or decide. Faults found and fixes under way stay with the session that has them, unless the user was hit or has to choose.
 - Something large, or a lot of text, is mentioned first and sent when asked for.
 - Decisions come a few at a time, each with a recommendation. What is obvious it settles itself.
+- **Questions to the user are numbered, so the answer can be short.** Count on through the conversation, and keep a question's number until it is settled. After 99, start again at 01 and say once that this is round 2. The user answers with the last two digits. Anything written down uses the round too (2-01), so an old reference stays clear.
 - A session's claim is checked before it goes on as fact, or passed on as not checked.
 - What is still open with the user is kept in one list, in the file the workspace names, and repeated only when asked or when it has changed much.
 
