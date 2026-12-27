@@ -98,6 +98,8 @@ A workspace may layer its own on top of both.
 
 Most of `~` (shell configs, tool settings, Claude config, skills) is symlinked from `~/dotfiles` via `install_symlinks.sh` — that repo is the source of truth, so check it first when looking up where something is configured. **`~/dotfiles` is a public repo**, so nothing work-internal goes in it: no internal hostnames or URLs, repo or project names, issue keys, infra names, or descriptions of internal process; work-specific config belongs in the private work repo. That matters most when editing it from *outside*, where its own `AGENTS.md` does not load.
 
+**Commits that arrive from the remote of a setup or config repo (this one, a workspace's own) are read when they arrive**, also when they only came along with a push or a rebase: read the diff, apply what it needs on this machine (here, as the `sync` skill's "Apply" says), and tell the owner in a line or two what came and what it changes here. A later sync sees the checkout as up to date and passes them by.
+
 **The exception is machine-local config, which is untracked on purpose** — `~/.shellrc.early` and `~/.gitconfig.local` are the hooks for it, so a setting that is true on this machine and false on the next goes there rather than in a tracked file. **Claude Code has no such hook at user level:** a `settings.local.json` beside the user `settings.json` is silently never read, so a machine- or repo-divergent permission rule belongs in a project's own `.claude/settings.local.json`. Which settings files are read, how they resolve across worktrees, and how a path in a permission rule is written (literal and absolute, no globs) are in `~/dotfiles/docs/overlays.md`.
 
 ## Searching
