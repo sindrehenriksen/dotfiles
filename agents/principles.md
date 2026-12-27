@@ -219,6 +219,29 @@ heading already says. Then fit the longest real content at the
 reader's own text size (check 20 px): whole figures wrap, no separator
 ends a line, and a 44 px tap target stays out of the line height.
 
+## The content starts high, and explains itself
+
+A screen is opened for its content (the chart, the list), so what stands
+above it is paid for on every visit. On a phone the content starts within
+the top third, counted from the top of the screen. Titles, status and
+filters share rows, and what is rarely changed goes behind one control.
+Marks beside the data don't shrink the data. Under it, a note stays only
+if the reader would misread the figure without it, now, with what is
+shown; how something is worked out goes behind a tap. Each round adds its
+own field and its own footnote, all of them reasonable, and one app's
+statistics page ended with its chart starting 43 % down and nine notes
+below. So every addition asks how the whole screen would be arranged if
+it were drawn today with the new part in it, and the answer may be that
+it stands well as it is. A finding that something is unclear is first
+answered by a clearer drawing or label, then by a sentence.
+
+## What is under the finger holds still
+
+Text that changes while someone drags, steps or picks keeps its size: the
+longest real value decides how many lines are set aside, and a missing
+one leaves its place empty. Otherwise one longer date wraps, and the
+chart moves under the finger that is reading it.
+
 ## Categorical colours are measured, not picked
 
 Colours that tell categories apart start from a tested palette

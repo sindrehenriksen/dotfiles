@@ -43,11 +43,16 @@ took a line from each of several rounds can be right line by line and
 unreadable as a whole. So give each screen a row: its text sizes, greys
 and other colors against the limits in `~/.agents/principles.md`, "A
 block of text says one thing first", what a first-time reader reads
-first, and what could go. Over a limit is a finding. Check that every
-figure on it agrees with the others: the same time in a field and in a
-sentence, a length on a button and in a list. Lay it beside the
-screens that lead to it and those showing the same data, and name each
-place it differs.
+first, where the content starts as a share of the screen's height and
+how many notes stand around it ("The content starts high, and explains
+itself"), and what could go. Over a limit is a finding, and so is
+anything that moves while you drag or step through values: go through
+enough of them to meet the longest. When something is unclear, suggest
+a clearer drawing or label before you suggest a sentence. Check
+that every figure on the screen agrees with the others: the same time in
+a field and in a sentence, a length on a button and in a list. Lay it
+beside the screens that lead to it and those showing the same data, and
+name each place it differs.
 
 **Report what you saw, with evidence.** Each finding comes with the
 screen, the steps that got there, a screenshot path, and what you
