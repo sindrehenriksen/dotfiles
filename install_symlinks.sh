@@ -46,6 +46,8 @@ link ~/dotfiles/agents/AGENTS.md ~/.claude/CLAUDE.md
 link ~/dotfiles/claude/settings.json ~/.claude/settings.json
 link ~/dotfiles/claude/statusline.sh ~/.claude/statusline.sh
 link ~/dotfiles/claude/keybindings.json ~/.claude/keybindings.json
+mkdir -p ~/.claude/agents
+link ~/dotfiles/claude/agents/flagged-work.md ~/.claude/agents/flagged-work.md
 # Claude Code work-account config dirs (shared config symlinked from personal).
 # ~/.claude-work is seat 1 and each ~/.claude-work-<n> another subscription's
 # seat; the tools that enumerate sessions treat them all as one account's
@@ -56,6 +58,8 @@ for seat in ~/.claude-work ~/.claude-work-2 ~/.claude-work-3; do
     link ~/dotfiles/claude/settings.json "$seat"/settings.json
     link ~/dotfiles/claude/keybindings.json "$seat"/keybindings.json
     link ~/.claude/plugins "$seat"/plugins
+    mkdir -p "$seat"/agents
+    link ~/dotfiles/claude/agents/flagged-work.md "$seat"/agents/flagged-work.md
     # Skills are the exception: each account owns its directory, so an overlay
     # repo's skills reach the one account it belongs to and no other. This used
     # to be one symlink to the personal directory, which promoted every

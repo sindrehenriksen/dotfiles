@@ -558,6 +558,7 @@
   "autoMemoryEnabled": false,
   "theme": "auto",
   "editorMode": "vim",
+  "switchModelsOnFlag": false,
   "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,
