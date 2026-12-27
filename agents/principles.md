@@ -10,6 +10,23 @@ but unnamed, since this repo is public and those projects aren't.
 The private workspaces hold the worked versions, and a workspace may
 add its own layer of principles on top of this one.
 
+## Choose by the end state, not by the work to get there
+
+When options differ, choose the one that leaves the best end state.
+The work of getting there decides the order and the plan, seldom the
+choice: with agents doing the building, "that is a big change" is
+rarely a reason on its own.
+
+The end state is everything we live with afterwards: what users
+experience, how easy the thing is to work on, how simple and safe it
+is, and what it costs to run. Weigh those costs together. A higher
+cloud bill is often cheaper than friction that slows every change or
+every user.
+
+Settling for less is fine when it is deliberate and there is a good
+reason. Write the reason down with the decision, so it can be looked
+at again when the reason no longer holds.
+
 ## Reasoning over conclusions in docs
 
 Decisions get logged with *why*, not just *what*. Whoever picks it
