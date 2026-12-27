@@ -56,6 +56,9 @@ A model can be talked into any call.
   code has a fault.
 - A read-only mark on a tool stops nobody. The server or database refuses the
   write.
+- Let the person choose, per kind of change, whether it is off, asked about or
+  made without asking. The server asks in the chat where the client can show
+  it, instead of trusting the model to. Changes are listed and can be undone.
 - A tool hidden from an account is also refused for it, since a client may
   hold an old or shared list.
 - Text written by others comes back in named fields, marked as quoted data.

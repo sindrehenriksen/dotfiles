@@ -87,6 +87,25 @@ No proposal to add intent or feedback to the specification was found.
 - The rules cover what is listed. A connector someone adds by its address
   isn't reviewed.
 
+## Approval in the chat
+
+Read on 27 December 2026. None of it is tried yet.
+
+- [Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)
+  lets a server ask the person during a call. An empty form asks for
+  approval only. The client gives the answer, so it doesn't rest on the
+  model.
+- [Claude shows it](https://claude.com/docs/connectors/building/elicitation.md)
+  on the web, on desktop and on the phone, only on revision 2026-07-28. Older
+  phone apps may not. Plan for about 90 seconds to answer, and check the
+  capability on every call. Whether ChatGPT shows it isn't stated.
+- Claude also has [a setting per tool](https://claude.com/docs/connectors):
+  always allow, needs approval or blocked. What a tool that writes starts as
+  isn't stated.
+- A card (MCP Apps) can have a button for a tool that is hidden from the
+  model, but only the client enforces that. To the server it looks like any
+  other call.
+
 ## Standards
 
 **In use or usable now:** MCP itself; its sign-in, with protected resource
@@ -97,7 +116,8 @@ differ per account if it is marked private; whether every client respects
 that isn't known.
 
 **To watch:** skills served over MCP (beta), which could carry detail on
-demand; server cards and the registry; Claude's move to the July revision;
+demand; server cards and the registry; how far Claude has
+moved to the July revision;
 whether personal ChatGPT plans can add a connector by address; tasks;
 OpenTelemetry's names for MCP.
 
