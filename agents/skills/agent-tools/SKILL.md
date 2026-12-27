@@ -43,6 +43,8 @@ Product-specific findings go in that product's docs.
 - **A refusal says how to put the call right** (10 of 10, Q22c).
 - **Answer in text.** Some clients show the model only the structured copy
   when there is one, so a partial copy hides the rest.
+- **Guidance on making something is general,** with the special case as an
+  example. It gives a good start, and the person's own wishes win over it.
 - **Check guidance like code.** A wrong line is worse than none. Correcting a
   plausible but misleading one took a case from 0 to 59 of 60 (BT).
 
@@ -59,6 +61,10 @@ A model can be talked into any call.
 - Let the person choose, per kind of change, whether it is off, asked about or
   made without asking. The server asks in the chat where the client can show
   it, instead of trusting the model to. Changes are listed and can be undone.
+- **What the person has let the agent read, the agent may use for whatever
+  they ask.** The texts don't ban topics or keep a list of things to leave
+  out. When something is to be shared, they have the agent say what in it is
+  personal, and the person decides.
 - A tool hidden from an account is also refused for it, since a client may
   hold an old or shared list.
 - Text written by others comes back in named fields, marked as quoted data.
