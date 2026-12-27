@@ -54,6 +54,11 @@ a field and in a sentence, a length on a button and in a list. Lay it
 beside the screens that lead to it and those showing the same data, and
 name each place it differs.
 
+**Look for what the product won't let the user do.** List each thing it
+refuses, hides or leaves out, and ask whether a user could reasonably
+want it. One without a reason by `~/.agents/principles.md`, "People
+decide over what is theirs", is a finding.
+
 **Report what you saw, with evidence.** Each finding comes with the
 screen, the steps that got there, a screenshot path, and what you
 expected instead. Rank by what a user would trip over first. A clean

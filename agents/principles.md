@@ -250,6 +250,19 @@ measured under normal and colour-blind vision, in light and dark, and
 held by a test. Related categories share a hue and differ clearly in
 lightness; past a few hues, a label carries identity and colour is a cue.
 
+## People decide over what is theirs
+
+What someone does with their own data, and how, is their choice. A limit
+on it needs a reason they would accept: it protects somebody else, the
+law or a contract asks for it, it can't be undone, or it costs us money.
+That someone might not want a thing is a reason to tell them or give them
+a setting, not to leave it out.
+
+So look twice at every "never", "can't" and "leaves out" in a design, a
+prompt or a test, and ask what happens if the person wants it. If nobody
+else is hurt, it becomes their choice. A limit that stays is named to the
+owner with its reason, before it is built.
+
 ## A user's "no" stays theirs to take back
 
 Anything a user turns off (a "don't show again", a stopped
