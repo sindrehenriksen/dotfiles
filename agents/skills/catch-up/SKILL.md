@@ -1,12 +1,12 @@
 ---
 name: catch-up
-description: 'The catch-up summary for a user returning to a long session after time away: what happened since their last message, what is needed of them (each ask with its reminder), what they already decided, calls made on their word, what is parked. USE FOR: "catch me up", "update on status", "what happened since my last message", "what do you need me for", "where are we", "remind me", "so I don''t have to scroll", the user returning after hours away. DO NOT USE FOR: the prompts that carry work across /compact (handoff), a final report at the end of a task, steering other sessions (central-session).'
+description: 'The catch-up summary for a user returning to a long session after time away: what happened since their last message, what is needed of them (each ask with its reminder), what they already decided, calls made on their word, what is parked. USE FOR: "catch me up", "update on status", "what happened since my last message", "what do you need me for", "where are we", "what''s open", "remind me", "so I don''t have to scroll", the user returning after hours away. DO NOT USE FOR: the prompts that carry work across /compact (handoff), a final report at the end of a task, steering other sessions (central-session).'
 allowed-tools: Read, Grep, Glob, Bash
 ---
 
 # Catch up
 
-The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the `session` skill, "Writing to the owner": outcomes before mechanics, plain words before identifiers, and what may be put as an ask at all. A user who only asks what is open gets the short list described there, not this summary. Where the workspace keeps a list of what waits on the user, section 3 is taken from it, and what the summary finds changed is put right there.
+The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the `session` skill, "Writing to the owner": outcomes before mechanics, plain words before identifiers, and what may be put as an ask at all. Where the workspace keeps a list of what waits on the user, section 3 is taken from it, and what the summary finds changed is put right there. A screen that shows that list adds only what the screen needs (order, colours, what opens in place); what an item says is decided here.
 
 ## Gather first, then write
 
@@ -26,6 +26,8 @@ One screen if possible. Tables only for enumerable facts (PR, state, what is nex
 4. **Decisions you made, for reference**: settled; listed so they are not re-litigated.
 5. **Calls I made on your word**: each with its reason, so the user can overrule.
 6. **Parked, no action needed now**: one line each.
+
+**The short form, for "what's open?"**: sections 3 and 5 only, everything at once. Each item gets a sentence or two of context, what it holds up and the recommendation, also what was settled without the user, since they can only overrule what they can follow.
 
 Drop any section that is empty. If nothing needs the user, say that first.
 
