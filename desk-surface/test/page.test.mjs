@@ -881,6 +881,20 @@ test('the topics\' list: Right and l open, Left, h and Esc close the row before 
   assert.deepEqual(await open(), ['Berth']);
 });
 
+test('the topics\' list: keys after an Esc the page is too busy to answer reach no terminal', { skip }, async (t) => {
+  const l = await listOf(t);
+  await l.caps(EAST);
+  await l.keys('l');
+  await l.until(`!!document.querySelector('.row.here')`, 'not opened');
+  const busy = l.drive({ js: `(() => { const end = Date.now() + 1800; while (Date.now() < end); })()` });
+  await sleep(60);
+  await l.keys('Escape', 'j', 'j', 'Enter');
+  await busy;
+  await l.left();
+  await sleep(300);
+  assert.deepEqual(await l.typed(0), []);
+});
+
 test('the topics\' list: Return after moving, and a comment, are at once', { skip }, async (t) => {
   const l = await listOf(t);
   await l.caps(EAST);

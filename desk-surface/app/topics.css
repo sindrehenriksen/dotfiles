@@ -137,6 +137,10 @@ main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics .ask i.you { margin: 6px 8px 0 0; }
 #topics .no { flex: none; width: 29px; margin-right: -10px; padding-top: 2px; color: var(--ask); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 #topics .inplace > .no, #topics .inplace > i.you { cursor: pointer; }
+/* An open topic, on a ground that reaches past it, so that no word of it moves. */
+#topics .row.here { --dim: #9aa0a7; background: #2b3038; box-shadow: -6px 0 0 #2b3038, 6px 0 0 #2b3038; }
+#topics .row.here .inplace.here { background: #3a414b; }
+#topics .row.here .inplace.here:not(.marked) { --dim: #b4bac0; }
 #topics .top { padding: 3px 0 5px; }
 #topics .top > .ask + .ask { margin-top: 3px; }
 #topics .top > .ask + .ask.here { margin-top: 0; }
@@ -197,7 +201,7 @@ main.topics.wide:not(.message) #topics-cloud { padding: 4px 16px 6px; }
 #topics .names { max-width: 580px; color: var(--soft); }
 #topics .qt { width: 100%; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; white-space: nowrap; }
 #topics .qt > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* An open one, on a ground that reaches past it, so that no word of it moves. */
+/* An open one is on the ground of an open topic above. */
 #topics .qtopic.here { --dim: #9aa0a7; margin: 0 -6px; padding: 0 6px 4px; border-radius: 5px; background: #2b3038; }
 #topics .qtopic.here > .qt { color: var(--fg); font-weight: 600; }
 .marks { flex: none; display: flex; align-items: center; gap: 2px; }

@@ -708,8 +708,10 @@ function toList(key) {
   toPage('list', { key });
   if (LIST_MOVES.has(key)) return;
   log('list-key', { key });
-  // An Esc the page does not answer leaves the list.
-  listWaits = { keys: [], timer: setTimeout(() => listDone({ leave: key === 'close' }), LIST_WAITS_MS) };
+  // An Esc the page does not answer leaves the list. The keys after it were
+  // meant for the list, so they go nowhere.
+  const lost = key === 'close';
+  listWaits = { keys: [], timer: setTimeout(() => listDone({ leave: lost, lost }), LIST_WAITS_MS) };
 }
 // Whether a press after the list was left is no key for the terminal.
 function afterList(input) {
@@ -758,7 +760,7 @@ function stray() {
   strayTimer = setTimeout(() => d.stray && update({ ...d, stray: null }), STILL_MS);
   if (!d.stray) update({ ...d, stray: STRAY });
 }
-function listDone({ say: words, comment: text, refused, leave }) {
+function listDone({ say: words, comment: text, refused, leave, lost }) {
   if (!listWaits) return;
   const { keys, timer } = listWaits;
   clearTimeout(timer);
@@ -769,6 +771,7 @@ function listDone({ say: words, comment: text, refused, leave }) {
   // Nothing was open for that Esc to close.
   if (leave && d.list) act({ type: 'untype' }, 'list');
   if (d.list) hand.stayed();
+  if (lost) return void (keys.length && say('what you typed right after Esc went nowhere'));
   for (const [key, input] of keys) {
     if (d.list) listKey(key, input);
     else if (input && !afterList(input)) {

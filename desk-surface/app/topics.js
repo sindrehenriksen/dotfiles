@@ -366,7 +366,7 @@
       return `<div class="qtopic${open ? ' here' : ''}"><button class="qt" data-row data-key="q ${esc(t.key)}" ${toggle(t)}><span>${esc(t.name)}</span>${marks(t, list)}</button>${open ? groups(t, list) : ''}</div>`;
     });
     const still = quiet.some((t) => t.stopped) ? '<span><i class="still"></i>stopped</span>' : '';
-    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names">${names.join('')}</div></div>`;
+    return `<div class="quiet"><div class="legend"><span>${quiet.length} more</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names">${names.join('')}</div></div>`;
   }
 
   const empty = (title, ...lines) => `<div class="empty"><b>${title}</b>${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
