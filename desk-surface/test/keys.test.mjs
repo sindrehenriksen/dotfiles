@@ -217,7 +217,7 @@ test('Return, plain or with other modifiers, reaches the terminal', () => {
 
 test('while the topics\' list has the typing, its keys are its own and no other reaches a terminal', () => {
   const list = (code, more = {}) => action(down(code, more), { list: true });
-  const keys = [['KeyC', 'j', 'down'], ['ArrowDown', 'ArrowDown', 'down'], ['KeyV', 'k', 'up'], ['ArrowUp', 'ArrowUp', 'up'], ['Enter', 'Enter', 'open'], ['KeyU', 'g', 'go'], ['KeyI', 'c', 'comment'], ['Escape', 'Escape', 'leave'], ['Tab', 'Tab', 'out']];
+  const keys = [['KeyC', 'j', 'down'], ['ArrowDown', 'ArrowDown', 'down'], ['KeyV', 'k', 'up'], ['ArrowUp', 'ArrowUp', 'up'], ['Enter', 'Enter', 'open'], ['KeyU', 'g', 'go'], ['KeyI', 'c', 'comment'], ['Escape', 'Escape', 'leave'], ['Tab', 'Tab', 'out'], ['ArrowLeft', 'ArrowLeft', 'left'], ['ArrowRight', 'ArrowRight', 'right'], ['KeyD', 'h', 'left'], ['KeyP', 'l', 'right']];
   for (const [code, key, what] of keys) assert.deepEqual(list(code, { key }), { type: 'list', key: what }, code);
   assert.deepEqual(list('Tab', { key: 'Tab', shift: true }), { type: 'list', key: 'out' });
   assert.deepEqual(list('KeyU', { key: 'G', shift: true }), { type: 'list', key: 'last' });
@@ -231,6 +231,7 @@ test('while the topics\' list has the typing, its keys are its own and no other 
 test('held down, a key of the list goes on up or down, and acts once', () => {
   const held = (code, key) => action(down(code, { key, isAutoRepeat: true }), { list: true });
   assert.equal(held('ArrowDown', 'ArrowDown').key, 'down');
+  assert.deepEqual([held('ArrowRight', 'ArrowRight').key, held('KeyD', 'h').key], [null, null]);
   assert.equal(held('KeyI', 'c').key, null);
   assert.equal(held('Enter', 'Enter').key, null);
 });

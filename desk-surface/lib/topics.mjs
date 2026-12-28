@@ -2,7 +2,7 @@
 // the top, what those off the screen ask, and the order of the topics. Pure,
 // for the tests; the page loads it as a module (app/topics.js). The topics
 // themselves are lib/overview.mjs's.
-import { STATES, daysTo, without, blocksRank } from './overview.mjs';
+import { STATES, daysTo, without, joined, blocksRank } from './overview.mjs';
 import { placeAt } from './desk.mjs';
 import { LIST_KEYS } from './keys.mjs';
 
@@ -53,7 +53,11 @@ export function askBars({ slots, cards, shown, limit = BARS }) {
 // questions, what blocks the most comes first, then the lowest number, a
 // numbered one before the rest. Then the topics without those: `mine`, those
 // with something for the owner, and `quiet`, those that move and those that
-// wait. A topic with nothing left but what is live has no line.
+// wait. A topic with nothing left but what is live has no line. Among those
+// that need nothing, a row with no topic is no name of its own: they are all
+// parts of one entry, `OTHER`, the last, and of a topic of that name.
+const OTHER = 'Other';
+const needsNothing = (t) => t.state === 'moving' || t.state === 'waiting';
 export function panel(all, now) {
   const today = (r) => !!r.due && daysTo(r.due.at, now) <= 0;
   const number = (r) => Number(r.question?.number ?? Number.MAX_SAFE_INTEGER);
@@ -63,8 +67,16 @@ export function panel(all, now) {
   const questions = yours.filter((r) => (r.question || r.blocks === 'session') && !today(r)).sort(first);
   const listed = new Set([...dueNow, ...questions]);
   const due = (t) => t.due?.at ?? Infinity;
-  const sorted = all.map((t) => without(t, listed)).filter(Boolean).sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (due(a) === due(b) ? a.n - b.n : due(a) - due(b)));
-  return { dueNow, questions, mine: sorted.filter((t) => t.state === 'you'), quiet: sorted.filter((t) => t.state === 'moving' || t.state === 'waiting') };
+  const order = (a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (due(a) === due(b) ? a.n - b.n : due(a) - due(b));
+  const left = all.map((t) => without(t, listed)).filter(Boolean);
+  const isOther = (t) => (t.loose ? needsNothing(t) : t.name.trim().toLowerCase() === OTHER.toLowerCase());
+  const others = left.filter(isOther);
+  // Its key is no topic's of the file, which are lists (lib/overview.mjs).
+  const other = others.length ? joined(others.find((t) => !t.loose)?.name ?? OTHER, OTHER, others) : null;
+  const named = left.filter((t) => !isOther(t)).sort(order);
+  const mine = (other?.state === 'you' ? [...named, other].sort(order) : named).filter((t) => t.state === 'you');
+  const quiet = [...named, ...(other ? [other] : [])].filter(needsNothing);
+  return { dueNow, questions, mine, quiet };
 }
 
 // The keys of the topics' list, as LIST_KEYS (lib/keys.mjs) has them, for the
@@ -72,14 +84,16 @@ export function panel(all, now) {
 // the most needed 0. `enter`: what Return does there, or null for nothing;
 // `session`: g has one to go to that Return does not; `comment`: the session on
 // the stage where it can take one, named in `more`, which may go before the
-// key does. `empty`: the list has no rows.
-export function keyHints({ enter, session, comment, empty }) {
+// key does. `empty`: the list has no rows. `open`: something is open, which
+// Esc closes, so the way to the stage is named beside it.
+export function keyHints({ enter, session, comment, empty, open }) {
   return [
     empty && { words: 'the list is empty', need: 0 },
     enter && { key: LIST_KEYS.open, words: enter, need: 0 },
     session && { key: LIST_KEYS.go, words: 'session', need: 4 },
     comment && { key: LIST_KEYS.comment, words: 'comment', need: 2, more: { words: `to ${comment}`, need: 3 } },
-    { key: LIST_KEYS.leave, words: 'back', need: 1 },
+    { key: LIST_KEYS.leave, words: open ? 'close' : 'back', need: 1 },
+    open && { key: LIST_KEYS.stage, words: 'stage', need: 3 },
   ].filter(Boolean);
 }
 

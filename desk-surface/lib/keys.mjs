@@ -186,9 +186,9 @@ function bound(input, moving, armed, message) {
 // The keys of the topics' list while it has the typing (lib/desk.mjs, list), by
 // what the layout types, or by the key where it types nothing. Any other is
 // kept from the terminals and does nothing.
-export const LIST_KEYS = { open: 'Return', go: 'g', comment: 'c', leave: 'Esc' };
-const LIST_BY_CODE = { ArrowDown: 'down', ArrowUp: 'up', Enter: 'open', NumpadEnter: 'open', Escape: 'leave', Tab: 'out' };
-const LIST_BY_LETTER = { j: 'down', k: 'up', [LIST_KEYS.go]: 'go', [LIST_KEYS.comment]: 'comment' };
+export const LIST_KEYS = { open: 'Return', go: 'g', comment: 'c', leave: 'Esc', stage: 'Caps + h' };
+const LIST_BY_CODE = { ArrowDown: 'down', ArrowUp: 'up', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'open', NumpadEnter: 'open', Escape: 'leave', Tab: 'out' };
+const LIST_BY_LETTER = { j: 'down', k: 'up', h: 'left', l: 'right', [LIST_KEYS.go]: 'go', [LIST_KEYS.comment]: 'comment' };
 const LIST_WITH_SHIFT = { g: 'last' };
 const LIST_WITH_CTRL = { d: 'halfdown', u: 'halfup' };
 // Those that go on while held.

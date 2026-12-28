@@ -194,15 +194,18 @@ A click on its row opens it and leaves the typing where it was; Caps + s, or a c
 
 | Keys | What they do |
 | --- | --- |
-| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, what is due and the numbered questions, the topics and their parts, then the others and the cloud sessions. An open topic's parts come after its name, and an open row's link after it |
+| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, what is due and the numbered questions, the topics and their parts, then the others and the cloud sessions, in the order they are on the screen. An open topic's parts come after its name, and an open row's link after it |
 | gg, Shift + g | mark the first row or the last |
+| Right, l | open the marked topic or the row that waits for the owner. It opens no link, message or session |
+| Left, h | close the open row or topic the mark is on or in, the row first. The mark goes to the topic's name, or stays on the row |
+| Esc | close what is open wherever the mark is, the row before its topic, with the mark as above. With nothing open, back to the stage |
 | Ctrl + d, u | move half of what the list shows, down or up |
 | Return | what a click there does: open or close a topic or a row that waits for the owner; on another part, open its link or go to its session; open a message; on what a session asks, go to that session |
 | g | go to the row's session, or the topic's. Of several, the first that asks, else the first. It waits 0.3 s, since a word can begin with it |
 | c | write a comment: put what the row is about (its title and topic, its state, its session or source, its link or key) in the prompt of the session on the stage, after any draft there, and type on from it. Nothing is sent. It works in Claude Code at its prompt, at work or not, and else says why |
-| Caps + h, Esc, Tab, a click on the stage | back to the stage. The other keys that go to a terminal, or to a search, leave the list too |
+| Caps + h, Tab, a click on the stage | back to the stage, whatever is open, which stays open. The other keys that go to a terminal, or to a search, leave the list too |
 
-A sentence typed there by mistake goes to no terminal, unless it begins with c, which makes it a comment to the session on the stage. From the first letter that is no key of the list, or once a comment was refused, only Esc and the Caps chords work until the typing has stopped for 0.7 s, and the line under the list says so; the sentence's own Return does nothing even later. Letters typed within 0.7 s of a g that went to a session are dropped, which is said. The Esc or Return that left the list, held or pressed again within a second, does not reach the terminal. A list left with no rows keeps the typing until Esc.
+A sentence typed there by mistake goes to no terminal, unless it begins with c, which makes it a comment to the session on the stage. From the first letter that is no key of the list, or once a comment was refused, only Esc, which then leaves whatever is open, and the Caps chords work until the typing has stopped for 0.7 s, and the line under the list says so; the sentence's own Return does nothing even later. Letters typed within 0.7 s of a g that went to a session are dropped, which is said. An h or l it begins with may close or open something, and no more. The Esc or Return that left the list, held or pressed again within a second, does not reach the terminal. A list left with no rows keeps the typing until Esc.
 
 Closing a card returns the typing to the stage, or to whichever of the two stages had it last. Closing the staged terminal puts place 1's on the stage, or the lowest place left when that is the one closing.
 
@@ -373,7 +376,8 @@ The default view. Over the stage, one line has every terminal with its place: a 
 - From the top: what of it is due today or overdue, the soonest first; then the other numbered questions and what blocks a session; then the rest under their topics, the soonest deadline first. A row that stands above the topics is not in its topic too. Among rows due at the same time, and among the questions, the order is by `blocks` (session, work, item, nothing, none), then by number, a numbered row before the rest.
 - A numbered question (a title starting "2-63. ") shows 63 for its mark, which is what the owner answers by.
 - A click or Return on a row for the owner, or a click on its mark, opens it where it stands: title and advice whole, what comes of doing nothing, what it blocks, and its link on a line of its own. A message opens in its own view. Under an open topic, rows are whole already.
-- The other topics are names with a mark per part: a triangle for what moves, a diamond for what waits, a red dash for what stopped. A click on a name opens every part, live ones included.
+- The other topics are names in one column, each with a mark per part: a triangle for what moves, a diamond for what waits, a red dash for what stopped. A click on a name opens every part under it, live ones included.
+- Among these, a row with no `topic` is no name of its own: they are all under "Other", the last, together with a topic of that name.
 - A click on any other part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. One topic or row is open at a time, and a row of the open topic opens within it. A changed file does not move what is being read or close what is open, and the marked row stays put while the list has the typing. Without it, a list at its top stays there, so what comes in above is seen.
 - Caps + s takes the typing into the list, to do all of this by keys ("Keys").
 
@@ -490,7 +494,7 @@ Choices that could look arbitrary, with their reasons. The details are in the fi
 
 - The window's own keys are mostly Cmd chords, because no program in a terminal sees Cmd.
 - Caps chords reach the window over a socket. Typed at it, a chord the window did not take would end up in the terminal, and Caps + h/t/n/s must still move the window focus when the window does not answer (`app/main.mjs`, `capsKey`).
-- The topics' list takes its keys in the window's process, before the page, so no key pressed there can reach a terminal while the page is busy. One pressed right after Return, g or c waits for what that came to (`app/main.mjs`, `listKey`). What tells typing from its keys is in `lib/list.mjs`.
+- The topics' list takes its keys in the window's process, before the page, so no key pressed there can reach a terminal while the page is busy. One pressed right after Return, g, c, h, l or an Esc that closes waits for what that came to (`app/main.mjs`, `listKey`). What tells typing from its keys is in `lib/list.mjs`.
 - c types `o` and Delete before it goes to the draft's end: that puts Claude Code's prompt in insert mode from either of its vim modes, and the mode its status line shows lags behind (`lib/claude.mjs`, `commentKeys`).
 - r is pressed by habit, so it never costs work: a restart that loses something takes Cmd + r again.
 - Shift + Return and Esc are sent to Claude Code as Ghostty sends them. Plain Return would submit, and a plain Esc with a key right after it reads as Alt (`lib/input.mjs`).

@@ -234,9 +234,9 @@ test('topics view: with the pointer over the panel, an open topic closes again, 
   const stage = [300, 300];
 
   await drive({ click: await middle('#topics .qt') });
-  await shows('#topics .opened');
+  await shows('#topics .qtopic.here');
   await drive({ click: await middle('#topics .qt') });
-  await gone('#topics .opened');
+  await gone('#topics .qtopic.here');
 
   await drive({ move: stage });
   asking.add('s2');
@@ -338,7 +338,7 @@ test('the topics\' list: Caps + s marks a row, and the keys go through all it sh
   await l.keys('j');
   await l.at('Sails');
   await l.keys('Enter');
-  await l.until(`!!document.querySelector('.opened')`, 'not opened');
+  await l.until(`!!document.querySelector('.qtopic.here')`, 'not opened');
   assert.match(await l.hint(), /^Return close/);
   // Its parts, then the name after it.
   await l.keys('j');
@@ -365,7 +365,7 @@ test('the topics\' list: Caps + s marks a row, and the keys go through all it sh
   // The next window, as from the edge.
   assert.deepEqual(await l.caps(EAST), { ok: true, edge: true });
   // Back where it was left.
-  await l.keys('Escape');
+  await l.keys('Escape', 'Escape');
   await l.left();
   await l.caps(EAST);
   await l.at('Tides');
@@ -473,9 +473,9 @@ test('the topics\' list: a numbered question opens in place, its link a line the
   assert.match(await l.hint(), /^Return close/);
   await l.keys('j');
   await l.at('Open on example.com');
-  assert.equal(await l.hint(), 'Return open link · g session · c comment to s1 · Esc back');
+  assert.equal(await l.hint(), 'Return open link · g session · c comment to s1 · Esc close · Caps + h stage');
   // A new file: it stays open, shows the new words, and the mark stays.
-  await l.keys('Escape');
+  await l.caps(WEST);
   l.file(asked('No, the south one.'));
   await l.until(`document.querySelector('.top .inplace .body').innerText.includes('south')`, 'not drawn');
   assert.equal((await shown())[2], true);
@@ -805,7 +805,7 @@ for (const every of [30, 80]) {
       await sleep(100);
       assert.equal(await l.note(), STRAY, text);
       assert.deepEqual(await l.typed(0), [], text);
-      assert.deepEqual(await l.drive({ js: `[d.stage, !!d.list, document.querySelectorAll('.opened, .row.here').length]` }), ['s1', true, 0], text);
+      assert.deepEqual(await l.drive({ js: `[d.stage, !!d.list, document.querySelectorAll('.qtopic.here, .row.here').length]` }), ['s1', true, 0], text);
       await sleep(900);
       assert.equal(await l.note(), '', 'the note goes with the typing');
       await l.keys('Escape', 'x');
@@ -837,11 +837,55 @@ for (const every of [30, 80]) {
   });
 }
 
+test('the topics\' list: Right and l open, Left, h and Esc close the row before its topic, and Up from a part is its name', { skip }, async (t) => {
+  const l = await listOf(t);
+  const open = () => l.drive({ js: `[...document.querySelectorAll('.qtopic.here > .qt, .row.here > .name, .inplace.here .row-title')].map((x) => x.firstChild.textContent.trim())` });
+  const is = async (what, mark) => {
+    await l.at(mark);
+    assert.deepEqual(await open(), what);
+  };
+  await l.caps(EAST);
+  await l.keys('j', 'j', 'j', 'j');
+  await l.at('Sails');
+  await l.keys('Right');
+  await is(['Sails'], 'Sails');
+  assert.equal(await l.hint(), 'Return close · g session · c comment to s1 · Esc close · Caps + h stage');
+  await l.keys('l', 'Down');
+  await l.at('Splice');
+  await l.keys('Up');
+  await is(['Sails'], 'Sails');
+  await l.keys('j', 'j', 'Left');
+  await is([], 'Sails');
+  // Nothing to close: the list keeps the typing.
+  await l.keys('h');
+  await l.keys('l', 'j', 'Escape');
+  await is([], 'Sails');
+  assert.equal(await l.drive({ js: '!!d.list' }), true);
+  // A row in a topic: the row first, then the topic.
+  await l.keys('g', 'g', 'l', 'j', 'l');
+  await is(['Berth', 'Order the rope'], 'Order the rope');
+  await l.keys('j', 'Escape');
+  await is(['Berth'], 'Order the rope');
+  await l.keys('Escape');
+  await is([], 'Berth');
+  // Twice as fast as the page draws, and a third leaves.
+  await l.keys('l', 'j', 'l', 'Escape', 'Escape', 'Escape');
+  await l.left();
+  assert.deepEqual(await open(), []);
+  assert.deepEqual(await l.typed(0), []);
+  // Caps + h leaves it open.
+  await l.caps(EAST);
+  await l.keys('l');
+  await l.caps(WEST);
+  await l.left();
+  assert.deepEqual(await open(), ['Berth']);
+});
+
 test('the topics\' list: Return after moving, and a comment, are at once', { skip }, async (t) => {
   const l = await listOf(t);
   await l.caps(EAST);
   await l.keys('j', 'j', 'j', 'j', 'Enter');
-  await l.until(`!!document.querySelector('.opened')`, 'not opened');
+  await l.until(`!!document.querySelector('.qtopic.here')`, 'not opened');
   await l.types('call me first\n', 30);
   assert.equal((await l.typed(13)).join('').replaceAll('s1 ', '').replace(/\[.*\]/, ''), 'all me first\r');
 });

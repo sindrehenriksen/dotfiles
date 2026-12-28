@@ -679,7 +679,7 @@ function onInput(event, input) {
 // marked row (app/topics.js). `listRows`: how many the page has to mark; with
 // none left the list keeps the typing all the same, since a hand on its keys
 // would otherwise go on in a terminal. What each press comes to is
-// lib/list.mjs's.
+// lib/list.mjs's. `listOpen`: the page has something open, which Esc closes.
 //
 // A key that acts there may end with the typing in a terminal, so the keys
 // after it wait for the page to say what it came to (`listWaits`): for the
@@ -689,13 +689,14 @@ const LIST_MOVES = new Set(['down', 'up', 'halfdown', 'halfup', 'first', 'last']
 const STRAY = 'your typing is in the topics · Esc goes back';
 const hand = listTyping();
 let listRows = 0;
+let listOpen = false;
 let listWaits = null;
 let goTimer = null;
 let strayTimer = null;
 function listKey(key, input = null) {
   if (listWaits) return void listWaits.keys.push([key, input]);
   clearTimeout(goTimer);
-  const does = hand.press({ key, code: input?.code, types: !!input && typedText(input) != null, held: !!input?.isAutoRepeat, empty: !listRows }, Date.now());
+  const does = hand.press({ key, code: input?.code, types: !!input && typedText(input) != null, held: !!input?.isAutoRepeat, empty: !listRows, open: listOpen }, Date.now());
   if (does === 'stray') return stray();
   if (does === 'wait') goTimer = setTimeout(() => hand.due() && toList('go'), G_MS);
   else if (does === 'leave' || does === 'out') act({ type: 'untype' }, 'list');
@@ -707,7 +708,8 @@ function toList(key) {
   toPage('list', { key });
   if (LIST_MOVES.has(key)) return;
   log('list-key', { key });
-  listWaits = { keys: [], timer: setTimeout(() => listDone({}), LIST_WAITS_MS) };
+  // An Esc the page does not answer leaves the list.
+  listWaits = { keys: [], timer: setTimeout(() => listDone({ leave: key === 'close' }), LIST_WAITS_MS) };
 }
 // Whether a press after the list was left is no key for the terminal.
 function afterList(input) {
@@ -756,7 +758,7 @@ function stray() {
   strayTimer = setTimeout(() => d.stray && update({ ...d, stray: null }), STILL_MS);
   if (!d.stray) update({ ...d, stray: STRAY });
 }
-function listDone({ say: words, comment: text, refused }) {
+function listDone({ say: words, comment: text, refused, leave }) {
   if (!listWaits) return;
   const { keys, timer } = listWaits;
   clearTimeout(timer);
@@ -764,6 +766,8 @@ function listDone({ say: words, comment: text, refused }) {
   if (typeof words === 'string') say(words);
   if (refused) hand.refused(Date.now());
   if (typeof text === 'string' && d.list) comment(text);
+  // Nothing was open for that Esc to close.
+  if (leave && d.list) act({ type: 'untype' }, 'list');
   if (d.list) hand.stayed();
   for (const [key, input] of keys) {
     if (d.list) listKey(key, input);
@@ -778,6 +782,7 @@ function listDone({ say: words, comment: text, refused }) {
 }
 ipcMain.on('list', (_e, m) => {
   if (Number.isInteger(m?.rows)) listRows = m.rows;
+  if (typeof m?.open === 'boolean') listOpen = m.open;
   if (m?.enter && !d.list && listRows) update(desk.apply(d, { type: 'list' }));
   if (m?.done) listDone(m);
 });

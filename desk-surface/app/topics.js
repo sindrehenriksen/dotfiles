@@ -17,6 +17,7 @@
   // owner, in place. A row of the open topic opens within it.
   let openKey = null;
   let openRow = null;
+  const OPEN_TOPIC = '.row.here, .qtopic.here';
 
   Promise.all([import('../lib/overview.mjs'), import('../lib/topics.mjs'), import('../lib/cloud.mjs')])
     .then(([a, b, c]) => ((lib = a), (says = b), (cloud = c), drawView()))
@@ -358,14 +359,14 @@
     return `${alone.join('')}${mineRows(mine, list, now, full)}`;
   }
 
-  function quietPart(quiet, list, now, cols) {
+  function quietPart(quiet, list) {
     if (!quiet.length) return '';
-    const per = Math.ceil(quiet.length / cols);
-    const cells = quiet.map((t, i) => `<button class="qt${openKey === t.key ? ' here' : ''}" data-row data-key="q ${esc(t.key)}" ${toggle(t)} style="grid-area: ${(i % per) + 1} / ${Math.floor(i / per) + 1}"><span>${esc(t.name)}</span>${marks(t, list)}</button>`).join('');
-    const open = quiet.find((t) => t.key === openKey);
-    const box = open ? `<div class="opened" data-key="opened ${esc(open.key)}"><button class="name" ${toggle(open)}>${esc(open.name)}</button>${groups(open, list)}</div>` : '';
+    const names = quiet.map((t) => {
+      const open = openKey === t.key;
+      return `<div class="qtopic${open ? ' here' : ''}"><button class="qt" data-row data-key="q ${esc(t.key)}" ${toggle(t)}><span>${esc(t.name)}</span>${marks(t, list)}</button>${open ? groups(t, list) : ''}</div>`;
+    });
     const still = quiet.some((t) => t.stopped) ? '<span><i class="still"></i>stopped</span>' : '';
-    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr))">${cells}</div>${box}</div>`;
+    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names">${names.join('')}</div></div>`;
   }
 
   const empty = (title, ...lines) => `<div class="empty"><b>${title}</b>${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
@@ -399,14 +400,12 @@
     if (error) notes.push(`<div class="problem">The file can't be read now: ${esc(error)}. These are from ${esc(when)}.</div>`);
     if (data.problems.length) notes.push(`<div class="problem" data-tip="${esc(data.problems.join('\n'))}">${lib.cantUse(data.problems.length)}</div>`);
     const all = lib.topics([...data.rows, ...written], list);
-    topicsNow = all;
+    topicsNow = { all, listed: [] };
     const top = counted(lib.counts(all).you, ageMark);
     if (!data.rows.length && !n && !openMessage?.ended().length) return { top, list: `${notes.join('')}${empty('The file has no rows', code(at))}` };
     const panel = says.panel(all, now);
-    const { quiet } = panel;
-    const wide = wideList();
-    const width = $('topics').clientWidth;
-    return { top, list: `${notes.join('')}${yourRows(panel, list, now, wide)}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
+    topicsNow.listed = [...panel.mine, ...panel.quiet];
+    return { top, list: `${notes.join('')}${yourRows(panel, list, now, wideList())}${quietPart(panel.quiet, list)}` };
   }
 
   // The messages in the order the list has them, for Cmd + n.
@@ -454,19 +453,21 @@
   // list's top. Without the typing, a list within TOP_PX of its top, less than
   // half a row, stays at the top, so that what comes in above is seen.
   // `own`: the owner's own press, in the list, which waits for nothing.
+  // `hold`: the key of what was pressed, which stays where it is.
   // `panelShown`: what is drawn, the part over the list and the list apart,
   // since such a press draws the list alone.
   let panelShown = null;
-  // The topics the rows drawn are of.
-  let topicsNow = [];
-  let topicsDrawn = [];
+  // The topics the rows drawn are of: `all` the file's, and `listed` those the
+  // panel lists, `Other` among them.
+  let topicsNow = { all: [], listed: [] };
+  let topicsDrawn = topicsNow;
   const WHOLE = 2;
   const TOP_PX = 12;
   // Where holding the marked row has scrolled a list that was at its top, to be
   // put back there when the typing leaves it; null once the owner has scrolled
   // or moved the mark.
   let leftTop = null;
-  function drawPanel(own) {
+  function drawPanel(own, hold) {
     if (!says || !panelHere()) return;
     const { bars } = askers(Infinity);
     const { top, list } = panelHtml(bars.length);
@@ -482,8 +483,9 @@
     const box = $('topics-scroll');
     const edge = box.getBoundingClientRect().top;
     const shows = (el) => el.getBoundingClientRect().bottom > edge + 1;
-    const mine = d.list && marked();
-    const kept = mine && box.contains(mine) && shows(mine) ? mine : null;
+    const pressed = hold ? box.querySelector(`[data-key="${CSS.escape(hold)}"]`) : null;
+    const mine = !pressed && d.list && marked();
+    const kept = pressed ?? (mine && box.contains(mine) && shows(mine) ? mine : null);
     const wasTop = box.scrollTop < TOP_PX || box.scrollTop === leftTop;
     const atTop = !kept && wasTop;
     const anchor = kept ?? (atTop ? null : [...box.querySelectorAll('[data-key]')].find(shows));
@@ -499,8 +501,9 @@
     else if (atTop) box.scrollTop = 0;
     topicsDrawn = topicsNow;
     putMark();
-    leftTop = kept && wasTop && box.scrollTop >= TOP_PX ? box.scrollTop : null;
+    leftTop = !pressed && kept && wasTop && box.scrollTop >= TOP_PX ? box.scrollTop : null;
     countMore();
+    tell();
   }
 
   // How many rows lie under the panel's lower edge, said where the list's
@@ -595,14 +598,25 @@
   // goes over what it shows, in the order it is read, and Enter does what a
   // click on the marked one does. A new kind of row joins by being a button
   // with `what` as its class and a data-key.
-  //
-  // An open quiet topic's parts lie in a box under all the names, and come
-  // right after its own.
   const words = (el) => el.innerText.replace(/\s+/g, ' ').trim();
-  function stops() {
-    const all = [...$('topics').querySelectorAll('.ask-bar, .row .name[data-open], .qt, .what[data-key]')];
-    const boxed = all.filter((el) => el.closest('.opened'));
-    return all.filter((el) => !boxed.includes(el)).flatMap((el) => (el.matches('.qt.here') ? [el, ...boxed] : [el]));
+  const stops = () => [...$('topics').querySelectorAll('.ask-bar, .row .name[data-open], .qt, .what[data-key]')];
+  // What is open as drawn, an open row before the topic it may lie in.
+  const openNow = () => (panelHere() ? ['.inplace.here', OPEN_TOPIC].map((s) => $('topics-scroll').querySelector(s)).filter(Boolean) : []);
+
+  // Closes the innermost open thing; with `within`, the innermost that holds
+  // it. A mark inside goes to the topic's name, or stays on the row. Whether
+  // anything was closed.
+  function close(within) {
+    const what = openNow().find((x) => !within || x.contains(within));
+    if (!what) return false;
+    const row = what.matches('.inplace');
+    const el = marked();
+    const to = what.contains(el) ? what.querySelector(row ? '[data-inplace]' : '[data-open]') : el;
+    if (row) openRow = null;
+    else openKey = openRow = null;
+    if (to !== el) setMark(to);
+    drawPanel(true, to && $('topics-scroll').contains(to) ? to.dataset.key : null);
+    return true;
   }
   // The same thing whether its topic is among those for the owner or not, and a
   // message whether it waits or was placed.
@@ -651,7 +665,10 @@
     const parts = (t) => [...t.yours, ...t.rest];
     // An open row's line for its link is about the row.
     const key = el.dataset.key?.replace(/^link /, 'part ');
-    const topic = topicsDrawn.find((t) => (el.dataset.open ? t.key === el.dataset.open : parts(t).some((r) => `part ${r.key}` === key)));
+    // A part is told with its own topic in the file, a name with what the
+    // panel has under it where the file has no such topic.
+    const { all, listed } = topicsDrawn;
+    const topic = el.dataset.open ? [...all, ...listed].find((t) => t.key === el.dataset.open) : all.find((t) => parts(t).some((r) => `part ${r.key}` === key));
     if (!topic) return { title: words(el), link: el.dataset.link, sessions: el.dataset.stage ? [el.dataset.stage] : [] };
     const list = [...cards.values()];
     const state = (r) => (lib.isStill(r, list) ? 'stopped' : r.state);
@@ -682,7 +699,7 @@
     const to = goesTo(el);
     const enter = el.tagName !== 'BUTTON' ? null : el.ariaExpanded ? (el.ariaExpanded === 'true' ? 'close' : 'open') : el.dataset.link ? 'open link' : el.dataset.message ? 'open message' : to ? `go to ${nameOf(to)}` : 'open';
     const session = says.sessionToGo(about(el).sessions, cards);
-    return says.keyHints({ enter, session: session != null && session !== to, comment: says.noComment(cards.get(d.stage)) ? null : nameOf(d.stage) });
+    return says.keyHints({ enter, session: session != null && session !== to, comment: says.noComment(cards.get(d.stage)) ? null : nameOf(d.stage), open: openNow().length > 0 });
   }
   function fillKeys(keys) {
     const box = $('topics-keys');
@@ -697,13 +714,18 @@
     box.classList.toggle('tight', box.scrollWidth > box.clientWidth);
   }
 
-  // Told when it changes: how many rows the keys have to go to.
-  let rowsTold = null;
+  // Told when it changes: how many rows the keys have to go to, and whether
+  // something is open for Esc to close. A `reply` to a key says both.
+  let told = {};
+  function tell(reply) {
+    const now = { rows: panelHere() ? stops().length : 0, open: openNow().length > 0 };
+    if (reply || now.rows !== told.rows || now.open !== told.open) window.desk.list?.({ ...now, ...reply });
+    told = now;
+  }
+
   let listed = false;
   function drawList() {
-    const rows = panelHere() ? stops().length : 0;
-    if (rows !== rowsTold) window.desk.list?.({ rows });
-    rowsTold = rows;
+    tell();
     if (listed === !!d.list) return drawKeys();
     listed = !!d.list;
     if (!listed && $('topics-scroll').scrollTop === leftTop) $('topics-scroll').scrollTop = 0;
@@ -732,6 +754,9 @@
   };
   const LIST_DOES = {
     open: (el) => (el.tagName === 'BUTTON' ? void go(el) : { say: `"${about(el).title}" has no link, and no session in the desk` }),
+    // Only what opens in place: no link, message or session.
+    right: (el) => void (el.ariaExpanded === 'false' && go(el)),
+    left: (el) => void close(el),
     go: (el) => {
       const { title, sessions } = about(el);
       const id = says.sessionToGo(sessions, cards);
@@ -754,7 +779,10 @@
       if (next === all[0]) $('topics-scroll').scrollTop = 0;
       return;
     }
-    window.desk.list({ done: true, ...(el && LIST_DOES[key]?.(el)) });
+    // Esc, which leaves the list where nothing is open after all.
+    if (key === 'close') return tell({ done: true, leave: !close() });
+    const did = el && LIST_DOES[key]?.(el);
+    tell({ done: true, ...did });
   });
   // A search's box, clicked into, takes the typing as its keys do.
   for (const id of ['find', 'all']) $(id).addEventListener('mousedown', () => d.list && window.desk.click(null, 'untype'));
@@ -802,8 +830,8 @@
         openRow = openRow === inplace ? null : inplace;
         if (openRow && !el.closest('.row.here')) openKey = null;
       }
-      drawPanel(true);
-      $('topics-scroll').querySelector(open ? '.opened, .row.here' : '.inplace.here')?.scrollIntoView({ block: 'nearest' });
+      drawPanel(true, el.dataset.key);
+      $('topics-scroll').querySelector(open ? OPEN_TOPIC : '.inplace.here')?.scrollIntoView({ block: 'nearest' });
       if (d.list) setMark(marked());
       return countMore();
     }

@@ -11,6 +11,9 @@
 // one stops before ending a sentence. g waits G_MS to be told from a word's
 // first letter, and a slow word's next letters, up to STILL_MS after it, reach
 // nothing where g went.
+//
+// Esc closes what is open in the list before it leaves it, but leaves at once
+// in the middle of such a sentence.
 export const G_MS = 300;
 export const STILL_MS = 700;
 // How long the key that left the list, pressed again, is still meant for it:
@@ -52,13 +55,15 @@ export function listTyping() {
   const astray = (now) => ((strayUntil = now + STILL_MS), (unended = true));
   return {
     // A press of `key`, or of none of the list's (null): what to do, a key of
-    // the list's, 'first' for the second g, 'wait' for a first one, 'stray', or
-    // null for nothing. `types`: it types something. `held`: its own repeat.
-    // `empty`: the list has nothing to act on.
-    press({ key, code, types = false, held = false, empty = false }, now) {
+    // the list's, 'first' for the second g, 'wait' for a first one, 'close' for
+    // an Esc that closes, 'stray', or null for nothing. `types`: it types
+    // something. `held`: its own repeat. `empty`: the list has nothing to act
+    // on. `open`: something is open in it.
+    press({ key, code, types = false, held = false, empty = false, open = false }, now) {
+      const closes = key === 'leave' && open && !straying(now);
       if (key === 'leave') reset();
       acting = code ?? null;
-      if (key === 'leave') return key;
+      if (key === 'leave') return closes ? 'close' : key;
       const g = waits;
       waits = false;
       went = false;

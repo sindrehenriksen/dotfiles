@@ -67,6 +67,22 @@ test('the panel lists the topics for the owner, soonest first, then those that m
   assert.deepEqual(quiet.map((t) => t.name), ['Splicing', 'Paint', 'Sails']);
 });
 
+test('among those that need nothing, rows with no topic are one entry, Other, the last; a real topic of that name is the same one', () => {
+  const of = (listed) => panel(topics(parse(JSON.stringify({ rows: listed })).rows, []), now);
+  const named = (p) => p.quiet.map((t) => [t.name, ...t.rest.map((r) => r.title)]);
+  const loose = [{ state: 'waiting', title: 'Oil' }, { state: 'moving', title: 'Sand' }, { state: 'live', title: 'Rope' }, { state: 'you', title: 'Sign' }, { state: 'moving', title: 'Tar', topic: 'Hull' }, { state: 'waiting', title: 'hull' }];
+  const p = of(loose);
+  // A row titled as a topic is its part; one for the owner, or live, is not gathered.
+  assert.deepEqual(named(p), [['Hull', 'Tar', 'hull'], ['Other', 'Sand', 'Oil']]);
+  assert.deepEqual([p.quiet[1].state, p.quiet[1].alone], ['moving', false]);
+  assert.deepEqual(p.mine.map((t) => t.name), ['Sign']);
+  assert.deepEqual(named(of([{ state: 'waiting', title: 'Oil' }])), [['Other', 'Oil']]);
+  // With a topic of that name, whatever it needs.
+  assert.deepEqual(named(of([{ state: 'moving', title: 'Wax', topic: 'other' }, { state: 'moving', title: 'Tar', topic: 'Hull' }, { state: 'waiting', title: 'Oil' }])), [['Hull', 'Tar'], ['other', 'Wax', 'Oil']]);
+  const yours = of([{ state: 'you', title: 'Pay', topic: 'Other' }, { state: 'waiting', title: 'Oil' }]);
+  assert.deepEqual([named(yours), yours.mine.map((t) => [t.name, ...t.rest.map((r) => r.title)])], [[], [['Other', 'Oil']]]);
+});
+
 test('what is due today or overdue stands first, soonest on top, then the numbered questions by number', () => {
   const you = (title, more = {}) => ({ state: 'you', title, ...more });
   const listed = [
@@ -92,7 +108,7 @@ test('what is due today or overdue stands first, soonest on top, then the number
     dueNow: ['2-30. Still open?', 'Move the boat', '2-11. Which varnish?', '2-12. Which paint?', 'Call the yard'],
     questions: ['2-4. Lift in spring?', '2-9. Which berth?', '2-10. Which sail?'],
     mine: [['Berth', 'Pay the mooring'], ['Rigging', 'Coil the rope']],
-    quiet: ['2-1. Not asked yet', 'Paint'],
+    quiet: ['Paint', 'Other'],
   });
   // The day turns, and what is due then comes up, with the file as it was.
   assert.deepEqual(of(now + 86400000).dueNow.slice(-2), ['2-4. Lift in spring?', 'Pay the mooring']);
@@ -139,6 +155,10 @@ test('the keys named under the list are those that work on the marked row', () =
   assert.equal(said({ enter: 'go to hull', session: false, comment: 'sails' }), 'Return go to hull · c comment to sails · Esc back');
   assert.equal(said({ enter: null, session: false, comment: null }), 'Esc back');
   assert.equal(said({ empty: true }), 'the list is empty · Esc back');
+  assert.equal(said({ enter: 'close', open: true }), 'Return close · Esc close · Caps + h stage');
+  // Short of room the way to the stage goes before the comment, and Esc stays.
+  const open = keyHints({ enter: 'close', session: true, comment: 'sails', open: true });
+  assert.deepEqual(open.filter((h) => h.need < open.find((h) => h.words === 'stage').need).map((h) => h.key), ['Return', 'c', 'Esc']);
   // Short of room, Return and Esc go last.
   const hints = keyHints({ enter: 'open', session: true, comment: 'sails' });
   assert.deepEqual([...hints, { key: 'the name', need: hints[2].more.need }].sort((a, b) => a.need - b.need).map((h) => h.key), ['Return', 'Esc', 'c', 'the name', 'g']);

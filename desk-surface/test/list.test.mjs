@@ -132,3 +132,23 @@ test('a sentence typed with a finished message open is told from its keys', () =
   assert.equal(reader.stray({ key: 'open', code: 'Enter', types: true }, 5000), true);
   assert.equal(reader.stray({ key: 'open', code: 'Enter', types: true }, 6000), false);
 });
+
+test('Esc closes what is open before it leaves, but leaves at once in the middle of a sentence', () => {
+  const l = listTyping();
+  const esc = (open, now) => l.press({ key: 'leave', code: 'Escape', open }, now);
+  assert.equal(esc(true, 0), 'close');
+  assert.equal(esc(false, 10), 'leave');
+  assert.equal(l.press({ key: null, types: true }, 100), 'stray');
+  assert.equal(esc(true, 200), 'leave');
+  assert.equal(l.press({ key: null, types: true }, 1000), 'stray');
+  assert.equal(esc(true, 1000 + STILL_MS), 'close', 'once the hand has been still');
+});
+
+test('g and then h or l at once is a word', () => {
+  for (const key of ['left', 'right']) {
+    const l = listTyping();
+    assert.equal(l.press({ key: 'go', types: true }, 0), 'wait');
+    assert.equal(l.press({ key, types: true }, 100), 'stray');
+    assert.equal(l.due(), false);
+  }
+});

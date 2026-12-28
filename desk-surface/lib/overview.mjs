@@ -139,10 +139,24 @@ export function without(t, listed) {
   return left.length ? { ...t, yours, ...standing(yours, t.rest), n: Math.min(...left.map((r) => r.n)) } : null;
 }
 
-// The topics the rows make up, in the file's order: { key, name, alone,
+// Several topics as one, of the name and key given, its parts in a topic's
+// order.
+export function joined(name, key, all) {
+  const yours = all.flatMap((t) => t.yours).sort(byDue);
+  // A topic's stopped parts lead its `rest`.
+  const rest = all
+    .flatMap((t) => t.rest.map((r, i) => ({ r, still: i < t.stopped })))
+    .sort((a, b) => b.still - a.still || (a.r.state === 'live') - (b.r.state === 'live') || byDue(a.r, b.r))
+    .map((x) => x.r);
+  const stopped = all.reduce((sum, t) => sum + t.stopped, 0);
+  return { key, name, alone: false, ...standing(yours, rest), stopped, yours, rest, n: Math.min(...all.map((t) => t.n)) };
+}
+
+// The topics the rows make up, in the file's order: { key, name, alone, loose,
 // product, state, stopped, due, yours, rest, n }. `yours` are its parts for
 // the owner and `rest` the others, those that stopped first, then by
-// deadline. `alone`: its name is all its one part says. `stopped`: how many
+// deadline. `alone`: its name is all its one part says. `loose`: no row of it
+// names a topic. `stopped`: how many
 // of its parts no session runs. A topic's `key`, and each part's, names it
 // from one read of the file to the next: a part by its topic and title, and a
 // numbered one for the owner, which has a `question`, by its number alone, so
@@ -173,6 +187,7 @@ export function topics(rows, cards) {
       key,
       name,
       alone: parts.length === 1 && same(parts[0].title, name),
+      loose: !found.some((r) => r.topic),
       product: (parts.find((r) => r.state === 'you' && r.product) ?? parts.find((r) => r.product))?.product,
       ...standing(yours, rest),
       stopped: parts.filter((r) => isStill(r, cards)).length,

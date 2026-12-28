@@ -193,15 +193,16 @@ main.topics.wide:not(.message) #topics-cloud { padding: 4px 16px 6px; }
 #topics .quiet { flex: 1 0 auto; margin: 0 -12px; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #1d2126; font-size: 12px; }
 #topics .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 4px; color: var(--dim); }
 #topics .legend span { display: flex; align-items: center; gap: 6px; }
-#topics .names { display: grid; column-gap: 18px; color: var(--soft); }
-#topics .qt { min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; white-space: nowrap; }
+/* One column, no wider than lets a name be tied to its marks. */
+#topics .names { max-width: 580px; color: var(--soft); }
+#topics .qt { width: 100%; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 24px; white-space: nowrap; }
 #topics .qt > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#topics .qt.here { color: var(--fg); font-weight: 600; }
+/* An open one, on a ground that reaches past it, so that no word of it moves. */
+#topics .qtopic.here { --dim: #9aa0a7; margin: 0 -6px; padding: 0 6px 4px; border-radius: 5px; background: #2b3038; }
+#topics .qtopic.here > .qt { color: var(--fg); font-weight: 600; }
 .marks { flex: none; display: flex; align-items: center; gap: 2px; }
-
-#topics .opened { margin: 8px 0 0; padding: 8px 10px; background: #2b3038; border-radius: 5px; font-size: 13px; }
-#topics .opened .name { margin: 0; }
-#topics .opened .dim { color: #9aa0a7; }
+/* The many of `Other` wrap and leave its name. */
+#topics .qt .marks { flex-wrap: wrap; justify-content: flex-end; max-width: 70%; }
 #topics .grp { display: grid; grid-template-columns: 74px minmax(0, 1fr); column-gap: 10px; padding-top: 6px; line-height: 19px; font-size: 13px; }
 #topics .grp > .dim { padding-top: 4px; font-size: 12px; line-height: 16px; }
 #topics .p { display: flex; gap: 10px; }
@@ -222,7 +223,6 @@ main.topics.wide:not(.message) #topics .row .name { align-self: start; margin: 0
 main.topics.wide:not(.message) #topics .row > div > .grp { margin-left: 29px; }
 main.topics.wide:not(.message) #topics .row.top:not(.alone) { display: block; padding: 9px 0 10px 264px; }
 main.topics.wide:not(.message) #topics .quiet { margin: 0 -16px; padding: 14px 16px; font-size: 13px; }
-main.topics.wide:not(.message) #topics .names { column-gap: 28px; }
 main.topics.wide:not(.message) #topics .qt { min-height: 28px; }
 
 #topics i, .legend i { flex: none; display: inline-block; }

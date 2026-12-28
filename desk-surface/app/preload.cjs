@@ -19,8 +19,8 @@ contextBridge.exposeInMainWorld('desk', {
   drop: (msg) => ipcRenderer.send('drop', msg),
   openLink: (uri, kind) => ipcRenderer.send('open-link', { uri, kind }),
   level: (id) => ipcRenderer.send('level', id),
-  // The topics' list: how many rows it has, that it was given the focus, or
-  // what a key of it came to (app/main.mjs, listKey).
+  // The topics' list: how many rows it has and whether something is open, that
+  // it was given the focus, or what a key of it came to (app/main.mjs, listKey).
   list: (msg) => ipcRenderer.send('list', msg),
   // An open message's (app/messages-main.mjs, page).
   message: (msg) => ipcRenderer.send('message', msg),
