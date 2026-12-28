@@ -188,7 +188,10 @@ if (cmd === 'window' || cmd === 'show') {
     }
   }
   if (r?.ping.window) {
-    if (cmd === 'window') await r.c.call({ op: 'ask', kind: 'front' });
+    // GNOME lets a window come forward only on a launch's token, which a
+    // second start hands to the open one (app/main.mjs, second-instance).
+    if (process.env.XDG_ACTIVATION_TOKEN) launchWindow({ focus: true, stage: id });
+    else if (cmd === 'window') await r.c.call({ op: 'ask', kind: 'front' });
     console.log(id ? `${id}: shown in the open window` : 'brought the open window forward');
   } else {
     launchWindow({ focus: cmd === 'show' || !!opt.focus, stage: id });

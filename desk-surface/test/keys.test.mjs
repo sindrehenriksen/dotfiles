@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLACES, STRIP_KEY, MOVE_KEY, placeOf, action, chord, typedText } from '../lib/keys.mjs';
+import { PLACES, STRIP_KEY, MOVE_KEY, placeOf, action, chord, typedText, editKey } from '../lib/keys.mjs';
 
 const down = (code, mods = {}) => ({ type: 'keyDown', code, key: '', control: false, alt: false, shift: false, meta: false, isAutoRepeat: false, ...mods });
 
@@ -279,4 +279,12 @@ test('Cmd + s shows an edited message finished, and does nothing twice', () => {
   assert.deepEqual(action(s, { message: 'edit' }), { type: 'message', what: 'done' });
   assert.notEqual(action(s, { message: 'read' })?.type, 'message');
   assert.notEqual(action(s)?.type, 'message');
+});
+
+test('the Edit menu\'s keys go by what the layout types, and Ctrl + c is never one', () => {
+  const cmd = (code, key, more) => editKey(down(code, { key, meta: true, ...more }));
+  assert.deepEqual([cmd('KeyI', 'c'), cmd('Period', 'v'), cmd('KeyB', 'x'), cmd('KeyA', 'a'), cmd('Slash', 'z'), cmd('Slash', 'Z', { shift: true })], ['copy', 'paste', 'cut', 'selectAll', 'undo', 'redo']);
+  assert.equal(editKey(down('KeyI', { key: 'c', control: true })), null);
+  assert.equal(cmd('KeyI', 'C', { shift: true }), null);
+  assert.equal(cmd('KeyI', 'c', { type: 'keyUp' }), null);
 });

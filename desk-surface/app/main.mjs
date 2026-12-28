@@ -38,14 +38,14 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect, listen, lines, send as sendLine } from '../lib/ndjson.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
-import { action, chord, readKey, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY, MESSAGE_KEY } from '../lib/keys.mjs';
+import { action, chord, readKey, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM_KEYS, HOLDER_KEY, NEW_KEY, CLOSE_KEY, STAGE_KEY, PIN_KEY, MARK_KEY, REVIEW_KEY, MESSAGE_KEY, editKey } from '../lib/keys.mjs';
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS, LIST } from '../lib/spatial.mjs';
 import { noComment } from '../lib/topics.mjs';
@@ -72,6 +72,7 @@ for (let i = 0; i < argv.length; i++) {
   else opt[argv[i].slice(2)] = argv[i + 1], i++;
 }
 const shot = opt.shot ? path.resolve(opt.shot) : null;
+const mac = process.platform === 'darwin';
 // A screenshot run is a test: on a state dir it is given, never the desk in
 // real use (lib/client.mjs, testDir).
 let dir;
@@ -489,7 +490,8 @@ function marks() {
   const badge = n ? String(n) : '';
   if (badge !== shownBadge) {
     shownBadge = badge;
-    app.dock?.setBadge(badge);
+    if (mac) app.dock.setBadge(badge);
+    else if (!shot) app.setBadgeCount(n);
     log('bell-badge', { badge, dock: app.dock?.getBadge() });
   }
   const title = bell.title && n ? '🔔 Desk' : 'Desk';
@@ -666,6 +668,11 @@ function onInput(event, input) {
   }
   // What had the typing changed, and the page has yet to follow.
   if (!a && input.type === 'keyDown' && messages.behind() && typedAhead(input)) return event.preventDefault();
+  const edit = !a && !mac && editKey(input);
+  if (edit) {
+    event.preventDefault();
+    return win.webContents[edit]();
+  }
   if (a?.type === 'message') pressedInMessage(a, input);
   // The page never sees an Esc taken here, and may have a drag to end.
   if (a?.type === 'cancel' && !a.pass) toPage('esc');
@@ -1544,9 +1551,15 @@ ipcMain.on('note', (_e, { event, fields }) => {
   if (kept) log(event, kept);
 });
 
-// The Mac's 12- or 24-hour clock (lib/clock.mjs), which every time the
-// window shows follows.
+// The device's 12- or 24-hour clock (lib/clock.mjs), which every time the
+// window shows follows: the Mac's, or GNOME's.
 function deviceClock() {
+  if (!mac) {
+    try {
+      const format = execFileSync('gsettings', ['get', 'org.gnome.desktop.interface', 'clock-format'], { encoding: 'utf8', timeout: 2000 });
+      return hourCycle({ force24: format.includes('24h'), force12: format.includes('12h') });
+    } catch {}
+  }
   const pref = (k) => {
     try {
       return systemPreferences.getUserDefault(k, 'boolean') === true;
@@ -1960,7 +1973,12 @@ function dockIcon() {
   drawIcon(files, (e, made) => (e ? logError('dock-icon-failed', e) : set(made)));
 }
 
-Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+// On Linux a menu would be a bar in the window, opened by Alt (Opt + N) and
+// holding Ctrl + c and the like, which are the terminal's: there is none, and
+// onInput takes its Cmd keys. GNOME and xremap know the window by the name of
+// its launcher (linux/desk-surface.desktop).
+if (!mac) app.setDesktopName('desk-surface.desktop');
+Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
 // A screenshot run is no app on the desktop at all: no Dock icon, never
 // active, so it cannot come in front of anything or take focus.
 if (shot) app.dock?.hide();

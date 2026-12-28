@@ -242,6 +242,15 @@ export function action(input, { moving = false, armed = null, list = false, mess
   return a;
 }
 
+// The Edit menu's keys on Linux, where the window has no menu to take them
+// (app/main.mjs, onInput): the method of the page that does it, or null.
+const EDIT = { c: 'copy', v: 'paste', x: 'cut', a: 'selectAll', z: 'undo' };
+export function editKey(input) {
+  const { type, control, alt, shift, meta } = input;
+  if (type !== 'keyDown' || !meta || control || alt) return null;
+  return (shift ? { z: 'redo' } : EDIT)[letter(input)] ?? null;
+}
+
 const NAMES = { Escape: 'Esc', Enter: 'Return', Backspace: 'Delete', Space: 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
 
 // A press as the key log names it, the way the strip does: "Ctrl + 3",
