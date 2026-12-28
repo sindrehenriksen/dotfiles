@@ -5,16 +5,17 @@ description: 'Designing and testing an MCP server, or other tools that agents ou
 
 # Tools for other people's agents
 
-**Expect these rules to change,** the test numbers included. Facts about
-clients and standards were read on 26 December 2026. Check them again after
-about three months. Most measurements are one author's, in one domain, mostly
-on Claude models. Tags such as (Q16) point to
+**Expect these rules to change.** Facts about clients and standards were read
+on 26 December 2026 and go stale. Most measurements are one author's, in one
+domain, mostly on Claude models. Tags such as (Q16) point to
 [references/evidence.md](references/evidence.md). Read it before choosing an
 answer's format or a standard, supporting a client, adding intent or feedback,
 or listing in a directory.
 
-**A new learning** goes in the evidence file with its source, date and
-whether it was measured. Change the rule here only if it changes what to do.
+**A new learning changes the rule it is about,** here, with the reason in a
+few words. The evidence file holds only what a rule rests on and can't show by
+itself: a client's limits, a measurement and how much it rests on. A newer
+result replaces the older one there, and git keeps the history.
 Product-specific findings go in that product's docs.
 
 ## Descriptions
@@ -45,6 +46,8 @@ Product-specific findings go in that product's docs.
   when there is one, so a partial copy hides the rest.
 - **Guidance on making something is general,** with the special case as an
   example. It gives a good start, and the person's own wishes win over it.
+  It asks for headings and framing to be checked as well as figures, since
+  that is where most of the errors were (G2, G3).
 - **Check guidance like code.** A wrong line is worse than none. Correcting a
   plausible but misleading one took a case from 0 to 59 of 60 (BT).
 
@@ -85,10 +88,23 @@ Intent and feedback are vendor habits, outside the specification.
 
 ## Testing
 
+How to test anything with a model in it is in `execution`, "Verifying
+model-shaped work", and in the `team` skill's `roles/ai-engineer.md`: one run
+is weak evidence, repeat the few cases in question instead of running
+everything once, read the answers and not only the scores. It holds here too.
+How many questions, runs and models follows from what the test has to settle
+and what a mistake would cost. A quick look may need a run or two, while
+telling two texts apart takes enough repeats that the gap is clearly larger
+than the spread. A workspace may have its own names for how far a run reaches;
+use them.
+
+What is particular to tools is that somebody else's model and client read the
+texts:
+
 | Layer | When | What |
 |---|---|---|
 | 1. No model | Every change | Another person's data can't be reached, whatever a call asks for. Then lengths, schemas, that no rule sits only in the server instructions, and what each kind of account sees and stores |
-| 2. Model matrix | A text the model reads changes, or a new model comes out | Old texts against new on made-up data: a fixed set of 5 to 10 questions, about 10 runs each, on a small, a middle and a large model. Graded by rule where the answer is a figure or a tool choice |
+| 2. Model matrix | A text the model reads changes, or a new model comes out | Old texts against new on made-up data, on models of different sizes, since small ones fail where large ones hide the fault. Graded by rule where the answer is a figure or a tool choice |
 | 3. The real client | Before it is named as supported, and when it changes | Sign-in, what reaches the model, a question of each kind, a refusal, feedback |
 
 Layer 2 includes conversations where a later question builds on an earlier
@@ -97,7 +113,7 @@ tools and gradual shifts of topic, to check that our tools are used when
 relevant and left alone otherwise. Keeping a very long conversation in shape
 is their agent's job.
 
-At ten runs, a gap under four is noise. Count calls from the server's log.
+Count calls from the server's log.
 
 What to accept depends on the kind of failure:
 

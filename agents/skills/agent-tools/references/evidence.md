@@ -45,6 +45,8 @@ Practice: Notion words its pointer to guidance as required.
 
 ### Our own runs
 
+Replaced, not added to, when a later run says more.
+
 Measured on 28 December 2026: twelve blind runs on an invented personal log,
 through a command that gave the real server's texts and answers, not a chat
 client. One or two runs per model and task, so they show a direction only.
