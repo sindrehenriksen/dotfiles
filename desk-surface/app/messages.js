@@ -45,6 +45,14 @@
     // How many a press would place.
     toSend: () => ready().length,
     open: () => v.open?.message.id ?? null,
+    // What names a session, drawn again as the names change.
+    renamed() {
+      const o = v.open;
+      if (!o || !lib) return;
+      drawHead(o.message);
+      drawStrip(o, o.message);
+      drawActs(o, o.message);
+    },
     order(ids) {
       order = ids;
       tell('order', { ids });
@@ -129,7 +137,7 @@
     const i = run.id == null ? -1 : d.slots.indexOf(run.id);
     const words = lib.openWords(m);
     const link = lib.webLink(m.link);
-    const by = m.versions.length ? `<div class="m-by">${i < 0 ? '' : `<span class="sl">${placeAt(i)}</span>`}<span>${esc(lib.bySession(m, run.running !== false))}</span></div>` : '';
+    const by = m.versions.length ? `<div class="m-by">${i < 0 ? '' : `<span class="sl">${placeAt(i)}</span>`}<span>${esc(lib.bySession(m, run.running !== false, names.of(m.by)))}</span></div>` : '';
     put('m-head', `<div class="m-title">${window.placeIcon(m.via)}<span>${esc(lib.titleWords(m))}</span>${link && words ? `<button class="out" data-link="${esc(link)}">${words}</button>` : ''}</div>${by}`);
   }
 
@@ -141,7 +149,7 @@
     const w = m.end || o.editing || o.kept ? null : lib.changeWords(m);
     $('m-strip').hidden = !w;
     if (!w) return;
-    const said = [`${w.by} ${w.did}, from ${w.from}.`, w.head && 'It changed who gets it or the subject.', w.added && 'New words are green.'].filter(Boolean).join(' ');
+    const said = [`${names.of(w.by)} ${w.did}, from ${w.from}.`, w.head && 'It changed who gets it or the subject.', w.added && 'New words are green.'].filter(Boolean).join(' ');
     const gone = w.gone ? `<button class="gone-key" data-act="gone" aria-expanded="${o.gone}"><u>${o.gone ? 'Hide what it took out' : `Show the ${esc(w.gone)} it took out`}</u>${key('o')}</button>` : '';
     put('m-strip', `<span class="said">${esc(said)}${gone && ' '}${gone}</span>${o.placing === 'placing' ? '' : button('back', 'Undo', 'Cmd + z')}`);
   }
@@ -194,7 +202,7 @@
       if (noted) rest.push(noted);
       rest.push(acts(`${button('done', 'Done', 'Cmd + s')}<span class="say-send">shows the finished ${m.via === 'mail' ? 'mail' : 'message'}</span>`));
     } else if (m.end) {
-      const w = lib.endWords(m, hhmm);
+      const w = lib.endWords(m, hhmm, names.of);
       rest.push(acts(say(w.lead, w.rest), 'calm'));
       rest.push(acts(`${m.end.state === 'discarded' ? button('back', 'Undo', 'Cmd + z') : openIt}<span class="end"></span>${lib.isKept(m) ? button('discard', 'Take it off the list', 'Cmd + ⌫', 'plain') : ''}`));
     } else if (o.placing === 'placing') {

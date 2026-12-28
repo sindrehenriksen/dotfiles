@@ -74,6 +74,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `alerts` | none | alerts read from Slack ("Tiles") |
 | `overview` | none | the file the topics view shows ("The topics") |
 | `signature` | none | the HTML file that goes under a mail ("Messages") |
+| `hideNamePrefix` | none | a start of session names that the window leaves off where it draws them: with `"harbour-"`, `harbour-main` reads `main`. The name itself stays whole everywhere else. Two open sessions that would read alike both show in full |
 
 `<dir>/launch.json` says how terminals start: `shell` (else `$SHELL`), `env` for every process started, and `args` for every `claude` the desk starts. A terminal gets the environment of a fresh login shell, with `env` on top.
 

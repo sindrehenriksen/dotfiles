@@ -89,16 +89,16 @@ export const headline = (r) => (r.state === 'you' && r.short) || (r.question?.ti
 export const blocksRank = (r) => (BLOCKS.includes(r.blocks) ? BLOCKS.indexOf(r.blocks) : BLOCKS.length);
 // The few words at the end of a row's headline, for what blocks more than
 // itself, and '' for the rest.
-export function blocksTag(r) {
+export function blocksTag(r, drawn = (name) => name) {
   if (r.state !== 'you') return '';
-  if (r.blocks === 'session') return `blocks ${r.session ?? 'a session'}`;
+  if (r.blocks === 'session') return `blocks ${r.session ? drawn(r.session) : 'a session'}`;
   return r.blocks === 'work' ? 'blocks work' : '';
 }
 // The line that says it, of an open row.
-export function blocksWords(r) {
+export function blocksWords(r, drawn = (name) => name) {
   if (r.state !== 'you') return '';
   const words = {
-    session: r.session ? `Blocks the whole session ${r.session}` : 'Blocks a whole session',
+    session: r.session ? `Blocks the whole session ${drawn(r.session)}` : 'Blocks a whole session',
     work: 'Blocks a bigger piece of work',
     item: 'Blocks only this',
     nothing: 'Blocks nothing',

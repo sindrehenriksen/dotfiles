@@ -32,8 +32,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // `asking` have a question; `resizes` has each size a terminal was sent.
 // `feed.readings` are the tile area's (server.mjs, readTiles), `feed.at` the one
 // the server gives now. `messages`: those waiting when it opens; `edits` has the
-// message editors asked for.
-async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }, rows = ROWS, messages = []) {
+// message editors asked for. `names`: sessions' names by id, else the id, read
+// with each poll.
+async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 }, rows = ROWS, messages = [], names = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-page-'));
   for (const m of messages) store(dir).put(m, {});
   const edits = [];
@@ -45,7 +46,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
   const card = (id) => {
     const [cols, rows] = sizes.get(id).split('x').map(Number);
     const asks = asking.has(id);
-    return { id, kind: 'claude', name: id, pid: 1, state: asks ? 'choice' : 'idle', back: null, needsYou: asks, now: asks ? 'asks: which?' : '', detail: [], last: 'done', tail: [], since: 0, bells: 0, cols, rows };
+    return { id, kind: 'claude', name: names[id] ?? id, pid: 1, state: asks ? 'choice' : 'idle', back: null, needsYou: asks, now: asks ? 'asks: which?' : '', detail: [], last: 'done', tail: [], since: 0, bells: 0, cols, rows };
   };
   const clients = new Set();
   const server = net.createServer((s) => {
@@ -94,7 +95,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
     for (const s of clients) s.destroy();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { dir, resizes, asking, typed, refuses, edits };
+  return { dir, resizes, asking, typed, refuses, edits, names };
 }
 
 // The desk as `saved`, with one press once every terminal has its size. Gives
@@ -271,8 +272,8 @@ const TOPICS = [
   { state: 'waiting', title: 'Quote', topic: 'Sails', waitsFor: 'the sailmaker', link: 'BOAT-12' },
   { state: 'moving', title: 'Tide tables', topic: 'Tides' },
 ];
-async function listOf(t, { size = '1512x949', saved = {}, messages = [] } = {}) {
-  const run = await opened(t, { view: 'topics', ...saved }, 'test/fixtures/drive.mjs', ['--wait', '120000', '--size', size], undefined, TOPICS, messages);
+async function listOf(t, { size = '1512x949', saved = {}, messages = [], names } = {}) {
+  const run = await opened(t, { view: 'topics', ...saved }, 'test/fixtures/drive.mjs', ['--wait', '120000', '--size', size], undefined, TOPICS, messages, names);
   const { drive, until, caps } = driver(run.dir);
   const words = (sel) => `document.querySelector('${sel}')?.innerText.replace(/\\s+/g, ' ').trim()`;
   const list = {
@@ -1089,4 +1090,58 @@ test('Cmd + n from a search closes it, and what is typed is the message\'s', { s
     await l.keys('Escape');
     await l.left();
   }
+});
+
+test('hideNamePrefix shortens the names drawn, and only those', { skip }, async (t) => {
+  const messages = [{ ...MESSAGE, by: 'harbour-log' }];
+  const l = await listOf(t, { messages, names: { s1: 'harbour-main', s2: 'harbour-log', s3: 'harbour-berths' } });
+  const settings = (hideNamePrefix) => fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', hideNamePrefix }));
+  const line = `[...document.querySelectorAll('#names .s .n')].slice(0, 3).map((x) => x.innerText).join()`;
+  const reads = (names) => l.until(`${line} === '${names}'`, `the line does not read ${names}`);
+  const text = (sel) => l.drive({ js: `document.querySelector('${sel}').textContent.replace(/\\s+/g, ' ')` });
+  l.file([{ state: 'you', title: 'Order the rope', topic: 'Berth', session: 'harbour-berths', blocks: 'session' }, { state: 'you', title: 'Sign the lease', topic: 'Berth', session: 'harbour-gone', blocks: 'session' }]);
+  await l.until(`document.querySelectorAll('.blocks').length === 2`, 'no rows');
+  await reads('harbour-main,harbour-log,harbour-berths');
+
+  settings('harbour-');
+  await reads('main,log,berths');
+  assert.match(await text('#stage-head'), /main/);
+  assert.doesNotMatch(await text('#stage-head'), /harbour-/);
+  // Rows, tips and what a screen reader hears, the closed session's too.
+  await l.until(`!document.querySelector('#topics').innerHTML.includes('harbour-')`, 'a whole name stays in the topics');
+  assert.match(await text('#topics'), /blocks berths.*berths to the stage.*blocks gone/);
+
+  await l.caps(EAST);
+  await l.at('Order the rope');
+  assert.equal(await l.hint(), 'Return open · g session · c comment to main · Esc back');
+  await l.keys('c');
+  assert.match((await l.typed(1))[0], /^s1 \[About "Order the rope" .*; session harbour-berths\): \]$/);
+  await l.left();
+  // A question's comment names the session whole, and Cmd + w's reads short.
+  l.asking.add('s2');
+  await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
+  await l.caps(EAST);
+  await l.keys('g', 'g');
+  await l.at('2 log');
+  await l.keys('c');
+  assert.deepEqual(await l.typed(1), ['s1 [About what the session "harbour-log" asks me, "which?": ]']);
+  await l.left();
+  l.asking.delete('s2');
+  await l.keys('Cmd+w');
+  await l.until(`d.armed === 'close'`, 'no question before closing');
+  assert.match(await text('#bar-say'), /close main ·/);
+  await l.keys('Escape');
+  await l.until(`!d.armed`, 'still armed');
+
+  await l.keys('Cmd+n');
+  await l.until(`openMessage.shown() && /log wrote it/.test(document.getElementById('m-head').textContent)`, 'the message does not name log');
+  // A session renamed to read as another: both whole, the message's writer too.
+  l.names.s3 = 'log';
+  await reads('main,harbour-log,log');
+  await l.until(`/harbour-log wrote it/.test(document.getElementById('m-head').textContent)`, 'the message keeps the short name');
+  l.names.s3 = 'harbour-berths';
+  await reads('main,log,berths');
+
+  settings(7);
+  await reads('harbour-main,harbour-log,harbour-berths');
 });

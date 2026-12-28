@@ -599,23 +599,24 @@ export function openWords(m) {
   return m.thread ? 'Open the thread' : m.channel ? 'Open the channel' : 'Open the chat';
 }
 
-export function bySession(m, up) {
+export function bySession(m, up, by = m.by) {
   const own = m.versions.slice(0, index(m) + 1).some((v) => v.own);
-  const wrote = own ? `${m.by} wrote it, and you changed it.` : up ? `${m.by} wrote it.` : `${m.by} wrote it and is closed.`;
-  const closed = up ? '' : own ? ` ${m.by} is closed. Any open session can change it.` : ' Any open session can change it.';
+  const wrote = own ? `${by} wrote it, and you changed it.` : up ? `${by} wrote it.` : `${by} wrote it and is closed.`;
+  const closed = up ? '' : own ? ` ${by} is closed. Any open session can change it.` : ' Any open session can change it.';
   return `${wrote}${closed}${m.left_out ? ` ${m.left_out}` : ''}`;
 }
 
 // How it ended, { lead, rest }.
-export function endWords(m, clock) {
-  const { state, at: when, by } = m.end;
+export function endWords(m, clock, drawn = (name) => name) {
+  const { state, at: when } = m.end;
+  const [by, wrote] = [m.end.by && drawn(m.end.by), drawn(m.by)];
   const box = m.via === 'mail' ? 'It is a draft in Gmail, not sent.' : `It is in the ${m.thread ? "thread's reply box" : m.channel ? "channel's message box" : "chat's message box"} in Slack, not sent.`;
   const found = m.via === 'mail' ? 'You find it in Gmail.' : `You find it in the ${m.thread ? 'thread' : m.channel ? 'channel' : 'chat'} in Slack.`;
-  const account = m.end.account ? ` The account ${m.by} runs on could not place it, so ${m.end.account} did: check that it is your ${m.via === 'mail' ? 'Gmail' : 'Slack'}.` : '';
+  const account = m.end.account ? ` The account ${wrote} runs on could not place it, so ${m.end.account} did: check that it is your ${m.via === 'mail' ? 'Gmail' : 'Slack'}.` : '';
   if (state === 'placed') return { lead: box, rest: `Change and send it there.${account}` };
   if (state === 'sent') return { lead: `${by ?? 'A session'} sent it ${clock(when)}.`, rest: `${found} The desk keeps no copy.` };
-  if (state === 'discarded') return { lead: 'Discarded.', rest: m.session ? `${m.by} is told, so it doesn't write it again.` : '' };
-  return { lead: `${by ?? m.by} took it back ${clock(when)}.`, rest: 'It is out of your list.' };
+  if (state === 'discarded') return { lead: 'Discarded.', rest: m.session ? `${wrote} is told, so it doesn't write it again.` : '' };
+  return { lead: `${by ?? wrote} took it back ${clock(when)}.`, rest: 'It is out of your list.' };
 }
 
 // Whether a press places it: not one being placed, perhaps placed, or not

@@ -49,6 +49,7 @@ import { action, chord, readKey, typedText, STRIP_KEY, MOVE_KEY, SECOND_KEY, ARM
 import * as desk from '../lib/desk.mjs';
 import { goTarget, DIRS, LIST } from '../lib/spatial.mjs';
 import { noComment } from '../lib/topics.mjs';
+import { shownNames } from '../lib/names.mjs';
 import { layout, splitStep } from '../lib/layout.mjs';
 import { NOTES_ID, REVIEW_KEYS, notesEditor } from '../lib/editor.mjs';
 import { listTyping, G_MS, STILL_MS, readTyping } from '../lib/list.mjs';
@@ -190,7 +191,7 @@ function counts() {
   return {
     sessions: live.length,
     busy: busy.length,
-    busyNames: busy.map((c) => c.name || c.id),
+    busyNames: busy.map((c) => names().card(c)),
     outdated: versions.length,
     installed: versions[0]?.match(/, (\S+) installed$/)?.[1] ?? null,
     autoRestart,
@@ -287,6 +288,13 @@ let gridView = null;
 let cardGrids = {};
 const applied = new Map();
 let lastCards = [];
+// The setting that shortens the names drawn (lib/names.mjs), read with each
+// poll, and what the page was last told of it.
+let hidePrefix = null;
+let prefixSent;
+const names = () => shownNames(lastCards, hidePrefix);
+// A terminal's name as drawn, by its desk id.
+const drawn = (id) => names().card(lastCards.find((c) => c.id === id), id);
 // The tile area's data the page has (its version), from the server's polls.
 let tilesSeen = null;
 // The pty watched for each session id, by pid: a session started again
@@ -555,6 +563,11 @@ async function poll() {
   if (!server) return;
   const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen, compat: pageCompat });
   if (!r.ok) return;
+  hidePrefix = readJson(path.join(dir, 'settings.json'))?.hideNamePrefix ?? null;
+  if (JSON.stringify(hidePrefix) !== prefixSent) {
+    prefixSent = JSON.stringify(hidePrefix);
+    toPage('names', hidePrefix);
+  }
   if (r.tiles) {
     tilesSeen = r.tiles.version;
     toPage('tiles', r.tiles);
@@ -775,7 +788,8 @@ async function comment(text) {
     say(`no comment put in: ${why}`);
     hand.refused(Date.now());
   };
-  const no = noComment(lastCards.find((c) => c.id === id)) ?? (server && watching ? null : 'the server is away');
+  const staged = lastCards.find((c) => c.id === id);
+  const no = noComment(staged, names().card(staged)) ?? (server && watching ? null : 'the server is away');
   if (no) return refuse(no);
   act({ type: 'untype' }, 'list');
   commenting = { id, typed: typeahead() };
@@ -806,7 +820,7 @@ async function bringBack(ids) {
   try {
     const r = await server.request({ op: 'bring-back', ids, pinned: d.open });
     if (!r.ok) return say(`not brought back: ${r.error}`);
-    if (r.elsewhere.length) say(r.elsewhere.map((x) => `${x.name} is ${x.where}: end it there first`).join(' · '));
+    if (r.elsewhere.length) say(r.elsewhere.map((x) => `${drawn(x.id)} is ${x.where}: end it there first`).join(' · '));
     await poll();
   } catch (e) {
     say(`not brought back: ${e.message}`);
@@ -817,7 +831,7 @@ async function bringBack(ids) {
 function nowhere(c) {
   log('key-dropped', { id: c.id, chars: 1, reason: c.back === 'waiting' || c.back === 'coming' ? 'coming back' : 'stopped' });
   if (Date.now() - (d.saidAt ?? 0) < 3000) return;
-  const name = c.name || c.id;
+  const name = names().card(c);
   const click = d.view === 'topics' ? 'click its name' : 'click here';
   say(c.back === 'waiting' || c.back === 'coming' ? `${name} is not back yet: typing goes nowhere` : `${name} is stopped: typing goes nowhere · ${click} to bring it back`);
 }
@@ -853,7 +867,7 @@ function act(a, via) {
     const coming = c?.back === 'coming' || c?.back === 'waiting';
     if (coming || c?.state === 'gone') {
       log('key', { action: 'bring-back', via, stage: d.stage });
-      if (coming && !lastCards.some((x) => x.back === 'stopped' || x.back === 'failed')) return say(`${c.name || c.id} is on its way back`);
+      if (coming && !lastCards.some((x) => x.back === 'stopped' || x.back === 'failed')) return say(`${names().card(c)} is on its way back`);
       return void bringBack();
     }
   }
@@ -1069,7 +1083,7 @@ async function newTerminal() {
 async function closeFocused() {
   const id = desk.focusedId(d);
   if (id == null) return;
-  const name = lastCards.find((x) => x.id === id)?.name || id;
+  const name = drawn(id);
   say(`closing ${name}…`);
   try {
     const r = await server.request({ op: 'kill', id }, 15000);
@@ -1097,7 +1111,7 @@ async function armed(what) {
     if (!c) return hold('nothing to close');
     const draft = (c.draft || c.unsent || c.unrestored || '').replace(/\s+/g, ' ').trim();
     const start = draft.length > DRAFT_START ? `${draft.slice(0, DRAFT_START).trimEnd()}…` : draft;
-    return hold(`Cmd + ${CLOSE_KEY} again to close ${c.name || c.id}${start && ` and lose its unsent draft "${start}"`} · any other key cancels`);
+    return hold(`Cmd + ${CLOSE_KEY} again to close ${names().card(c)}${start && ` and lose its unsent draft "${start}"`} · any other key cancels`);
   }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
@@ -1147,7 +1161,7 @@ let pressedAt = 0;
 // takes a second or so, and says it. No key restarts until then.
 async function armRestart() {
   const id = desk.focusedId(d);
-  const name = lastCards.find((x) => x.id === id)?.name || id;
+  const name = drawn(id);
   const mine = (restartArm = { id, name, losses: [], ready: false, refused: false });
   hold(`Restart ${name}? Checking what it would lose…`);
   let x;
@@ -1275,7 +1289,7 @@ const send = (id, data) =>
       if (!r.ok) return dropped(id, data, r.error);
       // Held while it comes back or restarts: dropped there, and counted.
       if (!r.held || FOCUS.test(data) || isMouseReport(data)) return;
-      const name = lastCards.find((c) => c.id === id)?.name || id;
+      const name = drawn(id);
       const text = r.comingBack ? `${name} is not back yet: typing goes nowhere` : `${name} is restarting: typing is lost`;
       if (d.said !== text || Date.now() - d.saidAt >= 2000) say(text);
     })
@@ -1285,8 +1299,8 @@ function tellLost(lost, reason) {
   if (!lost.length) return;
   for (const x of lost) log('key-dropped', { id: x.id, chars: x.chars, reason: x.cut ? 'held past its bound' : reason });
   const n = lost.reduce((a, x) => a + x.chars, 0);
-  const names = [...new Set(lost.map((x) => lastCards.find((c) => c.id === x.id)?.name || x.id))].join(', ');
-  say(`typing lost while the server was away: ${n} character${n === 1 ? '' : 's'} to ${names}`);
+  const where = [...new Set(lost.map((x) => drawn(x.id)))].join(', ');
+  say(`typing lost while the server was away: ${n} character${n === 1 ? '' : 's'} to ${where}`);
 }
 
 // Sends what was held to the terminals that can take it now; the rest is
@@ -1342,7 +1356,7 @@ function typedInto(id, data) {
   if (!focus && !mouse && (ahead.hold(data) || (commenting?.id === id && commenting.typed.hold(data)))) return;
   const target = id === d.stage || id === d.typing;
   if (!target && !focus && !(justLeft(id) && !mouse)) {
-    if (!mouse) say(`typing to ${lastCards.find((x) => x.id === id)?.name || id} went nowhere: it is no longer typed into`);
+    if (!mouse) say(`typing to ${drawn(id)} went nowhere: it is no longer typed into`);
     return dropped(id, data, 'not on the stage or typed into');
   }
   // A focus change or a pointer's report is of the moment: never held.
@@ -1357,7 +1371,7 @@ function typedInto(id, data) {
   const c = lastCards.find((x) => x.id === id);
   if (!focus && (c?.state === 'exited' || c?.state === 'gone')) {
     dropped(id, data, c.state);
-    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${c.name || id} has ended: typing goes nowhere · ${c.state === 'gone' ? 'click it to bring it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
+    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${drawn(id)} has ended: typing goes nowhere · ${c.state === 'gone' ? 'click it to bring it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
     return;
   }
   if (!target) log('keys-late', { id, chars: data.length });
@@ -1462,7 +1476,7 @@ function typeInto(place) {
   if (c?.state === 'gone') return bringBack([id]);
   if (id != null && id !== d.typing && id !== d.stage && (!c || !watched.has(id))) {
     log('card-typing-refused', { id, state: c?.state ?? null });
-    return say(`${c?.name || id} is not running`);
+    return say(`${drawn(id)} is not running`);
   }
   update(desk.apply(d, { type: 'type', place }));
 }
@@ -1501,7 +1515,7 @@ ipcMain.on('drop', (_e, m) => {
   if (where == null) return refuse('nothing there', place == null ? 'nothing on the stage to drop into' : `place ${place} is empty`);
   if (where !== id) return refuse('desk changed', 'the desk changed under the drop; drop again');
   const c = lastCards.find((x) => x.id === where);
-  if (!c || c.state === 'gone' || !watched.has(where)) return refuse('not running', `${c?.name || where} is not running`);
+  if (!c || c.state === 'gone' || !watched.has(where)) return refuse('not running', `${drawn(where)} is not running`);
   if (typeof data !== 'string' || !data) return refuse(unread ? 'no path' : 'nothing', unread ? `${unread > 1 ? 'those have' : 'that has'} no file path to type` : 'nothing to drop');
   log('drop', fields);
   send(where, data);
@@ -1617,6 +1631,7 @@ function createWindow() {
     toPage('desk', d);
     topicsFile.loaded();
     shownLine = null;
+    prefixSent = undefined;
     updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a
     // fresh connection, so none is streamed twice.

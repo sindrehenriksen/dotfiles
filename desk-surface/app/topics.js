@@ -66,7 +66,7 @@
     const place = placeAt(i);
     const c = cards.get(id);
     const state = says.sessionState(c, now);
-    const name = c?.name || id;
+    const name = names.card(c, id);
     const cls = ['s', id === d.stage && 'on', state === 'asks' && 'asks', panel.includes(id) && 'beside', c?.state === 'gone' && 'off', name.length <= SHORT_NAME && 'short'].filter(Boolean).join(' ');
     const draft = c?.unsent || c?.unrestored ? '<span class="draft-mark">✎<span class="sr"> draft</span></span>' : '';
     const dropped = d.drops?.[id] ? '<span class="dropped-mark">dropped in</span>' : '';
@@ -90,7 +90,7 @@
     const staged = cards.get(d.stage);
     const c = (staged && standing(staged) && staged) ?? [...cards.values()].find((x) => x.restartFailed);
     const x = c && standing(c);
-    return x ? { html: `${esc(c.name || c.id)}: ${esc(x.text)}${c.unrestored && x.text === 'not put back' ? `: ${esc(draftStart(c.unrestored))}` : ''}`, full: x.full } : null;
+    return x ? { html: `${esc(names.card(c))}: ${esc(x.text)}${c.unrestored && x.text === 'not put back' ? `: ${esc(draftStart(c.unrestored))}` : ''}`, full: x.full } : null;
   }
   const NOTE_ROOM = 90;
   function placeNote() {
@@ -161,7 +161,7 @@
     const s = said();
     put('bar-say', s?.asking ? `<div class="bar"><span class="say asking">${s.html}</span></div>` : '');
     const { bars, more } = panelHere() ? { bars: [], more: [] } : askers($('stage').clientHeight < LOW_STAGE ? 1 : 2);
-    const rest = more.length ? `<div class="bar">+${more.length} asking: ${more.map((x) => `<button class="more" data-place="${x.place}" data-tip="${esc(askTip(x))}"><span class="sl">${x.place}</span> ${esc(x.card.name || x.id)}</button>`).join('')}</div>` : '';
+    const rest = more.length ? `<div class="bar">+${more.length} asking: ${more.map((x) => `<button class="more" data-place="${x.place}" data-tip="${esc(askTip(x))}"><span class="sl">${x.place}</span> ${esc(names.card(x.card, x.id))}</button>`).join('')}</div>` : '';
     if (put('stage-asks', bars.map((x) => bar(x)).join('') + rest)) markCut($('stage-asks'));
     clearCursor();
   }
@@ -172,7 +172,7 @@
   function bar(x, short = false) {
     const { id, place, card } = x;
     const a = says.asked(card);
-    return `<button class="bar ask-bar${short ? ' short' : ''}" data-place="${place}" data-id="${esc(id)}" data-tip="${esc(askTip(x))}"><span class="sl">${place}</span><span class="what"><b>${esc(card.name || id)}</b> ${a.title ? `<span class="dim">${esc(a.title)}:</span> ` : ''}${esc(a.words)}${a.code ? ` <code>${esc(a.code)}</code>` : ''}</span><span class="cut" hidden>cut short</span>${card.since ? `<span class="since dim">since ${esc(hhmm(card.since))}</span>` : ''}</button>`;
+    return `<button class="bar ask-bar${short ? ' short' : ''}" data-place="${place}" data-id="${esc(id)}" data-tip="${esc(askTip(x))}"><span class="sl">${place}</span><span class="what"><b>${esc(names.card(card, id))}</b> ${a.title ? `<span class="dim">${esc(a.title)}:</span> ` : ''}${esc(a.words)}${a.code ? ` <code>${esc(a.code)}</code>` : ''}</span><span class="cut" hidden>cut short</span>${card.since ? `<span class="since dim">since ${esc(hhmm(card.since))}</span>` : ''}</button>`;
   }
   // One too long for its room is cut, and the bar says so.
   function markCut(box) {
@@ -212,16 +212,18 @@
   function where(r, list, opened = false) {
     const run = r.session ? lib.runs(r.session, list) : null;
     const at = run?.id != null ? d.slots.indexOf(run.id) : -1;
-    const here = at < 0 ? '' : `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
+    const name = r.session && names.of(r.session);
+    const here = at < 0 ? '' : `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${name} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(name)} to the stage</span></button>`;
     if (r.message) return `<button class="at" data-message="${esc(r.message)}" data-tip="Open it here">${ICONS[lib.source(r).kind]}<span class="sr">${esc(r.from)}, open it here</span></button>`;
     const link = lib.href(r.link);
     if (here && !link) return here;
-    const away = !here && link && r.session ? `<span class="at" data-tip="${esc(`${r.session}, not in the desk`)}">${ICONS.session}<span class="sr">${esc(r.session)}</span></span>` : '';
+    const away = !here && link && r.session ? `<span class="at" data-tip="${esc(`${name}, not in the desk`)}">${ICONS.session}<span class="sr">${esc(name)}</span></span>` : '';
     if (opened && link) return here || away;
     const source = lib.source(r);
     if (!source) return '';
-    const icon = ICONS[source.kind] ? `${ICONS[source.kind]}<span class="sr">${esc(source.name)}</span>` : `<span class="from">${esc(source.name)}</span>`;
-    return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>${here || away}` : `<span class="at" data-tip="${esc(source.name)}">${icon}</span>`;
+    const from = source.kind === 'session' ? name : source.name;
+    const icon = ICONS[source.kind] ? `${ICONS[source.kind]}<span class="sr">${esc(from)}</span>` : `<span class="from">${esc(from)}</span>`;
+    return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>${here || away}` : `<span class="at" data-tip="${esc(from)}">${icon}</span>`;
   }
 
   // The words of a message, or of a part that does not wait on the owner: a
@@ -232,7 +234,7 @@
     const link = lib.href(r.link);
     const run = !link && r.session ? lib.runs(r.session, list) : null;
     const id = run?.id != null && d.slots.includes(run.id) ? run.id : null;
-    const does = link ? `Click opens ${new URL(link).hostname}` : id ? `Click puts ${r.session} on the stage` : '';
+    const does = link ? `Click opens ${new URL(link).hostname}` : id ? `Click puts ${names.of(r.session)} on the stage` : '';
     const tip = [r.advice && lib.adviceWords(r), r.ifNothing && lib.ifNothingWords(r), lib.waitsWords(r), does].filter(Boolean).join('\n');
     const attrs = `class="what" data-key="part ${esc(r.key)}"${tip ? ` data-tip="${esc(tip)}"` : ''}`;
     if (link) return `<button ${attrs} data-link="${esc(link)}">${words}</button>`;
@@ -246,7 +248,7 @@
   // The headline of a row for the owner, with what it blocks at its end: then
   // the two share one line, and the title is cut first.
   function headed(r, due, lead) {
-    const tag = lib.blocksTag(r);
+    const tag = lib.blocksTag(r, names.of);
     const words = `${title(lib.headline(r), lead)}${dueSpan(due)}`;
     return tag ? `<span class="headline">${words}<span class="blocks ${r.blocks}">${esc(tag)}</span></span>` : words;
   }
@@ -269,7 +271,7 @@
     const advice = r.advice && ((!whole && !full && says.shortAdvice(r)) || `Advice: ${r.advice}`);
     const number = r.question?.number;
     const fullTitle = r.question?.title ?? r.title;
-    const blocks = lib.blocksWords(r);
+    const blocks = lib.blocksWords(r, names.of);
     const words = [
       // The number is in the button's name, though it stands outside it.
       number ? `<span class="sr">${esc(number)}. </span>` : '',
@@ -351,11 +353,11 @@
   function quietPart(quiet, list, now, cols) {
     if (!quiet.length) return '';
     const per = Math.ceil(quiet.length / cols);
-    const names = quiet.map((t, i) => `<button class="qt${openKey === t.key ? ' here' : ''}" data-row data-key="q ${esc(t.key)}" ${toggle(t)} style="grid-area: ${(i % per) + 1} / ${Math.floor(i / per) + 1}"><span>${esc(t.name)}</span>${marks(t, list)}</button>`).join('');
+    const cells = quiet.map((t, i) => `<button class="qt${openKey === t.key ? ' here' : ''}" data-row data-key="q ${esc(t.key)}" ${toggle(t)} style="grid-area: ${(i % per) + 1} / ${Math.floor(i / per) + 1}"><span>${esc(t.name)}</span>${marks(t, list)}</button>`).join('');
     const open = quiet.find((t) => t.key === openKey);
     const box = open ? `<div class="opened" data-key="opened ${esc(open.key)}"><button class="name" ${toggle(open)}>${esc(open.name)}</button>${groups(open, list)}</div>` : '';
     const still = quiet.some((t) => t.stopped) ? '<span><i class="still"></i>stopped</span>' : '';
-    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr))">${names}</div>${box}</div>`;
+    return `<div class="quiet"><div class="legend"><span>${quiet.length} other${quiet.length === 1 ? '' : 's'}</span><span><i class="moving"></i>moving</span><span><i class="waiting"></i>waiting for others</span>${still}</div><div class="names" style="grid-template-columns: repeat(${cols}, minmax(0, 1fr))">${cells}</div>${box}</div>`;
   }
 
   const empty = (title, ...lines) => `<div class="empty"><b>${title}</b>${lines.filter(Boolean).map((l) => `<p>${l}</p>`).join('')}</div>`;
@@ -620,7 +622,7 @@
     return { title: r.title, topic: topic.alone ? null : topic.name, state: state(r), waitsFor: r.waitsFor, session, from: r.from, link: r.message ? `message ${r.message} in the desk` : r.link, sessions: own.length ? own : here(parts(topic)) };
   }
   const goesTo = (el) => (el.dataset.link || el.dataset.open ? null : (el.dataset.stage ?? el.dataset.id ?? null));
-  const nameOf = (id) => cards.get(id)?.name || id;
+  const nameOf = (id) => names.card(cards.get(id), id);
 
   // The keys that work on the marked row, in one line; short of room the least
   // needed go, and a long session's name is cut before Esc is. What is said
@@ -695,7 +697,8 @@
       return id == null ? { say: `"${title}" has no session in the desk` } : void toStage(placeAt(d.slots.indexOf(id)));
     },
     comment: (el) => {
-      const no = says.noComment(cards.get(d.stage));
+      const staged = cards.get(d.stage);
+      const no = says.noComment(staged, names.card(staged));
       return no ? { say: `no comment put in: ${no}`, refused: true } : { comment: says.reference(about(el)) };
     },
   };

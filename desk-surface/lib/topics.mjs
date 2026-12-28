@@ -89,9 +89,8 @@ export const sessionToGo = (ids, cards) => ids.find((id) => cards.get(id)?.needs
 
 // Why the terminal on the stage can take no comment, or null when it can: only
 // a Claude Code session at its prompt box has a place for one.
-export function noComment(c) {
+export function noComment(c, name = c?.name || c?.id) {
   if (!c) return 'nothing is on the stage';
-  const name = c.name || c.id;
   if (c.kind !== 'claude') return `${name} is not a Claude Code session`;
   if (c.state === 'gone' || c.state === 'exited') return `${name} is stopped`;
   return c.needsYou ? `${name} asks you something first` : null;

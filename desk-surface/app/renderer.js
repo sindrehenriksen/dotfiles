@@ -15,6 +15,22 @@ let d = { slots: [], stage: null, moving: false, open: [] };
 const placeAt = (i) => (i === 9 ? 0 : i + 1);
 const idAt = (place) => d.slots[place === 0 ? 9 : place - 1] ?? null;
 let cards = new Map();
+// The names as drawn (lib/names.mjs, shownNames), made anew as the terminals
+// or the setting change; whole until both are in.
+let namesLib = null;
+let hidePrefix = null;
+let names = { of: (name) => name, card: (c, id = c?.id) => c?.name || id };
+// What every name reads as follows from this.
+let namedAs = '';
+function nameThem() {
+  if (!namesLib) return;
+  names = namesLib.shownNames([...cards.values()], hidePrefix);
+  const as = JSON.stringify([hidePrefix, [...cards.values()].map((c) => [c.name, names.card(c)])]);
+  if (as === namedAs) return;
+  namedAs = as;
+  // An open message is otherwise drawn only as the messages change.
+  openMessage?.renamed();
+}
 // The open message, once messages.js has loaded.
 let openMessage = null;
 // The stage's size, and each terminal's own where the main process gave it
@@ -735,7 +751,7 @@ function searchAll() {
   $('all-n').textContent = !q ? 'every terminal' : !results.length ? 'no match' : `${results.length}${results.length >= ALL_MAX ? '+' : ''} in ${groups.length} terminal${groups.length > 1 ? 's' : ''}`;
   $('all-list').innerHTML = groups
     .map((g) => {
-      const head = `<div class="ag"><span class="sl">${g.place}</span><b>${esc(c(g.id).name || g.id)}</b>${folderMark(c(g.id), 0)}<span class="dim">${g.n >= ALL_PER_TERMINAL ? `first ${g.n}` : g.n}</span></div>`;
+      const head = `<div class="ag"><span class="sl">${g.place}</span><b>${esc(names.card(c(g.id), g.id))}</b>${folderMark(c(g.id), 0)}<span class="dim">${g.n >= ALL_PER_TERMINAL ? `first ${g.n}` : g.n}</span></div>`;
       const rows = results.slice(g.from, g.from + g.n).map((r, k) => {
         const sn = searchLib.snippet(r.text, r.at, q.length);
         return `<div class="ar" data-i="${g.from + k}">${esc(sn.before)}<mark>${esc(sn.hit)}</mark>${esc(sn.after)}</div>`;
@@ -912,6 +928,7 @@ $('view-key').addEventListener('click', () => window.desk.view());
 
 window.desk.on('cards', (list) => {
   cards = new Map(list.map((c) => [c.id, c]));
+  nameThem();
   for (const [id, t] of terms) t.el.classList.toggle('claude', cards.get(id)?.kind === 'claude');
   // A closed terminal's page terminal goes with it.
   for (const [id, t] of terms) {
@@ -927,6 +944,18 @@ window.desk.on('status', (s) => {
   $('status').textContent = s;
   $('status').title = s;
 });
+
+function renamed() {
+  nameThem();
+  draw();
+}
+window.desk.on('names', (prefix) => {
+  hidePrefix = prefix;
+  renamed();
+});
+import('../lib/names.mjs')
+  .then((m) => ((namesLib = m), renamed()))
+  .catch((e) => ($('status').textContent = `names: ${e.message}`));
 
 // The restore's account, or what is stopped (`gone`).
 let account = null;
@@ -1058,7 +1087,7 @@ function said() {
   const focused = d.typing ?? d.stage;
   if (d.moving) {
     const c = cards.get(focused);
-    return { asking: true, html: `Move <b>${esc(c?.name || focused)}</b> to: press a place's number · Esc cancels` };
+    return { asking: true, html: `Move <b>${esc(names.card(c, focused))}</b> to: press a place's number · Esc cancels` };
   }
   // The main process words these whole.
   if (d.armed === 'restart' || d.armed === 'update' || d.armed === 'holder' || d.armed === 'close') return { asking: true, html: esc(d.armedText || '') };
@@ -1587,7 +1616,7 @@ function stageNote(c) {
   $('stage-note').hidden = !gone;
   if (!gone) return;
   const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : 'Cmd + r brings every stopped terminal back · Cmd + w, Cmd + w closes this one.';
-  put('stage-note', `<b>${esc(c.name || c.id)}</b><div>${esc(c.now)}</div><div class="dim">${hint}</div>`);
+  put('stage-note', `<b>${esc(names.card(c))}</b><div>${esc(c.now)}</div><div class="dim">${hint}</div>`);
 }
 
 function draw() {
@@ -1600,7 +1629,7 @@ function draw() {
   const beside = inTopics() ? (deskLib?.panelCards(d) ?? []) : null;
   document.querySelector('main').classList.toggle('beside', !!beside?.length);
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(staged.name || staged.id)}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(names.card(staged))}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   // The topics count these; the cards have only this.
   const n2 = beside ? 0 : (openMessage?.toSend() ?? 0);
@@ -1628,7 +1657,7 @@ function draw() {
     const grow = d.heights?.[id] && !beside && !deskLib?.alone(d, id) ? String(1.5 ** d.heights[id]) : '';
     const item = (html, screen = false) => ({ id, place, cls: cls.join(' '), html, screen, grow });
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
-    const name = esc(c.name || c.id);
+    const name = esc(names.card(c));
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
     const since = c.since ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
