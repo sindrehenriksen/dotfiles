@@ -109,7 +109,7 @@ const TITLE_MAX = 160;
 const REFERENCE_MAX = 700;
 const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 const TURNS = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-const bare = (s) => (s ?? '').replace(TURNS, '').replace(UNSEEN, ' ').replace(/ {2,}/g, ' ').trim();
+export const bare = (s) => (s ?? '').replace(TURNS, '').replace(UNSEEN, ' ').replace(/ {2,}/g, ' ').trim();
 function cut(s, max = TITLE_MAX) {
   const all = [...bare(s)];
   return all.length > max ? `${all.slice(0, max - 1).join('').trimEnd()}…` : all.join('');

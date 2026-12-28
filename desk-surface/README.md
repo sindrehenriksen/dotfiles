@@ -73,6 +73,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `dashboardEverySeconds` | 60 | how often it is read |
 | `alerts` | none | alerts read from Slack ("Tiles") |
 | `overview` | none | the file the topics view shows ("The topics") |
+| `cloudSessions` | none | cloud sessions shown at the foot of the topics ("The topics") |
 | `signature` | none | the HTML file that goes under a mail ("Messages") |
 | `hideNamePrefix` | none | a start of session names that the window leaves off where it draws them: with `"harbour-"`, `harbour-main` reads `main`. The name itself stays whole everywhere else. Two open sessions that would read alike both show in full |
 
@@ -193,7 +194,7 @@ A click on its row opens it and leaves the typing where it was; Caps + s, or a c
 
 | Keys | What they do |
 | --- | --- |
-| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, what is due and the numbered questions, the topics and their parts, then the others. An open topic's parts come after its name, and an open row's link after it |
+| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, what is due and the numbered questions, the topics and their parts, then the others and the cloud sessions. An open topic's parts come after its name, and an open row's link after it |
 | gg, Shift + g | mark the first row or the last |
 | Ctrl + d, u | move half of what the list shows, down or up |
 | Return | what a click there does: open or close a topic or a row that waits for the owner; on another part, open its link or go to its session; open a message; on what a session asks, go to that session |
@@ -410,6 +411,20 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 The panel shows when the file was written, in amber after three hours. With no `written`, or one later than the file's own last change, it shows when the file changed and says so. When the file cannot be read, it says why over the last rows it could read. Rows and fields it cannot use are counted, and named on hover. A moving part whose session is not running is marked stopped.
 
 For a phone, `node ~/dotfiles/desk-surface/overview-page.mjs [overview.json [page.html]]` writes the same topics as one HTML file, with no script and nothing loaded from outside, and prints its path. By default it reads the file above and writes `topics.html` beside it. It is a snapshot: it gives dates in place of "today", says nothing of which sessions run, and is never written inside this repo.
+
+**Cloud sessions.** A Claude Code session that runs in the cloud has no terminal here, so it gets a row in a block marked "Cloud" at the foot of the topics, under the list. `cloudSessions` in `<dir>/settings.json` names them, read on each use:
+
+```json
+"cloudSessions": [{ "name": "harbour-sails", "id": "session_…", "configDir": "/Users/kari/.claude" }]
+```
+
+`id` is the end of the session's address on claude.ai, and `configDir` the config dir of the account that owns it. An entry that cannot be used is left out, and the block says why on hover.
+
+- A row has a dot as the terminals do, the name, `working` or `idle` with the time the session last did something, and its last message on one line. Hovering gives much more of the message. A click, or Return on the row marked with the keys, opens it on claude.ai. Nothing can be typed to it from here.
+- It reads as working until its turn ends. A turn that has not ended but has been silent for 25 minutes reads `no news since`.
+- A dashed ring means the desk does not know how it is now. The row then says `not read yet`, `could not be read`, or `not read since` a time with what it was then, after a failed read or one more than ten minutes old. It says `not known now` where the newest events held none the desk is shown, as when subagents did all of the latest work.
+- The server reads them only while a window is open and in front, each at most every three minutes, one at a time, and less often after a failure, up to every ten minutes. A changed `configDir` is read at once. A read is one headless `claude` run of about five seconds with a mod (`cloud-mod/`) that lists the session's newest events. It costs nothing: the run names a model that does not exist, so no model call can succeed even if the mod fails to load (`lib/cloud-read.mjs`).
+- The last answer is kept in `<dir>/cloud.json`, readable by the owner's user alone. The log has how long each read took and how it went, and no words of the session.
 
 ## Messages
 

@@ -1,0 +1,1 @@
+{ "name": "desk-cloud", "version": "0.1.0", "description": "Reads one cloud session's events for the desk, with no model turn (../lib/cloud-read.mjs)" }

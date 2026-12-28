@@ -18,10 +18,11 @@ export function environment(seat, env, more) {
 }
 
 // Resolves once it has ended, with { code, timedOut, error }; rejects only
-// where it could not be started at all. Stdin is closed.
-export function run(bin, args, { cwd, env, runMs }) {
+// where it could not be started at all. Stdin is closed. `signal` aborted kills
+// it at once; without one it outlives this process.
+export function run(bin, args, { cwd, env, runMs, signal }) {
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { cwd, env, stdio: 'ignore' });
+    const child = spawn(bin, args, { cwd, env, stdio: 'ignore', signal, killSignal: 'SIGKILL' });
     let timedOut = false;
     const timers = [setTimeout(() => ((timedOut = true), child.kill('SIGTERM')), runMs), setTimeout(() => child.kill('SIGKILL'), runMs + KILL_MS)];
     const done = (code, error) => (timers.forEach(clearTimeout), resolve({ code, timedOut, error }));

@@ -171,6 +171,24 @@ main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics .stopped { color: var(--down); font-size: 12px; }
 #topics .path { color: var(--dim); font: 12px var(--font); }
 
+/* The cloud sessions at the panel's foot: two lines each, whatever they say,
+   so the list above moves only when the setting changes. */
+#topics-cloud { flex: none; max-height: 40%; overflow-y: auto; scrollbar-width: none; padding: 2px 12px 4px; border-top: 1px solid var(--line); }
+#topics-cloud:empty { display: none; }
+#topics-cloud .cloud-label { padding-top: 3px; color: var(--dim); font-size: 12px; line-height: 16px; }
+#topics-cloud .cloud { display: block; width: 100%; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; line-height: 18px; text-align: left; white-space: nowrap; cursor: pointer; }
+#topics-cloud .cloud-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#topics-cloud .dot { margin: 0 3px; }
+.dot.unknown { border-style: dashed; }
+#topics-cloud .cloud-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#topics #topics-cloud .cloud:hover { text-decoration: none; }
+#topics-cloud .cloud:hover .cloud-name { text-decoration: underline; text-underline-offset: 3px; }
+#topics-cloud .cloud-state { flex: none; margin-left: auto; color: var(--dim); font-size: 12px; }
+#topics-cloud .unsure .cloud-state { color: var(--ask); }
+#topics-cloud .cloud-said { display: block; margin-left: 21px; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 12px; }
+#topics-cloud .cloud-skipped { padding: 3px 0; color: var(--ask); font-size: 12px; }
+main.topics.wide:not(.message) #topics-cloud { padding: 4px 16px 6px; }
+
 /* What needs nothing from the owner: names, and a mark for each part. */
 #topics .quiet { flex: 1 0 auto; margin: 0 -12px; padding: 8px 12px 10px; border-top: 1px solid var(--line); background: #1d2126; font-size: 12px; }
 #topics .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 4px; color: var(--dim); }

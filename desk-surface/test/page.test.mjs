@@ -43,6 +43,8 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
   const asking = new Set();
   const typed = [];
   const refuses = { why: null };
+  // The cloud sessions' rows as the server gives them with a poll.
+  const cloud = { value: null };
   const card = (id) => {
     const [cols, rows] = sizes.get(id).split('x').map(Number);
     const asks = asking.has(id);
@@ -55,7 +57,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
     lines(s, (m) => {
       const reply = (x = {}) => send(s, { re: m.seq, ok: true, ...x });
       if (m.op === 'ping') return reply({ root: '/nowhere', compat: COMPAT, code: {} });
-      if (m.op === 'cards') return reply({ cards: IDS.map(card), tiles: feed.readings[feed.at] && m.tilesSeen !== feed.at + 1 ? { version: feed.at + 1, ...feed.readings[feed.at] } : null, asks: [], account: null, gone: null });
+      if (m.op === 'cards') return reply({ cards: IDS.map(card), tiles: feed.readings[feed.at] && m.tilesSeen !== feed.at + 1 ? { version: feed.at + 1, ...feed.readings[feed.at] } : null, asks: [], account: null, gone: null, cloud: cloud.value });
       if (m.op === 'watch') send(s, { ev: 'ring', id: m.id, cols: 120, rows: 40, data: m.id });
       if (m.op === 'message-edit') {
         edits.push(m);
@@ -95,7 +97,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
     for (const s of clients) s.destroy();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { dir, resizes, asking, typed, refuses, edits, names };
+  return { dir, resizes, asking, typed, refuses, edits, names, cloud };
 }
 
 // The desk as `saved`, with one press once every terminal has its size. Gives
@@ -1144,4 +1146,86 @@ test('hideNamePrefix shortens the names drawn, and only those', { skip }, async 
 
   settings(7);
   await reads('harbour-main,harbour-log,harbour-berths');
+});
+
+// Cloud sessions as the server gives them, one in each state.
+function cloudRows(now = Date.now()) {
+  const read = { readAt: now, triedAt: now, lastAt: now, messageAt: now };
+  return {
+    rows: [
+      { id: 'session_a', name: 'harbour-sails', ...read, state: 'working', message: 'Cutting the new jib.' },
+      { id: 'session_b', name: 'harbour-hull', ...read, state: 'idle', message: `Done. <img src="x">\n${'The hull is sanded and oiled. '.repeat(20)}` },
+      { id: 'session_c', name: 'harbour-rig', ...read, readAt: now - 20 * 60000, state: 'working', failedAt: now, why: 'no answer in 45 s', message: 'Splicing.' },
+      { id: 'session_d', name: 'harbour-new' },
+    ],
+    problems: [],
+  };
+}
+const CLOUD = `[...document.querySelectorAll('#topics-cloud .cloud')].map((x) => [x.querySelector('.cloud-name').innerText, x.querySelector('.cloud-state').innerText.replace(/\\d\\d?[:.]\\d\\d( [AP]M)?/g, 'T'), x.querySelector('.dot').className, Math.round(x.getBoundingClientRect().height)])`;
+const LIST_HEIGHT = `document.getElementById('topics-scroll').clientHeight`;
+
+test('cloud sessions: a row each at the panel\'s foot, saying no more than is known, at one height', { skip }, async (t) => {
+  const l = await listOf(t);
+  fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', hideNamePrefix: 'harbour-' }));
+  const block = () => l.drive({ js: `document.getElementById('topics-cloud').offsetHeight` });
+  assert.equal(await block(), 0, 'none configured, no block');
+  l.cloud.value = cloudRows();
+  await l.until(`document.querySelectorAll('#topics-cloud .cloud').length === 4 && document.querySelector('#topics-cloud .cloud-name').innerText === 'sails'`, 'no rows');
+  const rows = await l.drive({ js: CLOUD });
+  assert.deepEqual(rows.map((r) => r.slice(0, 3)), [
+    ['sails', 'working · T', 'dot works'],
+    ['hull', 'idle · T', 'dot'],
+    ['rig', 'not read since T · was working', 'dot unknown'],
+    ['new', 'not read yet', 'dot unknown'],
+  ]);
+  assert.equal(new Set(rows.map((r) => r[3])).size, 1, `rows of one height: ${rows.map((r) => r[3])}`);
+  assert.deepEqual(await l.drive({ js: `(() => { const x = document.getElementById('topics-cloud'); return [x.getAttribute('role'), x.firstChild.textContent]; })()` }), ['group', 'Cloud']);
+  // The message is one line, cut, and much longer on hover; markup is text.
+  const said = await l.drive({ js: `(() => { const x = document.querySelectorAll('#topics-cloud .cloud')[1]; const s = x.querySelector('.cloud-said'); return [s.scrollWidth > s.clientWidth, x.dataset.tip.length, s.innerText, document.querySelectorAll('#topics-cloud img').length]; })()` });
+  assert.deepEqual([said[0], said[1] > 500, said[2].startsWith('Done. <img src="x"> The hull'), said[3]], [true, true, true, 0]);
+  const height = await l.drive({ js: LIST_HEIGHT });
+  l.cloud.value = { rows: cloudRows().rows.map(({ id, name }) => ({ id, name, triedAt: 1, failedAt: 1, why: 'could not be started' })), problems: [] };
+  await l.until(`document.querySelector('#topics-cloud .cloud-state').innerText === 'could not be read'`, 'not drawn anew');
+  assert.equal(await l.drive({ js: LIST_HEIGHT }), height, 'the list above moved');
+  l.cloud.value = { rows: cloudRows().rows.slice(0, 2).map((r) => ({ ...r, unseenAt: r.readAt })).concat(cloudRows().rows.slice(2).map(({ id, name }) => ({ id, name, triedAt: 1, unseenAt: 1 }))), problems: [] };
+  await l.until(`document.querySelector('#topics-cloud .cloud-state').innerText.startsWith('not known now')`, 'not said as unknown');
+  assert.deepEqual((await l.drive({ js: CLOUD })).map((r) => r.slice(1, 3)), [
+    ['not known now · was working at T', 'dot unknown'],
+    ['not known now · was idle at T', 'dot unknown'],
+    ['not known now', 'dot unknown'],
+    ['not known now', 'dot unknown'],
+  ]);
+  l.cloud.value = { rows: [], problems: ['entry 1: has no name'] };
+  await l.until(`document.getElementById('topics-cloud').innerText.replace(/\\s+/g, ' ') === 'Cloud A cloud session in settings.json is left out'`, 'the entry is not said');
+  l.cloud.value = null;
+  await l.until(`document.getElementById('topics-cloud').offsetHeight === 0`, 'the block stays');
+});
+
+test('cloud sessions: the list\'s keys reach their rows, Return and a click open claude.ai, and a comment has the name alone', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.cloud.value = cloudRows();
+  await l.until(`document.querySelectorAll('#topics-cloud .cloud').length === 4`, 'no rows');
+  const opened = () => l.log().split('\n').filter((x) => x.includes('"link-open"')).map((x) => JSON.parse(x)).map((x) => `${x.kind} ${x.host}`);
+  await l.caps(EAST);
+  await l.keys('Shift+G');
+  await l.at('harbour-new');
+  await l.keys('k', 'k', 'k');
+  await l.at('harbour-sails');
+  assert.match(await l.hint(), /^Return open link · c comment to s1/);
+  await l.keys('k');
+  await l.at('Tides');
+  await l.keys('j');
+  await l.at('harbour-sails');
+  // Drawn anew, the mark is on the same row still.
+  l.cloud.value = { ...l.cloud.value, rows: l.cloud.value.rows.map((r) => ({ ...r, message: 'Changed.' })) };
+  await l.until(`document.querySelector('#topics-cloud .marked .cloud-said')?.innerText === 'Changed.'`, 'the mark is lost');
+  await l.keys('Enter');
+  for (const end = Date.now() + 5000; !opened().length && Date.now() < end; ) await sleep(50);
+  assert.deepEqual(opened(), ['topics claude.ai']);
+  await l.keys('c');
+  assert.deepEqual(await l.typed(1), ['s1 [About "harbour-sails" (in my desk\'s topics list; https://claude.ai/code/session_a): ]']);
+  const at = await l.drive({ js: `(() => { const r = document.querySelectorAll('#topics-cloud .cloud')[1].getBoundingClientRect(); return [Math.round(r.x + 40), Math.round(r.y + 8)]; })()` });
+  await l.drive({ click: at });
+  for (const end = Date.now() + 5000; opened().length < 2 && Date.now() < end; ) await sleep(50);
+  assert.deepEqual(opened(), ['topics claude.ai', 'topics claude.ai']);
 });

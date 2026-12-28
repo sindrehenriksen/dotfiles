@@ -36,6 +36,7 @@ import * as editors from './lib/editor.mjs';
 import * as configs from './lib/configs.mjs';
 import { placeAt } from './lib/desk.mjs';
 import * as tiles from './lib/tiles.mjs';
+import { cloudReader } from './lib/cloud-read.mjs';
 import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
@@ -1801,7 +1802,8 @@ function adoptSession(rec, sid) {
 // state dir or absolute, an http(s) URL, or { command, everyMinutes (5) },
 // lib/tiles.mjs, sourceOf; none by default), dashboardEverySeconds (60),
 // alerts (the alerts tile from Slack, read by claude/desk-alerts, which says
-// what it takes; none by default), terminalImages (false; a session's
+// what it takes; none by default), cloudSessions (the cloud sessions shown in
+// the topics view, lib/cloud.mjs; none by default), terminalImages (false; a session's
 // terminal has it from its start, lib/images.mjs) }. Read on each use, so
 // a change applies without a restart.
 function settings() {
@@ -1821,6 +1823,7 @@ function settings() {
     dashboardMs: Math.max(10, Number(s.dashboardEverySeconds) || 60) * 1000,
     alerts: Array.isArray(s.alerts?.channels) && s.alerts.channels.length ? s.alerts : null,
     alertsMs: Math.max(2, Number(s.alerts?.everyMinutes) || 10) * 60000,
+    cloudSessions: s.cloudSessions,
   };
 }
 
@@ -2006,6 +2009,18 @@ function readAlerts() {
     readTiles(true).catch((e) => logError('tiles-error', e));
   });
 }
+
+// The cloud sessions' reads (lib/cloud-read.mjs): only while a window is open
+// and in front, looked at with each of its polls, so a read that is due when
+// it comes to the front starts then.
+const cloud = cloudReader({
+  dir,
+  log,
+  list: () => settings().cloudSessions,
+  inFront: () => windowUp() && !!lastWindow.focused,
+  bin: process.env.DESK_SURFACE_CLOUD_BIN || 'claude',
+});
+process.on('exit', cloud.stop);
 
 // Why a session is worth restarting, as claude/session-stale.sh says
 // (a newer Claude Code, a changed login-shell file, another account), and
@@ -2507,6 +2522,7 @@ async function exitGracefully(why) {
   if (exiting) return;
   exiting = true;
   log('server-exit', { pid: process.pid, why });
+  cloud.stop();
   // The window starts a new server as soon as this one stops answering, so
   // the records are saved before that; from then on only while the new
   // server has not written them (saveRecords).
@@ -2705,6 +2721,7 @@ async function handle(sock, msg) {
         // The window says with each poll whether it is focused and when it
         // was last used, for the automatic update.
         if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
+        if (msg.window) cloud.tick();
         const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
         const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
         const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming', now: 'coming back' } : c));
@@ -2719,6 +2736,7 @@ async function handle(sock, msg) {
           cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),
           gone: [goneText, keysDown].filter(Boolean).join(' · ') || null,
           account: keysDown ? null : account,
+          ...(msg.window ? { cloud: cloud.payload() } : {}),
           asks,
           ...(msg.tilesSeen !== tileState.version ? { tiles: tileState } : {}),
         });

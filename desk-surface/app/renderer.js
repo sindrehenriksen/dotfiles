@@ -1479,7 +1479,7 @@ const tipMoved = new MutationObserver(() => {
   if (!tipFor || tipFor.isConnected) return;
   tip(pointer && tipAt(document.elementFromPoint(pointer.x, pointer.y)), $('tip').hidden ? {} : { wait: false });
 });
-for (const id of ['places', 'stage-head', 'line', 'tiles']) tipMoved.observe($(id), { childList: true, subtree: true });
+for (const id of ['places', 'stage-head', 'line', 'tiles', 'topics-cloud']) tipMoved.observe($(id), { childList: true, subtree: true });
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.

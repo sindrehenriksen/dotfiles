@@ -292,6 +292,8 @@ let lastCards = [];
 // poll, and what the page was last told of it.
 let hidePrefix = null;
 let prefixSent;
+// The cloud sessions' rows as last told the page.
+let cloudSent;
 const names = () => shownNames(lastCards, hidePrefix);
 // A terminal's name as drawn, by its desk id.
 const drawn = (id) => names().card(lastCards.find((c) => c.id === id), id);
@@ -567,6 +569,10 @@ async function poll() {
   if (JSON.stringify(hidePrefix) !== prefixSent) {
     prefixSent = JSON.stringify(hidePrefix);
     toPage('names', hidePrefix);
+  }
+  if (JSON.stringify(r.cloud ?? null) !== cloudSent) {
+    cloudSent = JSON.stringify(r.cloud ?? null);
+    toPage('cloud', r.cloud ?? null);
   }
   if (r.tiles) {
     tilesSeen = r.tiles.version;
@@ -1632,6 +1638,7 @@ function createWindow() {
     topicsFile.loaded();
     shownLine = null;
     prefixSent = undefined;
+    cloudSent = undefined;
     updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a
     // fresh connection, so none is streamed twice.
