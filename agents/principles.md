@@ -242,6 +242,24 @@ longest real value decides how many lines are set aside, and a missing
 one leaves its place empty. Otherwise one longer date wraps, and the
 chart moves under the finger that is reading it.
 
+## Change a thing where you see it
+
+What a screen shows can often be changed right where it is shown. If a
+chart shows pace, a tap on the word "Pace" can let people pick heart rate
+instead. A filter only decides what is included, so people don't look
+there to change what they are looking at. Something small shows that it
+can be tapped.
+
+When a number comes in two versions, such as a price with and without
+tax, a tap can switch between them in the same spot, instead of showing
+both.
+
+In a list, each item is shown the way people recognize it: a route by its
+shape on a map, a photo by the picture.
+
+These are options to consider, not the answer every time: what is right
+depends on the screen and on what people come to it for.
+
 ## Categorical colours are measured, not picked
 
 Colours that tell categories apart start from a tested palette
