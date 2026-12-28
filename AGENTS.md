@@ -48,6 +48,8 @@ The laptop runs Ubuntu's `linux-oem-7.3`, which apt keeps patched. When working 
 
 A `PreToolUse` hook, `claude/hooks/prompting-shapes.sh`, denies the two command shapes that prompt whatever the mode and can nearly always be written another way (`rm` on `$VAR/` plus a name that starts with an expansion or a glob, `find` with `-exec` or `-delete`), with a reason telling the agent how to rewrite; it grants nothing.
 
+Another, `claude/hooks/asks-approval.sh`, lists which tools have raised an approval prompt on this machine and denies a listed MCP tool in the main conversation, so the call goes to a background agent. Seeing the list and taking a tool off it are one-liners in its header.
+
 The `git -C * <subcommand>` rules print a warning on every launch (anthropics/claude-code#90879, tracked in `TODO.md`). They are deliberate. The `-C` form is what keeps a command aimed at another repo matching a rule at all, the paths are worktrees made per task and cannot be enumerated, and a partial wildcard does not silence the warning either. Don't narrow them to quiet it.
 
 ## What every session loads at start

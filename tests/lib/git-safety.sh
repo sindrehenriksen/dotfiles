@@ -214,12 +214,13 @@ desk_test_guard_not_real_repo() {
 # files, which a live session rewrites each time it rings, and desk's
 # `logs/`, which only launchd writes (a desk pass logs to stderr, never to a
 # file) and which a live pass skipping under the suite's hold still appends
-# its line to (desk_test_live_locks_hold). Those are
-# compared by path only. The reader cache is
+# its line to (desk_test_live_locks_hold), and the
+# approval hook's `asks-approval/` files, appended to at a live prompt. Those
+# are compared by path only. The reader cache is
 # keyed by config dir, so a test that reached the real cache with its own
 # temp config dir still shows up as a new path. Everything else is compared
 # by content.
-_DESK_TEST_STATE_LIVE_APPENDED=(-path '*/session-events/*' -o -path '*/live-sessions/*' -o -path '*/session-reader-cache/*' -o -name session-recorder.log -o -name 'input-bell-*' -o -path '*/state/desk/logs/*')
+_DESK_TEST_STATE_LIVE_APPENDED=(-path '*/session-events/*' -o -path '*/live-sessions/*' -o -path '*/session-reader-cache/*' -o -name session-recorder.log -o -name 'input-bell-*' -o -path '*/state/desk/logs/*' -o -path '*/asks-approval/*')
 DESK_TEST_STATE_GUARD_DIRS=("$HOME/.local/state/claude" "$HOME/.local/state/desk")
 
 # desk_test_state_guard_snapshot <dest_dir> <suffix>: writes each guarded
