@@ -146,6 +146,14 @@ This adds to the global instructions, "Calibrating what surfaces".
   or reporting, a check passing or a step landing is not a message, and
   neither is what was built, reviewed or fixed along the way, review
   comments and their fixes included.
+- **Before something becomes an ask, look for its answer**: in what the
+  owner has said and decided, in the docs, and in whether it is easy to
+  change later. What is answered or easily changed you settle, and say
+  so in a line they can overrule. Do the same with the whole list
+  whenever it is shown.
+- **Asked what is open, give only the asks**, all at once: a few words
+  each, how much each holds up, and what you recommend. The story of what
+  happened is the `catch-up` skill, whose asks follow the same rules.
 - Say once what waits on the owner, and don't repeat it in the messages
   right after. Repeat the whole list when something on it changed, it
   has grown, much output has gone by since it was last shown, or the

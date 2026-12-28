@@ -6,7 +6,7 @@ allowed-tools: Read, Grep, Glob, Bash
 
 # Catch up
 
-The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the `session` skill, "Writing to the owner": outcomes before mechanics, plain words before identifiers.
+The reader has been away for hours and has forgotten the detail. The summary lets them act without scrolling. It follows the `session` skill, "Writing to the owner": outcomes before mechanics, plain words before identifiers, and what may be put as an ask at all. A user who only asks what is open gets the short list described there, not this summary. Where the workspace keeps a list of what waits on the user, section 3 is taken from it, and what the summary finds changed is put right there.
 
 ## Gather first, then write
 
