@@ -76,6 +76,18 @@ test('this process\'s start time reads as ps prints it, and a gone pid has none'
   assert.equal(processStart(99999999), null);
 });
 
+test('on Linux a pid file gives the start in ticks since boot, and another start is another process', { skip: process.platform !== 'linux' && 'no /proc' }, () => {
+  const seat = tmp();
+  fs.mkdirSync(path.join(seat, 'sessions'));
+  const ticks = fs.readFileSync('/proc/self/stat', 'utf8').split(') ').pop().split(' ')[19];
+  const put = (procStart) => fs.writeFileSync(path.join(seat, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 'a', procStart }));
+  put(ticks);
+  assert.deepEqual(runningOn(seat, 'a'), [process.pid]);
+  put(String(Number(ticks) - 1));
+  assert.deepEqual(runningOn(seat, 'a'), []);
+  fs.rmSync(seat, { recursive: true });
+});
+
 test('the notes file comes from the environment, else notes.json, else nowhere', () => {
   const dir = tmp();
   assert.equal(editors.notesFile(dir, {}), null);

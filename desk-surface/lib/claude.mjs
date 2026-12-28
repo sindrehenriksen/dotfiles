@@ -599,7 +599,7 @@ export function withSessionId(args, id) {
 // Which processes are on a session's transcript now. Claude Code keeps
 // <config dir>/sessions/<pid>.json for each running process, with the
 // session id it is on (a /resume or /clear inside it moves it) and its
-// start time as `ps -o lstart` prints it in UTC. A process started as plain
+// start time (processStart). A process started as plain
 // `claude`, with -c or from the picker carries no id on its command line,
 // so this file is what answers. A file left by a process that is gone, or
 // whose pid now belongs to another process (after a restart), is stale.
@@ -662,8 +662,22 @@ export function sessionOfPid(seat, pid) {
   }
 }
 
-// A live process's start time, in UTC and local time, spaces collapsed; null
-// when it is gone.
+// Field 22 of /proc/<pid>/stat, the process's start in clock ticks since
+// boot. The command name in field 2 may hold spaces and parentheses, so the
+// fields are counted from after its last ")".
+function startTicks(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return [stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]];
+  } catch {
+    return [];
+  }
+}
+
+// A live process's start time in each form a pid file may give it: as `ps -o
+// lstart` prints it in UTC and in local time, spaces collapsed, and on Linux,
+// where Claude Code writes that instead, in ticks since boot
+// (claude/desk-lib/liveness.sh). Null when it is gone.
 export function processStart(pid) {
   const at = (env) => {
     try {
@@ -673,7 +687,7 @@ export function processStart(pid) {
     }
   };
   const utc = at({ ...process.env, TZ: 'UTC' });
-  return utc ? [utc, at(process.env)] : null;
+  return utc ? [utc, at(process.env), ...startTicks(pid)] : null;
 }
 
 // `realCwd` with symlinks resolved, as the session sees its own directory.
