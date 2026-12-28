@@ -29,7 +29,7 @@ Product-specific findings go in that product's docs.
   pass them on. Put what matters most in the first 512 characters.
 - **A guide tool is for something large and rare, worded as required.** A
   small model followed an optional pointer 0 times of 10, a required one 10
-  of 10 (Q8, Q8b).
+  of 10 (Q8, Q8b), and it stayed unread for ordinary questions (G1).
 
 ## Answers and refusals
 

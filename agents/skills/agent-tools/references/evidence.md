@@ -43,6 +43,23 @@ and four to seven shows only the direction.
 
 Practice: Notion words its pointer to guidance as required.
 
+### Our own runs
+
+Measured on 28 December 2026: twelve blind runs on an invented personal log,
+through a command that gave the real server's texts and answers, not a chat
+client. One or two runs per model and task, so they show a direction only.
+
+| Tag | Result |
+|---|---|
+| G1 | A guide for making things (a page, a poster), as a tool of its own worded as required: read first in 6 of 6 tasks that made something (small model 2, middle 3, large 1), and in 0 of 22 ordinary questions (small 11, middle 11) |
+| G2 | Six pages, four of them made with the guide, about 425 claims checked by hand: 1 wrong and 17 misleading. The figures had been checked, the headings and framing around them hadn't, on five of the six |
+| G3 | After "check each heading against the log" was added: 0 wrong and 4 misleading on two pages, about 115 claims |
+| G4 | Small model: figures right but for one, yet lists of quotes, repeated totals and one bar chart, in 3 of 3. Letters under 10 pixels came back although the text asked for readable ones. The middle and large models mostly found an idea and drew it |
+
+Inferred: a guide that asks for checked figures should ask for checked
+headings too, and a measure ("as large as the captions") should do better
+than an adjective ("readable"). The second hasn't been tried.
+
 ## Intent, conversation and feedback
 
 No proposal to add intent or feedback to the specification was found.
