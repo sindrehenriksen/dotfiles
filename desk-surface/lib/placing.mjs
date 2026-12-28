@@ -10,20 +10,18 @@
 // showed. And only the two draft tools exist here: sending needs its own
 // confirmation, so it is not one of these (`DRAFT`).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { current, webLink } from './messages.mjs';
 import { mailBody } from './signature.mjs';
+import { environment, run as headless, KILL_MS } from './headless.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOOK = path.join(root, '..', 'claude', 'desk-lib', 'deny-unlisted-tool.sh');
 const MOD = path.join(root, 'draft-mod');
 // A run takes 4 to 6 seconds.
 const RUN_MS = 45000;
-const KILL_MS = 3000;
 
 const DRAFT = {
   slack: { server: 'claude.ai Slack', tool: 'slack_send_message_draft' },
@@ -123,16 +121,6 @@ const runDir = (dir, run) => {
   return path.join(dir, 'placing', run);
 };
 
-// The account's config dir as Claude Code finds its login: the default one
-// is found by the variable not being set.
-function environment(seat, at, env) {
-  const out = { ...env, MCP_CONNECTION_NONBLOCKING: 'false', DESK_DRAFT_DIR: at };
-  for (const k of Object.keys(out)) if (/^(CLAUDECODE|CLAUDE_CODE_|DESK_SURFACE_)/.test(k)) delete out[k];
-  if (seat === path.join(os.homedir(), '.claude')) delete out.CLAUDE_CONFIG_DIR;
-  else out.CLAUDE_CONFIG_DIR = seat;
-  return out;
-}
-
 function once({ dir, run, call, shown, seat, bin, env, runMs }) {
   const at = runDir(dir, run);
   fs.rmSync(at, { recursive: true, force: true });
@@ -142,15 +130,10 @@ function once({ dir, run, call, shown, seat, bin, env, runMs }) {
   put('seat.json', seat);
   const settings = put('settings.json', hookSettings(call, put('pinned.json', [shown.input])));
   const args = ['-p', `/desk-draft ${run}`, '--plugin-dir', MOD, '--setting-sources', 'project', '--settings', settings, '--tools', '', '--permission-mode', 'dontAsk', '--no-session-persistence', '--model', 'haiku'];
-  return new Promise((resolve) => {
-    // Its answer is a file, so one that outlives this server is still read
-    // (`settle`).
-    const child = spawn(bin, args, { cwd: path.join(dir, 'placing'), env: environment(seat, path.join(dir, 'placing'), env), stdio: 'ignore' });
-    const timers = [setTimeout(() => child.kill('SIGTERM'), runMs), setTimeout(() => child.kill('SIGKILL'), runMs + KILL_MS)];
-    const done = () => (timers.forEach(clearTimeout), resolve(readRun(at)));
-    child.on('error', done);
-    child.on('exit', done);
-  });
+  // Its answer is a file, so one that outlives this server is still read
+  // (`settle`).
+  const cwd = path.join(dir, 'placing');
+  return headless(bin, args, { cwd, env: environment(seat, env, { DESK_DRAFT_DIR: cwd }), runMs }).then(() => readRun(at));
 }
 
 // Places it: `call` from the message's file, `shown` from what the owner was
