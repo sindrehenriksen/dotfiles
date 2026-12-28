@@ -223,6 +223,13 @@ export function bellFeatures(value) {
   return out;
 }
 
+// Ghostty's own cap on each tab's memory (lib/launch.mjs, scoped), which it
+// has on Linux only; null for none.
+export function memoryLimit({ env = process.env, platform = process.platform, readFile } = {}) {
+  if (platform !== 'linux') return null;
+  return load(configFiles({ home: env.HOME, xdgConfig: env.XDG_CONFIG_HOME }), readFile).state['linux-cgroup-memory-limit'] || null;
+}
+
 // Everything above against this machine: the look, and what it came from
 // for the log.
 export function read({ env = process.env, dark = true, readFile = (f) => fs.readFileSync(f, 'utf8'), exists = fs.existsSync } = {}) {

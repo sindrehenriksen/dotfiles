@@ -45,6 +45,7 @@ import * as drafts from './lib/draft.mjs';
 import { COMPAT } from './lib/compat.mjs';
 import { ringSizes } from './lib/stage.mjs';
 import * as hammerspoon from './lib/hammerspoon.mjs';
+import * as ghostty from './lib/ghostty.mjs';
 import { sizing } from './lib/sizing.mjs';
 import { IMAGES_ENV, reader, withoutCells } from './lib/images.mjs';
 import { shortFolder, gitTop } from './lib/folder.mjs';
@@ -1215,7 +1216,8 @@ async function spawnSession(launch) {
   if (isClaude && !launches.isTerminal(launch)) env = { ...env, __DESK_OWNER_VISUAL: env.VISUAL ?? '', VISUAL: editorScript };
   if (isClaude) args = [...args, '--plugin-dir', pluginDir];
   const startingAt = Date.now();
-  const r = await h.request({ op: 'spawn', id: launch.id, file: launch.file, args, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
+  const argv = launches.scoped({ file: launch.file, args }, ghostty.memoryLimit());
+  const r = await h.request({ op: 'spawn', id: launch.id, ...argv, cwd: launch.cwd, env, cols: launch.cols, rows: launch.rows });
   if (!r.ok) {
     if (key) claims.delete(key);
     log('session-start-failed', { id: launch.id, error: r.error });

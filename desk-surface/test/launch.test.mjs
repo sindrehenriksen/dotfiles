@@ -101,6 +101,27 @@ test('the shell finds `claude` as an interactive shell would, and every argument
   fs.rmSync(home, { recursive: true });
 });
 
+test('on Linux a terminal runs in a scope with Ghostty\'s memory limit, and elsewhere as it is', () => {
+  const l = { file: '/bin/zsh', args: ['-l', '-i'] };
+  const user = { env: { XDG_RUNTIME_DIR: '/run/user/1' }, exists: (p) => p === '/run/user/1/systemd/private' };
+  assert.deepEqual(launch.scoped(l, '6442450944', user), { file: 'systemd-run', args: ['--user', '--scope', '--quiet', '--collect', '--expand-environment=no', '--property=MemoryHigh=6442450944', '--', '/bin/zsh', '-l', '-i'] });
+  assert.deepEqual(launch.scoped(l, null, user), l);
+  assert.deepEqual(launch.scoped(l, '6442450944', { ...user, exists: () => false }), l);
+  assert.deepEqual(launch.scoped(l, '6442450944', { ...user, env: {} }), l);
+});
+
+test('a $ in a prompt reaches the program in its scope as written', (t) => {
+  const text = 'echo ${HOME} $HOME $$';
+  const l = launch.scoped({ file: 'printf', args: ['%s', text] }, '6442450944');
+  if (l.file !== 'systemd-run') return t.skip('no systemd user manager');
+  try {
+    execFileSync('systemd-run', ['--version'], { stdio: 'ignore' });
+  } catch {
+    return t.skip('no systemd-run');
+  }
+  assert.equal(execFileSync(l.file, l.args, { encoding: 'utf8' }), text);
+});
+
 test('a process\'s directory is read with lsof, and an unreadable one is null', async () => {
   const run = async (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8' });
   assert.equal(await launch.cwdOf(process.pid, run), fs.realpathSync(process.cwd()));

@@ -113,6 +113,18 @@ export function editorLaunch({ id, file, shell, cmd = null, env = process.env, s
   return { id, kind: 'editor', ...editorViaShell(shell, file, cmd), cwd: path.dirname(file), editing: { cmd, file }, env: { ...baseEnv(env), ...setEnv } };
 }
 
+// argv in a systemd scope of its own, as Ghostty gives each tab on Linux, so
+// a session that runs away with memory is slowed alone and what the kernel
+// kills in one leaves the others (system/README.md, "Claude Code OOM kills").
+// `limit` is Ghostty's `linux-cgroup-memory-limit`, in bytes. systemd-run
+// becomes the program, so the pid stays the terminal's. It would also expand
+// `$` in the arguments, a first prompt among them, unless told not to. As given
+// without a limit or a user manager to ask, which is everywhere but Linux.
+export function scoped({ file, args }, limit, { env = process.env, exists = fs.existsSync } = {}) {
+  if (!/^\d+$/.test(limit ?? '') || !env.XDG_RUNTIME_DIR || !exists(path.join(env.XDG_RUNTIME_DIR, 'systemd', 'private'))) return { file, args };
+  return { file: 'systemd-run', args: ['--user', '--scope', '--quiet', '--collect', '--expand-environment=no', `--property=MemoryHigh=${limit}`, '--', file, ...args] };
+}
+
 // The directory a process is in now (macOS and Linux, through lsof), or
 // null when it cannot be read.
 export async function cwdOf(pid, run) {
