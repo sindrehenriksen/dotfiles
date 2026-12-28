@@ -165,6 +165,11 @@ This adds to the global instructions, "Calibrating what surfaces".
   can run covers it, and say what that is. Look first for what another
   part of the repo already does (a test user, a seeded session), and say
   with the ask what would let an agent or CI do it next time.
+- **Manual steps are the session's to do, on the owner's go**, whatever
+  they are for: through a CLI, an API or an MCP server where one can do
+  it, and in the owner's browser only where none can. What is left for
+  the owner is signing in, codes, secrets, payments and approvals. A list
+  of steps for the owner holds nothing else.
 - A picture for the owner is checked by the agent that made it or the
   critic, never opened in the main thread: the Claude app shows what the
   lead reads, so the owner would see it twice.
