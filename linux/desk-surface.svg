@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- desk-surface/launcher/icon.swift's drawing, for GNOME -->
+  <rect x="103" y="103" width="818" height="818" rx="200" fill="#15181d" stroke="#333a42" stroke-width="6"/>
+  <rect x="236" y="262" width="300" height="500" rx="34" fill="#83a598"/>
+  <g fill="#83a598" fill-opacity=".6">
+    <rect x="578" y="262" width="210" height="138.7" rx="27"/>
+    <rect x="578" y="442.7" width="210" height="138.7" rx="27"/>
+    <rect x="578" y="623.3" width="210" height="138.7" rx="27"/>
+  </g>
+</svg>

@@ -134,6 +134,8 @@ command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash
 (cd ~/dotfiles/desk-surface && npm ci)
 # if mac: "Desk Surface.app" in ~/Applications, for Cmd + Space
 ~/dotfiles/desk-surface/launcher/make-app.sh
+# if linux: install_symlinks.sh places the launcher; the window needs this once
+sudo ~/dotfiles/linux/setup-desk-surface.sh
 
 #### MCP servers (shared / non-org-specific)
 # Playwright (browser automation) — kept alongside agent-browser for now.

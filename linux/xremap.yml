@@ -85,7 +85,7 @@ keymap:
     # Must stay above the Caps layer below — xremap takes the first keymap
     # that matches.
     application:
-      only: [com.mitchellh.ghostty]
+      only: [com.mitchellh.ghostty, desk-surface]
     remap:
       CapsLock-n: [Esc, n]  # b  back a word
 
@@ -111,11 +111,12 @@ keymap:
       # CapsLock-o (r) is Notes; see ../docs/keyboard.md for why it stays open.
 
   - name: Super as the app-command modifier
-    # Ghostty is excluded because it binds super+ natively, which avoids both a
-    # synthetic chord and a race on window detection. Everything else here
-    # cannot be told about Super and has to be translated.
+    # Ghostty and the desk surface are excluded because they bind super+
+    # natively, which avoids both a synthetic chord and a race on window
+    # detection. Everything else here cannot be told about Super and has to be
+    # translated.
     application:
-      not: [com.mitchellh.ghostty]
+      not: [com.mitchellh.ghostty, desk-surface]
     remap:
       # Same position on both sides — see the header. Dvorak letter on the right.
       Super-i:         C-i          # c  copy

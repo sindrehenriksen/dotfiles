@@ -30,6 +30,15 @@ gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us+dvp'), ('xkb
 gsettings set org.gnome.shell.keybindings toggle-message-tray "[]"
 gsettings set org.gnome.shell.keybindings focus-active-notification "[]"
 
+# Super+O and Super+S are the desk surface's: its other view, and finishing an
+# edited message. The rotation lock is of no use on this laptop.
+gsettings set org.gnome.settings-daemon.plugins.media-keys rotate-video-lock-static "['XF86RotationLockToggle']"
+gsettings set org.gnome.shell.keybindings toggle-quick-settings "[]"
+
+# Super+A is select all, in the desk surface too, where xremap leaves Super
+# alone. The app grid is still a click away in the overview, on Super+Space.
+gsettings set org.gnome.shell.keybindings toggle-application-view "[]"
+
 # Super+D becomes bookmark. macOS never bound show-desktop there either.
 gsettings set org.gnome.desktop.wm.keybindings show-desktop "[]"
 

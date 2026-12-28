@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Desk Surface
+Comment=One window over the Claude Code sessions
+Exec=sh -c "exec ~/.local/bin/desk-surface"
+Icon=desk-surface
+StartupNotify=true
+StartupWMClass=desk-surface
+Terminal=false
+Categories=Development;

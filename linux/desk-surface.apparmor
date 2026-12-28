@@ -1,0 +1,16 @@
+# Lets the desk surface's Electron make the user namespaces Chromium's sandbox
+# is built from, which Ubuntu refuses any program without a profile; without
+# this the window does not start. Allows everything else.
+#
+# The cost: this binary is in the home folder, so any process of the user can
+# replace it and get the user namespaces Ubuntu withholds. Only the main
+# checkout is named; tests elsewhere set ELECTRON_DISABLE_SANDBOX=1.
+# setup-desk-surface.sh installs it, and says how to undo it.
+
+abi <abi/5.0>,
+include <tunables/global>
+
+profile desk-surface @{HOME}/dotfiles/desk-surface/node_modules/electron/dist/electron flags=(unconfined) {
+  userns,
+  @{exec_path} mr,
+}

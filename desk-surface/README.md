@@ -19,7 +19,7 @@ What knows Claude Code's screen, hooks, transcripts and flags is in `lib/claude.
 
 ## Run
 
-`setup.sh` installs it: `npm ci` in the main dotfiles checkout, then on macOS `launcher/make-app.sh`, which puts "Desk Surface.app" in `~/Applications`. Cmd + Space and its name opens the window, or brings the open one forward. Real use never runs from a worktree.
+`setup.sh` installs it: `npm ci` in the main dotfiles checkout, then on macOS `launcher/make-app.sh`, which puts "Desk Surface.app" in `~/Applications`. Cmd + Space and its name opens the window, or brings the open one forward. Linux is under "On Linux" below. Real use never runs from a worktree.
 
 ```
 node cli.mjs window --focus     # open the window, or bring it forward
@@ -49,6 +49,18 @@ node measure/desk-scratch.mjs stop --dir /tmp/desk
 ```
 
 A screenshot run (`--shot`; `app/main.mjs` has its flags) and the `measure/` scripts refuse the real state dir, because a second window resizes the terminals being worked in.
+
+### On Linux
+
+Built for Ubuntu with GNOME on Wayland, and the keyboard setup in `linux/`. `install_symlinks.sh` places the launcher, "Desk Surface" in the overview (Super + Space), and `sudo linux/setup-desk-surface.sh`, once, the AppArmor profile without which Ubuntu does not let the window start. The profile names the main checkout only, so a test run in a worktree takes `ELECTRON_DISABLE_SANDBOX=1`.
+
+- Cmd is Super and Opt is Alt. `linux/xremap.yml` passes Super through to the window by its name, `desk-surface`, and `linux/gnome-shortcuts.sh` frees the chords GNOME would take, Super + a (its app grid) among them.
+- Caps chords do nothing in the desk (`docs/keyboard.md`, "Parity"): pins and the topics' list are clicked. Super + click is GNOME's, to move a window, so Cmd + click opens no link; a plain click does in Claude Code.
+- A picture is pasted with Ctrl + v, which Claude Code reads itself. Cmd + v pastes text.
+- Super + q locks the screen. The window is closed by its button or Alt + F4.
+- Wayland lets no program place its own window: it opens at its last size in the middle of a screen, and the layout picker places it (`docs/window-layout.md`). `show`, and `window` from a shell, cannot bring it forward; the overview and the dock can.
+- Each terminal runs in a systemd scope with the memory limit in the Ghostty config, as a Ghostty tab does (`lib/launch.mjs`, `scoped`).
+- A bell counts on the dock's icon and bounces nothing.
 
 ### Moving a session in or out
 
@@ -81,7 +93,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 
 `<dir>/notes.json` names the notes in `file`; `$DESK_SURFACE_NOTES` goes first. A state dir's first start opens an editor on that file. From then on it is a terminal like any other.
 
-The font, colours, cursor, padding, copy-on-select, bell and scroll speed come from the Ghostty config, read each time the page loads (`lib/ghostty.mjs`). Ghostty's keybinds are not read. Times follow the Mac's own 12- or 24-hour clock.
+The font, colours, cursor, padding, copy-on-select, bell and scroll speed come from the Ghostty config, read each time the page loads (`lib/ghostty.mjs`). Ghostty's keybinds are not read. Times follow the Mac's own 12- or 24-hour clock, or GNOME's.
 
 ## Keys
 

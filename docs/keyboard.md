@@ -94,7 +94,7 @@ The taps are kept anyway, deliberately. Having both needs a remapper whose tap-h
 
 Translate per application rather than remapping the key globally. A blanket Super→Ctrl remap would put `Super+C` back on SIGINT in a terminal, rebuilding the exact problem this is meant to solve.
 
-- Apps with real keybinding config (Ghostty, editors) bind `super+…` natively. No translation, no window-detection race.
+- Apps with real keybinding config (Ghostty, editors) and the desk surface bind `super+…` natively. No translation, no window-detection race.
 - Apps that cannot be told (Chrome, GTK apps) get their chords rewritten by app-conditional rules: `Super+V` → `Ctrl+Shift+V` in a terminal, → `Ctrl+V` elsewhere.
 - Translate a **named list of keys**, never the modifier itself, or `Super+Tab`, `Super+Space` and every window-manager binding break.
 
@@ -116,6 +116,9 @@ Emitted as sequences, which works in far more places than the nearest single cho
 |---|---|---|
 | `toggle-message-tray` | `<Super>v`, `<Super>m` | must move — `Super+V` is paste |
 | `focus-active-notification` | `<Super>n` | must move — `Super+N` is new window |
+| `rotate-video-lock-static` | `<Super>o` | must move — `Super+O` is the desk surface's other view |
+| `toggle-quick-settings` | `<Super>s` | must move — `Super+S` finishes a message edited in the desk surface |
+| `toggle-application-view` | `<Super>a` | clear it: `Super+A` is select all, and the overview on `Super+Space` leads to the app grid |
 | `overlay-key` | `Super_L` | clear it; a modifier held all day should not open anything on its own, and the overview moves to `Super+Space` |
 | `switch-applications` | `<Super>Tab` | keep — already matches Cmd+Tab |
 | `panel-main-menu` | `<Super>space` | clear it — the binding does nothing at all in Shell 46 |
@@ -163,7 +166,7 @@ A change on one machine should be mirrored on the other, unless there is a reaso
 - **The layout picker's browser and desk surface pair is Linux-only** (`docs/window-layout.md`). Its sizes were chosen for the ultrawide on the laptop and have not been tried on the Mac, so the Hammerspoon picker does not have it.
 - **Super is on both sides of the space bar on macOS, only the left on Linux.** The right-hand key there has to stay AltGr for the Norwegian letters, and the key that would otherwise take AltGr is a Copilot key that cannot be remapped at all.
 - **`caps`+`b` is exempted inside Ghostty on Linux**, for the reason under the app jump keys above. macOS needs no exemption, since release order tells the roll from the hold.
-- **The Caps layer's desk surface keys are macOS-only.** Hammerspoon asks the desk's window over a unix socket before it moves the window focus; xremap has no way to ask, so on Linux Caps + `h/t/n/s` moves the window focus in the desk as anywhere.
+- **The Caps layer's desk surface keys are macOS-only.** Hammerspoon asks the desk's window over a unix socket before it moves the window focus; xremap has no way to ask, so on Linux Caps + `h/t/n/s` moves the window focus in the desk as anywhere. Caps + `b` is Escape-then-b there, as in Ghostty.
 - **The break reminder and its Caps keys are macOS-only.** It is a Hammerspoon overlay reading Hammerspoon's idle time and microphone state; nothing on Linux draws one yet.
 - **The Caps layer engages by hold time on Linux, by release order on macOS.** Hammerspoon waits to see which key comes up first and replays what it buffered, so a `caps`→`b` roll yields Escape then b with no delay. xremap cannot reorder, so it needs a hold threshold instead, and the layer costs a real wait before it engages.
 

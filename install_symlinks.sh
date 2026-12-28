@@ -141,6 +141,12 @@ else
         link ~/dotfiles/linux/desk/"$helper" ~/.local/bin/"$helper"
     done
 
+    # Linux: the desk surface's launcher (desk-surface/README.md, "On Linux").
+    mkdir -p ~/.local/share/applications ~/.local/share/icons/hicolor/scalable/apps
+    link ~/dotfiles/linux/desk-surface ~/.local/bin/desk-surface
+    link ~/dotfiles/linux/desk-surface.desktop ~/.local/share/applications/desk-surface.desktop
+    link ~/dotfiles/linux/desk-surface.svg ~/.local/share/icons/hicolor/scalable/apps/desk-surface.svg
+
     # Linux: window placement grid. GNOME only loads an extension whose
     # directory name matches its uuid, hence the rename in the link.
     mkdir -p ~/.local/share/gnome-shell/extensions
