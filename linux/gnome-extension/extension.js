@@ -94,6 +94,7 @@ const PICKER = {
     s: () => placeRaw('full'),
     ',': () => placeTwoUp('small', 'left'),  '.': () => placeTwoUp('small', 'right'),
     o: () => placeTwoUp('large', 'left'),    e: () => placeTwoUp('large', 'right'),
+    a: () => placeTwoUp('pair', 'left'),     u: () => placeTwoUp('pair', 'right'),
 };
 
 export default class WindowGridExtension extends Extension {

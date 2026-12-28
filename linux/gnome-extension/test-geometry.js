@@ -40,6 +40,15 @@ for (const [name, work] of Object.entries(SCREENS)) {
         check(`two-up ${size}: sides mirror`, l.x, work.width - (r.x + r.width));
         check(`two-up ${size}: equal widths`, l.width, r.width);
     }
+    const pl = targetFrame(work, twoUpRect(work, 'pair', 'left'));
+    const pr = targetFrame(work, twoUpRect(work, 'pair', 'right'));
+    check('pair: sides have the same margin', pl.x, work.width - (pr.x + pr.width));
+    if (screenKind(work) === 'wide') {
+        check('pair: browser width', pl.width, 1469);
+        check('pair: desk width', pr.width, 1572);
+        check('pair: outer margin', pl.x, 177);
+        check('pair: gap between', pr.x - (pl.x + pl.width), 45);
+    }
     const sl = targetFrame(work, twoUpRect(work, 'small', 'left'));
     const lr = targetFrame(work, twoUpRect(work, 'large', 'right'));
     const between = lr.x - (sl.x + sl.width);

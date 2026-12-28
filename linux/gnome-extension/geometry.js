@@ -38,13 +38,21 @@ export const TWO_UP = {
     narrow: {margin: 0.005, small: {w: 0.53,  h: 0.79, y: 0.06}, large: {w: 0.73, h: 0.96}},
 };
 
+// Two windows of nearly one width that fill the ultrawide between them: the
+// browser at the left, the desk surface, a little wider, at the right. The
+// laptop has room for one such window, so there each is the large one above.
+export const PAIR = {margin: 0.05, left: {w: 0.43, h: 0.90}, right: {w: 0.46, h: 0.90}};
+
 export function screenKind(work) {
     return work.width / work.height > 2 ? 'wide' : 'narrow';
 }
 
 export function twoUpRect(work, size, side) {
-    const spec = TWO_UP[screenKind(work)];
-    const box = spec[size];
+    const kind = screenKind(work);
+    if (size === 'pair' && kind === 'narrow')
+        size = 'large';
+    const spec = size === 'pair' ? PAIR : TWO_UP[kind];
+    const box = spec[size === 'pair' ? side : size];
     const xf = side === 'left' ? spec.margin : 1 - spec.margin - box.w;
     return [xf, box.y ?? (1 - box.h) / 2, box.w, box.h];
 }
@@ -80,7 +88,7 @@ export function shouldCycle(frame, target, work) {
         if (!framesEqual(f, target) && framesEqual(frame, f))
             return false;
     }
-    for (const size of ['small', 'large'])
+    for (const size of ['small', 'large', 'pair'])
         for (const side of ['left', 'right']) {
             const f = targetFrame(work, twoUpRect(work, size, side));
             if (!framesEqual(f, target) && framesEqual(frame, f))
