@@ -14,20 +14,18 @@ Check what may have moved since it was last seen against its source, rather than
 
 ## Shape
 
-One screen if possible. Tables only for enumerable facts (PR, state, what is next).
+Short, whichever way it is asked for ("catch me up", "what's open?"): one screen if possible, and every item with a sentence or two of context. Asked soon after the last message, there is little to put in section 2. Tables only for enumerable facts (PR, state, what is next).
 
 1. **Title**: one line saying where things stand.
 2. **What happened since your last message**: what finished, what was cut off, what fell short of what was promised, each with its reason in one line. No apology padding.
 3. **What I need you for**: numbered. This is what the reader came for, so keep section 2 short enough that both are on screen together. One action per item, with:
    - a one-or-two-line reminder of why, written for someone who forgot;
-   - what happens if they do nothing;
+   - what it holds up, or what happens if they do nothing;
    - the deadline, if any.
    Where an ask has a clear answer, give a recommendation, not an open question.
 4. **Decisions you made, for reference**: settled; listed so they are not re-litigated.
-5. **Calls I made on your word**: each with its reason, so the user can overrule.
+5. **Calls I made for you**: what was settled without asking, each with what it is about and why, since the user can only overrule what they can follow.
 6. **Parked, no action needed now**: one line each.
-
-**The short form, for "what's open?"**: sections 3 and 5 only, everything at once. Each item gets a sentence or two of context, what it holds up and the recommendation, also what was settled without the user, since they can only overrule what they can follow.
 
 Drop any section that is empty. If nothing needs the user, say that first.
 
