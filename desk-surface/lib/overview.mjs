@@ -12,7 +12,10 @@ const OTHER = 'Other';
 // updates in it, and most rows still hold an hour or two later.
 export const OLD_MS = 3 * 3600000;
 
-const TEXT = ['title', 'topic', 'product', 'kind', 'session', 'from', 'link', 'waitsFor', 'advice', 'ifNothing'];
+// What waits while a row for the owner does, the most first: a whole session,
+// a bigger piece of work, the thing itself, or nothing.
+const BLOCKS = ['session', 'work', 'item', 'nothing'];
+const TEXT = ['title', 'short', 'topic', 'product', 'kind', 'session', 'from', 'link', 'waitsFor', 'advice', 'ifNothing', 'blocks'];
 const FIELDS = new Set(['state', 'due', ...TEXT]);
 
 // A due day ("2026-12-28") lasts to its end; a due time is local unless it
@@ -69,6 +72,40 @@ const dueAt = (r) => r?.due?.at ?? Infinity;
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const rank = (x) => STATES.indexOf(x.state);
 const byDue = (a, b) => compare(dueAt(a), dueAt(b)) || rank(a) - rank(b) || a.n - b.n;
+// A row for the owner that they answer by number: its title starts "2-63. ",
+// of which 63 is the number. { id: '2-63', number: '63', title }, `title`
+// what follows, or null. A message is opened, not answered by number.
+export function question(r) {
+  const m = r.state === 'you' && !r.message && /^(\d+-0*(\d+))\. +(\S.*)$/s.exec(r.title);
+  return m ? { id: m[1], number: m[2], title: m[3] } : null;
+}
+
+// What a row for the owner is headed by where it is not open: its few words,
+// else its title without its number.
+export const headline = (r) => (r.state === 'you' && r.short) || (r.question?.title ?? r.title);
+
+// Where a row for the owner stands by what it blocks: a value that is not one
+// of BLOCKS is not said, and comes last.
+export const blocksRank = (r) => (BLOCKS.includes(r.blocks) ? BLOCKS.indexOf(r.blocks) : BLOCKS.length);
+// The few words at the end of a row's headline, for what blocks more than
+// itself, and '' for the rest.
+export function blocksTag(r) {
+  if (r.state !== 'you') return '';
+  if (r.blocks === 'session') return `blocks ${r.session ?? 'a session'}`;
+  return r.blocks === 'work' ? 'blocks work' : '';
+}
+// The line that says it, of an open row.
+export function blocksWords(r) {
+  if (r.state !== 'you') return '';
+  const words = {
+    session: r.session ? `Blocks the whole session ${r.session}` : 'Blocks a whole session',
+    work: 'Blocks a bigger piece of work',
+    item: 'Blocks only this',
+    nothing: 'Blocks nothing',
+  };
+  return words[r.blocks] ?? '';
+}
+
 // Names are the same whatever their case and spacing.
 const norm = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const same = (a, b) => norm(a) === norm(b);
@@ -84,12 +121,32 @@ function keyer() {
   };
 }
 
+// What a topic's parts make of it: `yours` soonest first, `rest` in any order.
+function standing(yours, rest) {
+  const state = STATES.find((s) => [...yours, ...rest].some((r) => r.state === s));
+  // What is live has met its deadline, or no longer has one.
+  const first = yours[0] ?? [...rest].sort((a, b) => (a.state === 'live') - (b.state === 'live') || byDue(a, b))[0];
+  return { state, due: state === 'live' ? undefined : first.due };
+}
+
+// A topic without those of its parts for the owner that are listed by
+// themselves, or null when nothing of it is left.
+export function without(t, listed) {
+  const yours = t.yours.filter((r) => !listed.has(r));
+  if (yours.length === t.yours.length) return t;
+  const left = [...yours, ...t.rest];
+  // Among the others it stands by the first of what is left, as in the file.
+  return left.length ? { ...t, yours, ...standing(yours, t.rest), n: Math.min(...left.map((r) => r.n)) } : null;
+}
+
 // The topics the rows make up, in the file's order: { key, name, alone,
 // product, state, stopped, due, yours, rest, n }. `yours` are its parts for
 // the owner and `rest` the others, those that stopped first, then by
 // deadline. `alone`: its name is all its one part says. `stopped`: how many
 // of its parts no session runs. A topic's `key`, and each part's, names it
-// from one read of the file to the next.
+// from one read of the file to the next: a part by its topic and title, and a
+// numbered one for the owner, which has a `question`, by its number alone, so
+// that it keeps its key when reworded or moved.
 export function topics(rows, cards) {
   const named = new Set(rows.filter((r) => r.topic).map((r) => norm(r.topic)));
   const made = new Map();
@@ -100,24 +157,25 @@ export function topics(rows, cards) {
     made.get(group).push(r);
   }
   const topicKey = keyer();
+  const ownKey = keyer();
   return [...made.values()].map((found) => {
     const name = found.find((r) => r.topic)?.topic ?? found[0].title;
     const key = topicKey(name);
     const partKey = keyer();
-    const parts = found.map((r) => ({ ...r, key: partKey(key, r.title) }));
+    const parts = found.map((r) => {
+      const q = question(r);
+      return q ? { ...r, question: q, key: ownKey(q.id) } : { ...r, key: partKey(key, r.title) };
+    });
     const yours = parts.filter((r) => r.state === 'you').sort(byDue);
-    // What is live has met its deadline, or no longer has one.
-    const open = parts.filter((r) => r.state !== 'you').sort((a, b) => (a.state === 'live') - (b.state === 'live') || compare(dueAt(a), dueAt(b)) || byDue(a, b));
-    const rest = [...open].sort((a, b) => isStill(b, cards) - isStill(a, cards));
-    const state = STATES.find((s) => parts.some((r) => r.state === s));
+    const others = parts.filter((r) => r.state !== 'you').sort((a, b) => (a.state === 'live') - (b.state === 'live') || byDue(a, b));
+    const rest = others.sort((a, b) => isStill(b, cards) - isStill(a, cards));
     return {
       key,
       name,
       alone: parts.length === 1 && same(parts[0].title, name),
       product: (parts.find((r) => r.state === 'you' && r.product) ?? parts.find((r) => r.product))?.product,
-      state,
+      ...standing(yours, rest),
       stopped: parts.filter((r) => isStill(r, cards)).length,
-      due: state === 'live' ? undefined : (yours[0] ?? open[0]).due,
       yours,
       rest,
       n: parts[0].n,
@@ -198,7 +256,7 @@ export function freshness({ written, mtime }, now) {
 }
 
 const midnight = (t) => new Date(t).setHours(0, 0, 0, 0);
-const daysTo = (t, now) => Math.round((midnight(t) - midnight(now)) / 86400000);
+export const daysTo = (t, now) => Math.round((midnight(t) - midnight(now)) / 86400000);
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parse, topics, arrange, counts, freshness, dueWords, runs, liveLabel, href, source, OLD_MS, agoWords, cantUse, isStill } from '../lib/overview.mjs';
+import { parse, topics, arrange, counts, freshness, dueWords, runs, liveLabel, href, source, OLD_MS, agoWords, cantUse, isStill, question, without, headline, blocksTag, blocksWords } from '../lib/overview.mjs';
 import { feed, reader } from '../lib/overview-file.mjs';
 
 const now = new Date(2026, 11, 15, 14, 0).getTime();
@@ -343,4 +343,54 @@ test('the topics view is sent what the file holds when that changes, and again t
   view.loaded();
   assert.deepEqual(sent, [['topics', true], ['topics', ['one']], ['topics', ['one']]]);
   fs.rmSync(dir, { recursive: true });
+});
+
+test('a row for the owner is numbered when its title starts with two numbers and a full stop', () => {
+  const of = (title, more = {}) => question({ state: 'you', title, ...more });
+  assert.deepEqual(of('2-63. Which berth?'), { id: '2-63', number: '63', title: 'Which berth?' });
+  assert.deepEqual(of('12-007.  Sails. And ropes'), { id: '12-007', number: '7', title: 'Sails. And ropes' });
+  for (const title of ['63. Which berth?', '2-63 Which berth?', '2-63.5 metres of rope', 'Berth 2-63. Which?', '2-63.']) assert.equal(of(title), null, title);
+  assert.equal(of('2-63. Which berth?', { state: 'waiting' }), null);
+  assert.equal(of('2-63. Which berth?', { message: 'abc' }), null);
+});
+
+test('a numbered part keeps its key when it is reworded or moved, and another is named with its topic', () => {
+  const key = (row) => topics([{ state: 'you', n: 0, ...row }], [])[0].yours[0].key;
+  assert.equal(key({ title: '2-63. Which berth?', topic: 'Berth' }), key({ title: '2-63. Which berth, north or south?' }));
+  assert.notEqual(key({ title: '2-63. Which berth?' }), key({ title: '2-64. Which berth?' }));
+  // Two alike in other topics are two, so that neither takes the other's place.
+  assert.notEqual(key({ title: 'Reply', topic: 'Alpha' }), key({ title: 'Reply', topic: 'Beta' }));
+});
+
+test('a topic without what is listed by itself says what is left of it, or nothing', () => {
+  const rows = [
+    { state: 'you', title: 'Renew', topic: 'Berth', due: '2026-12-18' },
+    { state: 'waiting', title: 'Quote', topic: 'Berth', due: '2026-12-22' },
+    { state: 'you', title: 'Paint' },
+  ];
+  const [berth, paint] = topics(parse(JSON.stringify({ rows })).rows, []);
+  assert.equal(without(berth, new Set()), berth);
+  const left = without(berth, new Set(berth.yours));
+  assert.deepEqual([left.state, left.yours, new Date(left.due.at).getDate(), left.key], ['waiting', [], 22, berth.key]);
+  assert.equal(without(paint, new Set(paint.yours)), null);
+});
+
+test('a row for the owner says what it blocks, and is headed by its few words', () => {
+  const { rows, problems } = parse(JSON.stringify({ rows: [{ state: 'you', title: '2-5. Which berth do we take this winter?', short: 'Which berth?', blocks: 'session', session: 'harbour-main' }] }));
+  assert.deepEqual(problems, []);
+  const [r] = topics(rows, [])[0].yours;
+  assert.deepEqual([headline(r), blocksTag(r), blocksWords(r)], ['Which berth?', 'blocks harbour-main', 'Blocks the whole session harbour-main']);
+  const of = (blocks, more = {}) => ({ state: 'you', title: 'Sails', blocks, ...more });
+  assert.deepEqual(['session', 'work', 'item', 'nothing', 'all', undefined].map((b) => [blocksTag(of(b)), blocksWords(of(b))]), [
+    ['blocks a session', 'Blocks a whole session'],
+    ['blocks work', 'Blocks a bigger piece of work'],
+    ['', 'Blocks only this'],
+    ['', 'Blocks nothing'],
+    ['', ''],
+    ['', ''],
+  ]);
+  assert.equal(headline(of('work')), 'Sails');
+  // Only what waits on the owner.
+  const moving = of('session', { state: 'moving', short: 'Sail' });
+  assert.deepEqual([headline(moving), blocksTag(moving), blocksWords(moving)], ['Sails', '', '']);
 });

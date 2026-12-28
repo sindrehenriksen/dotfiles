@@ -113,7 +113,7 @@ button.bar { cursor: pointer; }
 #topics .marked.marked .dim, #topics .ask-bar.marked :is(.dim, .cut) { color: #cbc4b4; }
 main.topics #topics.typing { outline: 2px solid var(--typing); }
 #topics .marked { background: #36444f !important; box-shadow: -4px 0 0 #36444f, -7px 0 0 var(--typing), 4px 0 0 #36444f; }
-#topics .row .name.marked { width: calc(100% - 21px); }
+#topics .row .name.marked { width: calc(100% - 29px); }
 main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics .ask-bar.marked { background: #55471f !important; box-shadow: inset 5px 0 0 var(--typing); }
 #topics [data-key]:focus-visible, #topics .ask-bar:focus-visible { outline: none; }
@@ -128,18 +128,45 @@ main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics code { font: 12px var(--font); user-select: text; }
 
 #topics .row { flex: none; padding: 1px 0 3px; border-top: 1px solid var(--line); }
-#topics .name { display: block; min-height: 24px; margin-left: 21px; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+#topics .name { display: block; min-height: 24px; margin-left: 29px; font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
 #topics .name:hover, #topics button.what:hover, #topics .qt:hover > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
 #topics .ask { display: flex; gap: 10px; line-height: 19px; }
 #topics .ask .what { flex: 1; min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
-#topics .ask i.you { margin-top: 6px; }
+/* What is for the owner has one left edge for its text, 29 px in: before it
+   the amber square, or the number, up to three digits. */
+#topics .ask i.you { margin: 6px 8px 0 0; }
+#topics .no { flex: none; width: 29px; margin-right: -10px; padding-top: 2px; color: var(--ask); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+#topics .inplace > .no, #topics .inplace > i.you { cursor: pointer; }
+#topics .top { padding: 3px 0 5px; }
+#topics .top > .ask + .ask { margin-top: 3px; }
+#topics .top > .ask + .ask.here { margin-top: 0; }
+#topics .body { flex: 1; min-width: 0; }
+#topics .ask .body > .what { display: block; width: 100%; }
+#topics .said.one { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A row opened by itself, on a bar that reaches past it, so that opening it
+   moves none of its words. The bar while marked stays inside the list's edge,
+   and a marked one keeps its lighter grey. */
+#topics .inplace.here { margin: -3px -6px; padding: 3px 6px; border-radius: 5px; background: #2b3038; }
+#topics .inplace.here:not(.marked) { --dim: #9aa0a7; }
+#topics .inplace.here.marked { box-shadow: -3px 0 0 var(--typing); }
+/* Under the pointer its title alone is underlined, not all it says. */
+#topics .inplace .body > button.what:hover { text-decoration: none; }
+#topics .inplace .body > button.what:hover .row-title { text-decoration: underline; }
+/* A row for the owner that blocks more than itself has its title, its date and
+   those words on one line: the title gives way first, down to a few letters,
+   and only then a session's name. */
+#topics .headline { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+#topics .headline .row-title { flex: 1 1 0; min-width: 5em; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+#topics .headline .due { flex: none; }
+#topics .headline .blocks { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; }
+#topics .blocks.session { color: var(--ask); }
+#topics .blocks.work { color: var(--fg); }
 #topics .lead { font-weight: 600; }
 #topics .at { flex: none; align-self: flex-start; display: inline-flex; align-items: center; justify-content: flex-end; min-width: 24px; height: 24px; color: var(--dim); }
 #topics .at svg { width: 14px; height: 14px; margin: 0 3px; }
 #topics .at .sl { line-height: 17px; }
 #topics .from { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .due { color: var(--ask); font-weight: 600; white-space: nowrap; }
-.adv { display: inline-block; vertical-align: bottom; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); white-space: nowrap; }
 #topics .said { display: block; color: var(--dim); }
 #topics .stopped { color: var(--down); font-size: 12px; }
 #topics .path { color: var(--dim); font: 12px var(--font); }
@@ -162,7 +189,7 @@ main.topics.wide:not(.message) #topics .row .name.marked { width: 100%; }
 #topics .p { display: flex; gap: 10px; }
 #topics .at + .at { margin-left: -6px; }
 #topics .p .what { flex: 1; min-width: 0; min-height: 24px; padding: 2px 0 3px; overflow-wrap: anywhere; }
-#topics .row > div > .grp { margin-left: 21px; }
+#topics .row > div > .grp { margin-left: 29px; }
 
 /* The big screen: a topic's name beside its questions, advice whole. */
 main.topics.wide:not(.message) #topics-scroll, main.topics.wide:not(.message) #topics-top { padding: 0 16px; }
@@ -171,8 +198,11 @@ main.topics.wide:not(.message) #topics .head { padding: 10px 0 8px; }
 main.topics.wide:not(.message) #topics .row:not(.alone) { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 14px; padding: 9px 0 10px; }
 main.topics.wide:not(.message) #topics .row.alone { padding: 9px 0 10px; }
 main.topics.wide:not(.message) #topics .row.alone .ask { margin-left: 264px; }
+/* An open row's bar starts 6px further out, with its words where they were. */
+main.topics.wide:not(.message) #topics .row.alone .ask.here { margin-left: 258px; }
 main.topics.wide:not(.message) #topics .row .name { align-self: start; margin: 0; padding-top: 2px; }
-main.topics.wide:not(.message) #topics .row > div > .grp { margin-left: 21px; }
+main.topics.wide:not(.message) #topics .row > div > .grp { margin-left: 29px; }
+main.topics.wide:not(.message) #topics .row.top:not(.alone) { display: block; padding: 9px 0 10px 264px; }
 main.topics.wide:not(.message) #topics .quiet { margin: 0 -16px; padding: 14px 16px; font-size: 13px; }
 main.topics.wide:not(.message) #topics .names { column-gap: 28px; }
 main.topics.wide:not(.message) #topics .qt { min-height: 28px; }

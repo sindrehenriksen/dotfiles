@@ -197,3 +197,11 @@ test('another worktree of its repo is refused, another repo is not', () => {
   assert.equal(r.status, 0, r.stderr);
   fs.rmSync(dir, { recursive: true });
 });
+
+test('a row for the owner says what it blocks, under its whole title', () => {
+  const h = html([{ state: 'you', title: 'Which berth this winter?', short: 'Which berth?', blocks: 'session', session: 'harbour-main' }, { state: 'you', title: 'Sails', blocks: 'item' }]);
+  assert.ok(h.includes('<p class="due">Blocks the whole session harbour-main</p>'), h);
+  assert.ok(h.includes('<p class="dim">Blocks only this</p>'));
+  assert.ok(h.includes('Which berth this winter?') && !h.includes('Which berth?<'));
+  assert.ok(!html([{ state: 'you', title: 'Sails' }]).includes('Blocks'));
+});

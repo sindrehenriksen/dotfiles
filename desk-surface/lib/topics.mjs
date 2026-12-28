@@ -2,7 +2,7 @@
 // the top, what those off the screen ask, and the order of the topics. Pure,
 // for the tests; the page loads it as a module (app/topics.js). The topics
 // themselves are lib/overview.mjs's.
-import { STATES } from './overview.mjs';
+import { STATES, daysTo, without, blocksRank } from './overview.mjs';
 import { placeAt } from './desk.mjs';
 import { LIST_KEYS } from './keys.mjs';
 
@@ -46,13 +46,25 @@ export function askBars({ slots, cards, shown, limit = BARS }) {
   return { bars, more: all.filter((x) => !bars.includes(x)) };
 }
 
-// The topics as the panel lists them: `mine`, those with something for the
-// owner, then `quiet`, those that move and those that wait. A topic with
-// nothing left but what is live has no line.
-export function panel(all) {
+// The topics as the panel lists them, from the top. First the parts for the
+// owner that stand by themselves: `dueNow`, those due today or overdue, the
+// soonest first, then `questions`, the other numbered ones and those that
+// block a whole session. Among those due at the same time, and among the
+// questions, what blocks the most comes first, then the lowest number, a
+// numbered one before the rest. Then the topics without those: `mine`, those
+// with something for the owner, and `quiet`, those that move and those that
+// wait. A topic with nothing left but what is live has no line.
+export function panel(all, now) {
+  const today = (r) => !!r.due && daysTo(r.due.at, now) <= 0;
+  const number = (r) => Number(r.question?.number ?? Number.MAX_SAFE_INTEGER);
+  const yours = all.flatMap((t) => t.yours).filter((r) => !r.message);
+  const first = (a, b) => blocksRank(a) - blocksRank(b) || number(a) - number(b) || a.n - b.n;
+  const dueNow = yours.filter(today).sort((a, b) => a.due.at - b.due.at || first(a, b));
+  const questions = yours.filter((r) => (r.question || r.blocks === 'session') && !today(r)).sort(first);
+  const listed = new Set([...dueNow, ...questions]);
   const due = (t) => t.due?.at ?? Infinity;
-  const sorted = [...all].sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (due(a) === due(b) ? a.n - b.n : due(a) - due(b)));
-  return { mine: sorted.filter((t) => t.state === 'you'), quiet: sorted.filter((t) => t.state === 'moving' || t.state === 'waiting') };
+  const sorted = all.map((t) => without(t, listed)).filter(Boolean).sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (due(a) === due(b) ? a.n - b.n : due(a) - due(b)));
+  return { dueNow, questions, mine: sorted.filter((t) => t.state === 'you'), quiet: sorted.filter((t) => t.state === 'moving' || t.state === 'waiting') };
 }
 
 // The keys of the topics' list, as LIST_KEYS (lib/keys.mjs) has them, for the
@@ -122,9 +134,9 @@ export function reference({ title, topic, state, states, waitsFor, session, from
   return whole.length < REFERENCE_MAX ? whole : said(facts.slice(0, -1));
 }
 
-// Where the panel is narrow, only advice that answers with a yes or a no, with
-// its condition (the page cuts a long one): the rest is read when the topic is
-// opened.
+// Where the panel is narrow, a closed row for the owner has advice that answers
+// with a yes or a no, with its condition, in this form, and any other as it is
+// once open (app/topics.js). Either is cut to its line.
 export function shortAdvice(r) {
   if (!/^(yes|no)\b(?!['’])/i.test(r.advice ?? '')) return null;
   const s = r.advice.replace(/\.$/, '');

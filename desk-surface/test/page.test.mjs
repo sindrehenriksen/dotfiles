@@ -327,11 +327,11 @@ test('the topics\' list: Caps + s marks a row, and the keys go through all it sh
   assert.equal(await l.hint(), 'Return open · g session · c comment to s1 · Esc back');
   await l.keys('Down');
   await l.at('Order the rope');
-  assert.equal(await l.hint(), 'Return open link · g session · c comment to s1 · Esc back');
+  assert.equal(await l.hint(), 'Return open · g session · c comment to s1 · Esc back');
   await l.caps({ key: 'go', dir: 'south' });
   await l.caps({ key: 'go', dir: 'south' });
   await l.at('Pick a colour');
-  assert.equal(await l.hint(), 'c comment to s1 · Esc back');
+  assert.equal(await l.hint(), 'Return open · c comment to s1 · Esc back');
   await l.keys('j');
   await l.at('Sails');
   await l.keys('Enter');
@@ -425,7 +425,7 @@ test('the topics\' list: a comment goes in the prompt box on the stage, and what
   await sleep(800);
   await l.keys('k', 'j');
   await l.at('Order the rope');
-  assert.equal(await l.hint(), 'Return open link · g session · Esc back');
+  assert.equal(await l.hint(), 'Return open · g session · Esc back');
   await sleep(800);
   await l.keys('c', '1');
   await l.until(`/s1 asks you something/.test(d.said)`, 'not said');
@@ -440,7 +440,7 @@ test('the topics\' list: the mark stays with its row through a new file, and goe
   await l.at('Pick a colour');
   const top = `document.querySelector('#topics .marked').getBoundingClientRect().top`;
   const before = await l.drive({ js: top });
-  file([{ state: 'you', title: 'Sign it', topic: 'Lease', due: '2020-01-01' }, ...TOPICS]);
+  file([{ state: 'you', title: 'Sign it', topic: 'Lease', due: '2099-01-01' }, ...TOPICS]);
   await sleep(2500);
   assert.equal(await l.drive({ js: top }), before, 'nothing moves under it');
   await l.keys('Escape');
@@ -452,6 +452,323 @@ test('the topics\' list: the mark stays with its row through a new file, and goe
   await l.until(`!document.querySelector('#topics').innerText.includes('Trim')`, 'still drawn');
   await l.caps(EAST);
   await l.at('Sails');
+});
+
+test('the topics\' list: a numbered question opens in place, its link a line the keys reach, and stays open through a new file', { skip }, async (t) => {
+  const l = await listOf(t);
+  const asked = (advice) => [{ state: 'you', title: '2-63. Which berth?', session: 's3', link: 'https://example.com/2', advice, ifNothing: 'the berth goes' }, ...TOPICS];
+  const shown = () => l.drive({ js: `[document.querySelector('.top .inplace .no')?.innerText, document.querySelector('.top .inplace .body')?.innerText.replace(/\\s+/g, ' '), !!document.querySelector('.inplace.here'), !!document.querySelector('.top .inplace > .at[data-link]')]` });
+  l.file(asked('Yes, the north one.'));
+  await l.until(`!!document.querySelector('.top .inplace')`, 'no question row');
+  assert.deepEqual(await shown(), ['63', '63. Which berth? Advice: yes, the north one', false, true]);
+  await l.caps(EAST);
+  await l.at('63 63. Which berth?');
+  assert.equal(await l.hint(), 'Return open · g session · c comment to s1 · Esc back');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.deepEqual(await shown(), ['63', '63. Which berth? Advice: Yes, the north one. If you do nothing: the berth goes Open on example.com ↗', true, false]);
+  assert.match(await l.hint(), /^Return close/);
+  await l.keys('j');
+  await l.at('Open on example.com');
+  assert.equal(await l.hint(), 'Return open link · g session · c comment to s1 · Esc back');
+  // A new file: it stays open, shows the new words, and the mark stays.
+  await l.keys('Escape');
+  l.file(asked('No, the south one.'));
+  await l.until(`document.querySelector('.top .inplace .body').innerText.includes('south')`, 'not drawn');
+  assert.equal((await shown())[2], true);
+  await l.caps(EAST);
+  await l.at('Open on example.com');
+  await l.keys('c');
+  assert.deepEqual(await l.typed(1), ['s1 [About "2-63. Which berth?" (in my desk\'s topics list; waits for me; session s3; https://example.com/2): ]']);
+  await l.caps(EAST);
+  await l.keys('k');
+  await l.at('63 63. Which berth?');
+  await l.keys('Enter');
+  await l.until(`!document.querySelector('.inplace.here')`, 'not closed');
+  // Gone from the file, its mark goes to the nearest row.
+  await l.keys('Escape');
+  l.file(TOPICS);
+  await l.until(`!document.querySelector('.top .inplace')`, 'still drawn');
+  await l.caps(EAST);
+  await l.at('Berth');
+});
+
+test('the topics\' list: a row says what it blocks at the end of its few words, and whole once open', { skip }, async (t) => {
+  const l = await listOf(t);
+  const long = 'harbour-winter-berth-planning';
+  const title = '2-63. Which berth do we take for the winter, the north one or the one by the crane that floods?';
+  l.file([{ state: 'you', title, short: 'Which berth for the whole winter?', blocks: 'session', session: long, due: '2020-01-01' }, { state: 'you', title: 'Paint the whole hull and the rail before the frost comes in the yard this year', blocks: 'work', session: 's2', due: '2020-01-02' }, ...TOPICS]);
+  await l.until(`!!document.querySelector('.top .inplace')`, 'no question row');
+  const rows = () => l.drive({ js: `[...document.querySelectorAll('.headline')].map((h) => { const [t, due, b] = h.children; return [b.innerText, due.scrollWidth <= due.clientWidth && b.scrollWidth <= b.clientWidth, b.getBoundingClientRect().right <= h.getBoundingClientRect().right + 1, h.offsetHeight < 24]; })` });
+  assert.deepEqual(await rows(), [[`blocks ${long}`, true, true, true], ['blocks work', true, true, true]]);
+  assert.equal(await l.drive({ js: `document.querySelector('.top .inplace .row-title').innerText` }), 'Which berth for the whole winter?');
+  await l.caps(EAST);
+  await l.at('63 63. Which berth for');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  const open = await l.drive({ js: `document.querySelector('.top .inplace .body').innerText.replace(/\\s+/g, ' ')` });
+  assert.ok(open.startsWith(title.slice(2)) && open.endsWith(`Blocks the whole session ${long}`), open);
+  await l.keys('c');
+  assert.match((await l.typed(1))[0], /^s1 \[About "2-63\. Which berth do we take/);
+});
+
+test('the topics\' list: a row above the topics with no number opens in place, and a link that is not one is shown and passed over', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.file([{ state: 'you', title: 'Call the yard about the crane', short: 'Call the yard', advice: 'Ask for Friday', link: 'BOAT-7', due: '2020-01-01' }, ...TOPICS]);
+  await l.until(`!!document.querySelector('.top .inplace')`, 'no row');
+  const body = () => l.drive({ js: `document.querySelector('.top .inplace .body').innerText.replace(/\\s+/g, ' ')` });
+  assert.match(await body(), /^Call the yard was due .* Advice: Ask for Friday$/);
+  await l.caps(EAST);
+  await l.at('Call the yard');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.match(await body(), /^Call the yard about the crane was due .* Advice: Ask for Friday BOAT-7$/);
+  assert.equal(await l.drive({ js: `document.querySelectorAll('.top .inplace button').length` }), 1);
+  await l.keys('j');
+  await l.at('Berth');
+});
+
+test('the topics\' list: a row that is all its topic and has few words opens too, and an open topic\'s rows are whole', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.file([{ state: 'you', title: 'Renew the mooring before the list closes', short: 'Renew' }, { state: 'you', title: 'Sand the rail down to bare wood', short: 'Sand', topic: 'Rail', blocks: 'item' }, { state: 'moving', title: 'Oil', topic: 'Rail' }]);
+  await l.until(`!!document.querySelector('.alone .inplace')`, 'no row');
+  const words = () => l.drive({ js: `document.querySelector('#topics-scroll').innerText.replace(/\\s+/g, ' ')` });
+  assert.ok(!(await words()).includes('before the list closes'));
+  await l.caps(EAST);
+  await l.at('Renew');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.ok((await words()).includes('Renew the mooring before the list closes'));
+  await l.keys('j', 'Enter');
+  await l.until(`!!document.querySelector('.row.here')`, 'topic not open');
+  assert.match(await words(), /Sand the rail down to bare wood Blocks only this/);
+});
+
+test('the topics\' list: markup in a row\'s words is shown as written', { skip }, async (t) => {
+  const l = await listOf(t);
+  const x = '<img src=x onerror="a()">';
+  l.file([{ state: 'you', title: `2-1. ${x} title`, short: `${x} short`, advice: `${x} advice`, ifNothing: x, session: x, blocks: 'session' }, ...TOPICS]);
+  await l.until(`!!document.querySelector('.top .inplace')`, 'no row');
+  const seen = () => l.drive({ js: `[document.querySelectorAll('#topics img').length, document.querySelector('.top .inplace .body').innerText.replace(/\\s+/g, ' ')]` });
+  const closed = await seen();
+  assert.equal(closed[0], 0);
+  assert.ok([`${x} short`, `${x} advice`, `blocks ${x}`].every((s) => closed[1].includes(s)), closed[1]);
+  await l.caps(EAST);
+  await l.at(`1 1. ${x}`);
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  const open = await seen();
+  assert.equal(open[0], 0);
+  assert.ok([`${x} title`, `If you do nothing: ${x}`].every((s) => open[1].includes(s)), open[1]);
+});
+
+test('the topics\' list on a big screen: rows above the topics have their advice whole', { skip }, async (t) => {
+  const l = await listOf(t, { size: '2278x1400' });
+  const advice = 'Ask the yard for a price first, and take the older one if the new costs twice as much, since the rail is small.';
+  l.file([{ state: 'you', title: '2-1. Which varnish?', advice, blocks: 'work' }, ...TOPICS]);
+  await l.until(`!!document.querySelector('.top .inplace')`, 'no row');
+  assert.deepEqual(await l.drive({ js: `[document.querySelector('main').classList.contains('wide'), !!document.querySelector('.top .inplace .said.one'), document.querySelector('.top .inplace .said').innerText, document.querySelector('.top .inplace .headline .blocks').innerText]` }), [true, false, `Advice: ${advice}`, 'blocks work']);
+});
+
+test('the topics\' list: the count below is of rows, those above the topics each by itself', { skip }, async (t) => {
+  const l = await listOf(t, { size: '1512x580' });
+  l.file(Array.from({ length: 30 }, (_, i) => ({ state: 'you', title: `2-${i + 1}. Berth ${i + 1}?` })));
+  await l.until(`document.querySelectorAll('.top .inplace').length === 30`, 'not drawn');
+  const [said, below] = await l.drive({ js: `(() => { const end = document.getElementById('topics-scroll').getBoundingClientRect().bottom; return [document.getElementById('topics-more').innerText, [...document.querySelectorAll('.top .inplace')].filter((x) => x.getBoundingClientRect().top + 12 > end).length]; })()` });
+  assert.ok(below > 5 && below < 30, String(below));
+  assert.equal(said, `+${below} more below`);
+});
+
+test('the topics\' list: every row for the owner opens where it stands, under a topic and alone, and g still goes to its session', { skip }, async (t) => {
+  const l = await listOf(t);
+  const long = 'Sand the whole rail down to bare wood on both sides before the frost comes this year, and then oil it twice';
+  l.file([
+    { state: 'you', title: 'Sand the rail', topic: 'Rail', session: 's3', link: 'https://example.com/r', advice: 'Start at the bow' },
+    { state: 'you', title: 'Buy brushes', topic: 'Rail', session: 's3' },
+    { state: 'you', title: long, blocks: 'work' },
+  ]);
+  await l.until(`document.querySelectorAll('.inplace').length === 3`, 'not drawn');
+  const body = (i) => l.drive({ js: `document.querySelectorAll('.inplace .body')[${i}].innerText.replace(/\\s+/g, ' ')` });
+  const open = () => l.drive({ js: `[...document.querySelectorAll('.inplace.here .row-title')].map((x) => x.innerText)` });
+  assert.equal(await body(0), 'Sand the rail Advice: Start at the bow');
+  await l.caps(EAST);
+  await l.at('Rail');
+  await l.keys('j', 'Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'a row under a topic does not open');
+  assert.deepEqual(await open(), ['Sand the rail']);
+  assert.match(await body(0), /Open on example\.com ↗$/);
+  assert.equal(await l.drive({ js: 'd.stage' }), 's1');
+  await l.keys('g');
+  await l.until(`d.stage === 's3'`, 'g did not go');
+  // A row of an open topic opens within it.
+  await l.caps(EAST);
+  await l.keys('g', 'g', 'Enter');
+  await l.until(`!!document.querySelector('.row.here') && !document.querySelector('.inplace.here')`, 'topic not open');
+  await l.keys('j', 'j', 'Enter');
+  await l.until(`!!document.querySelector('.row.here .inplace.here')`, 'not opened within its topic');
+  assert.deepEqual(await open(), ['Buy brushes']);
+  // A lone row whose title is cut.
+  await l.keys('j', 'Enter');
+  await l.until(`!!document.querySelector('.alone .inplace.here')`, 'a lone row does not open');
+  assert.deepEqual(await open(), [long]);
+  assert.equal(await l.drive({ js: `!!document.querySelector('.row.here')` }), false);
+});
+
+test('the topics\' list: the marked row stays where it is while the list has the typing, whatever comes in above', { skip }, async (t) => {
+  const l = await listOf(t, { size: '1512x580' });
+  l.file(QUESTIONS);
+  await l.until(`document.querySelectorAll('.inplace').length === 30`, 'not drawn');
+  await l.caps(EAST);
+  await l.at('1 1. Berth 1?');
+  await l.keys('j', 'Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.equal(await scrolled(l), 0);
+  const at = `document.querySelector('#topics .marked').getBoundingClientRect().top`;
+  const before = await l.drive({ js: at });
+  l.file([...Array.from({ length: 8 }, (_, i) => ({ state: 'you', title: `Pump ${i + 1}`, due: '2020-01-01' })), ...QUESTIONS]);
+  // Longer than the keys hold the list.
+  await sleep(11000);
+  assert.equal(await l.drive({ js: `document.querySelectorAll('.inplace').length` }), 38);
+  assert.equal(await l.drive({ js: at }), before);
+  await l.at('2 2. Berth 2?');
+});
+
+for (const [then, does, back] of [
+  ['it goes back there once left', async () => {}, true],
+  ['one the owner scrolled stays', (l) => l.drive({ js: `(document.getElementById('topics-scroll').scrollTop += 120)` }), false],
+  ['one whose mark was moved stays', (l) => l.keys('j'), false],
+]) {
+  test(`the topics' list: rows that come in above the marked row of a list at its top: ${then}`, { skip }, async (t) => {
+    const l = await listOf(t, { size: '1512x580' });
+    l.file(QUESTIONS);
+    await l.until(`document.querySelectorAll('.inplace').length === 30`, 'not drawn');
+    await l.caps(EAST);
+    await l.at('1 1. Berth 1?');
+    await l.keys('j');
+    await l.at('2 2. Berth 2?');
+    l.file([URGENT[0], { state: 'you', title: 'Stuck', blocks: 'session' }, ...QUESTIONS]);
+    // Longer than the keys hold the list.
+    await l.until(`document.querySelectorAll('.inplace').length === 32`, 'still held');
+    assert.ok((await scrolled(l)) > 12, 'the marked row is not held');
+    await does(l);
+    const at = await scrolled(l);
+    await l.caps(WEST);
+    await l.left();
+    await sleep(1500);
+    assert.equal(await scrolled(l), back ? 0 : at);
+  });
+}
+
+test('the topics\' list: closing a row that has come to stand above the topics leaves its topic open', { skip }, async (t) => {
+  const l = await listOf(t);
+  const rows = (more) => [{ state: 'you', title: 'Buy brushes', topic: 'Rail', ...more }, { state: 'you', title: 'Sand it', topic: 'Rail' }];
+  l.file(rows());
+  await l.until(`document.querySelector('#topics-scroll').innerText.includes('Sand it')`, 'not drawn');
+  const press = async (sel) => (await l.drive({ js: `void document.querySelector('${sel}').click()` }), sleep(700));
+  await press('.row .name[data-open]');
+  await press('.row.here [data-inplace]');
+  // Due now, it is lifted out of its topic, still open.
+  l.file(rows({ due: '2020-01-01' }));
+  await l.until(`!!document.querySelector('.top .inplace.here')`, 'not lifted');
+  await press('.top [data-inplace]');
+  assert.deepEqual(await l.drive({ js: `[!!document.querySelector('.inplace.here'), !!document.querySelector('.row.here')]` }), [false, true]);
+});
+
+test('the topics\' list on a big screen: a lone row\'s words stay where they are when it opens', { skip }, async (t) => {
+  const l = await listOf(t, { size: '2278x1400' });
+  l.file([{ state: 'you', title: 'Renew the mooring', advice: 'Yes.' }]);
+  await l.until(`!!document.querySelector('.alone .inplace')`, 'no row');
+  const at = () => l.drive({ js: `(() => { const r = document.querySelector('.alone .row-title').getBoundingClientRect(); return [r.x, r.y]; })()` });
+  const closed = await at();
+  await l.caps(EAST);
+  await l.at('Renew');
+  await l.keys('Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.deepEqual(await at(), closed);
+});
+
+const scrolled = (l) => l.drive({ js: `document.getElementById('topics-scroll').scrollTop` });
+const QUESTIONS = Array.from({ length: 30 }, (_, i) => ({ state: 'you', title: `2-${i + 1}. Berth ${i + 1}?`, advice: 'Yes.', link: 'https://example.com/b' }));
+const URGENT = [
+  { state: 'you', title: 'Pump the bilge', due: '2020-01-01' },
+  { state: 'you', title: 'Call the crane', due: '2020-01-02' },
+];
+
+test('the topics\' list: a row opened by keys from the top leaves the list there, and what then comes in above is seen', { skip }, async (t) => {
+  const l = await listOf(t, { size: '1512x580' });
+  l.file(QUESTIONS);
+  await l.until(`document.querySelectorAll('.top .inplace').length === 30`, 'not drawn');
+  await l.caps(EAST);
+  await l.at('1 1. Berth 1?');
+  await l.keys('j', 'Enter');
+  await l.until(`!!document.querySelector('.inplace.here')`, 'not opened');
+  assert.equal(await scrolled(l), 0);
+  await l.caps(WEST);
+  await l.left();
+  l.file([...URGENT, ...QUESTIONS]);
+  await l.until(`document.querySelectorAll('.top .inplace').length === 32`, 'not drawn');
+  assert.equal(await scrolled(l), 0);
+});
+
+test('the topics\' list: a few px from its top it goes there for what comes in above, and further down it keeps what is read', { skip }, async (t) => {
+  const l = await listOf(t, { size: '1512x580' });
+  l.file(QUESTIONS);
+  await l.until(`document.querySelectorAll('.top .inplace').length === 30`, 'not drawn');
+  const to = (y) => l.drive({ js: `(document.getElementById('topics-scroll').scrollTop = ${y})` });
+  const first = `document.querySelector('#topics .top .inplace .row-title').innerText`;
+  await to(6);
+  l.file([...URGENT, ...QUESTIONS]);
+  await l.until(`${first} === 'Pump the bilge'`, 'not drawn');
+  assert.equal(await scrolled(l), 0);
+  // What the sessions ask comes in over the list, and moves it down.
+  await to(6);
+  l.asking.add('s2');
+  await l.until(`!!document.querySelector('#topics-asks .ask-bar')`, 'no question');
+  assert.equal(await scrolled(l), 0);
+  await to(200);
+  const top = `[...document.querySelectorAll('#topics .top .inplace')].find((x) => x.innerText.includes('Berth 12?')).getBoundingClientRect().top`;
+  const before = await l.drive({ js: top });
+  l.file(QUESTIONS);
+  await l.until(`${first} === 'Berth 1?'`, 'not drawn');
+  assert.equal(await l.drive({ js: top }), before);
+});
+
+test('the topics\' list: typing in a terminal ends the pointer\'s hold on it, until the pointer moves there again', { skip }, async (t) => {
+  const l = await listOf(t);
+  const [a, b, c] = QUESTIONS;
+  l.file([a, b, c]);
+  await l.until(`document.querySelectorAll('.top .inplace').length === 3`, 'not drawn');
+  const over = await l.drive({ js: `(() => { const r = document.querySelector('#topics .top .inplace').getBoundingClientRect(); return [Math.round(r.x + 100), Math.round(r.y + 8)]; })()` });
+  const count = () => l.drive({ js: `document.querySelectorAll('.top .inplace').length` });
+  await l.drive({ move: over });
+  l.file([b, c]);
+  await sleep(2000);
+  assert.equal(await count(), 3, 'held under the pointer');
+  await l.keys('y');
+  await l.until(`document.querySelectorAll('.top .inplace').length === 2`, 'still held');
+  assert.deepEqual(await l.typed(1), ['s1 y']);
+  await l.drive({ move: [over[0] + 5, over[1]] });
+  l.file([c]);
+  await sleep(2000);
+  assert.equal(await count(), 2, 'held again');
+});
+
+test('the topics\' list: a row\'s mark opens it, and a number of three digits is clear of its words', { skip }, async (t) => {
+  const l = await listOf(t);
+  l.file([{ state: 'you', title: '2-163. Which berth?', advice: 'Yes.' }, { state: 'you', title: 'Pump the bilge', due: '2020-01-01' }]);
+  await l.until(`document.querySelectorAll('.top .inplace').length === 2`, 'not drawn');
+  const gap = await l.drive({ js: `(() => { const no = document.querySelector('#topics .no'); const range = document.createRange(); range.selectNodeContents(no); return document.querySelector('#topics .no + .body .what').getBoundingClientRect().left - range.getBoundingClientRect().right; })()` });
+  assert.ok(gap >= 5, `${gap} px`);
+  // A short title and its date share a line.
+  assert.equal(await l.drive({ js: `(() => { const due = document.querySelector('#topics .top .inplace .due'); return due.previousElementSibling.getBoundingClientRect().top === due.getBoundingClientRect().top; })()` }), true);
+  for (const mark of ['.top .inplace > .no', '.top .inplace > i.you']) {
+    const at = await l.drive({ js: `(() => { const r = document.querySelector('${mark}').getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + 8)]; })()` });
+    for (const open of [true, false]) {
+      await l.drive({ click: at });
+      await l.until(`!!document.querySelector('${mark} ~ .body [aria-expanded="${open}"]')`, `${mark} does not ${open ? 'open' : 'close'}`);
+      await sleep(600);
+    }
+  }
 });
 
 test('the topics\' list: its keys\' line moves no row and fits the narrowest column', { skip }, async (t) => {

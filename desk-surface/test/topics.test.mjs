@@ -61,9 +61,67 @@ const rows = [
 ];
 
 test('the panel lists the topics for the owner, soonest first, then those that move and those that wait; none that only went live', () => {
-  const { mine, quiet } = panel(topics(parse(JSON.stringify({ rows })).rows, []));
+  const { dueNow, questions, mine, quiet } = panel(topics(parse(JSON.stringify({ rows })).rows, []), now);
+  assert.deepEqual([dueNow, questions], [[], []]);
   assert.deepEqual(mine.map((t) => t.name), ['Berth', 'Trim']);
   assert.deepEqual(quiet.map((t) => t.name), ['Splicing', 'Paint', 'Sails']);
+});
+
+test('what is due today or overdue stands first, soonest on top, then the numbered questions by number', () => {
+  const you = (title, more = {}) => ({ state: 'you', title, ...more });
+  const listed = [
+    you('Coil the rope', { topic: 'Rigging' }),
+    you('2-10. Which sail?', { topic: 'Rigging' }),
+    you('2-9. Which berth?'),
+    you('Call the yard', { due: '2026-12-15' }),
+    you('2-12. Which paint?', { due: '2026-12-15', topic: 'Paint' }),
+    you('2-11. Which varnish?', { due: '2026-12-15' }),
+    you('Move the boat', { due: '2026-12-15T08:00' }),
+    you('2-30. Still open?', { due: '2026-12-11' }),
+    you('2-4. Lift in spring?', { due: '2026-12-16' }),
+    you('Pay the mooring', { due: '2026-12-16', topic: 'Berth' }),
+    { state: 'waiting', title: 'Quote', topic: 'Paint', due: '2026-12-22' },
+    { state: 'waiting', title: '2-1. Not asked yet', due: '2026-12-14' },
+  ];
+  const of = (at) => {
+    const p = panel(topics(parse(JSON.stringify({ rows: listed })).rows, []), at);
+    const titles = (rows) => rows.map((r) => r.title);
+    return { dueNow: titles(p.dueNow), questions: titles(p.questions), mine: p.mine.map((t) => [t.name, ...titles(t.yours)]), quiet: p.quiet.map((t) => t.name) };
+  };
+  assert.deepEqual(of(now), {
+    dueNow: ['2-30. Still open?', 'Move the boat', '2-11. Which varnish?', '2-12. Which paint?', 'Call the yard'],
+    questions: ['2-4. Lift in spring?', '2-9. Which berth?', '2-10. Which sail?'],
+    mine: [['Berth', 'Pay the mooring'], ['Rigging', 'Coil the rope']],
+    quiet: ['2-1. Not asked yet', 'Paint'],
+  });
+  // The day turns, and what is due then comes up, with the file as it was.
+  assert.deepEqual(of(now + 86400000).dueNow.slice(-2), ['2-4. Lift in spring?', 'Pay the mooring']);
+});
+
+test('among rows due at once, and among the questions, what blocks the most comes first, then the number', () => {
+  const you = (title, blocks, more = {}) => ({ state: 'you', title, ...(blocks && { blocks }), ...more });
+  const due = { due: '2026-12-15' };
+  const listed = [
+    you('No word', null, due),
+    you('2-3. Nothing today', 'nothing', due),
+    you('Work today', 'work', due),
+    you('2-9. Work today', 'work', due),
+    you('Session today', 'session', due),
+    you('Late', 'nothing', { due: '2026-12-11' }),
+    you('2-1. Unsaid', null),
+    you('2-2. Item', 'item'),
+    you('2-8. Session', 'session'),
+    you('2-4. Session', 'session'),
+    you('2-5. Nothing', 'nothing'),
+    you('2-6. Odd', 'everything'),
+    you('2-7. Work', 'work'),
+    you('Stuck', 'session'),
+    you('Waiting a little', 'work'),
+  ];
+  const { dueNow, questions } = panel(topics(parse(JSON.stringify({ rows: listed })).rows, []), now);
+  assert.deepEqual(dueNow.map((r) => r.title), ['Late', 'Session today', '2-9. Work today', 'Work today', '2-3. Nothing today', 'No word']);
+  // One that blocks a whole session is among them, numbered or not.
+  assert.deepEqual(questions.map((r) => r.question?.number ?? r.title), ['4', '8', 'Stuck', '7', '2', '5', '1', '6']);
 });
 
 test('short of room, only advice that is a yes or a no, with its condition', () => {

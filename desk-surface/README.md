@@ -192,10 +192,10 @@ A click on its row opens it and leaves the typing where it was; Caps + s, or a c
 
 | Keys | What they do |
 | --- | --- |
-| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, the topics and their parts, then the others. An open topic's parts come after its name |
+| Caps + t, n; Up, Down; k, j | mark the row above or below: what the sessions ask, what is due and the numbered questions, the topics and their parts, then the others. An open topic's parts come after its name, and an open row's link after it |
 | gg, Shift + g | mark the first row or the last |
 | Ctrl + d, u | move half of what the list shows, down or up |
-| Return | what a click there does: open or close a topic, open a part's link, or go to its session when it has no link; open a message; on a question, go to the session that asks |
+| Return | what a click there does: open or close a topic or a row that waits for the owner; on another part, open its link or go to its session; open a message; on what a session asks, go to that session |
 | g | go to the row's session, or the topic's. Of several, the first that asks, else the first. It waits 0.3 s, since a word can begin with it |
 | c | write a comment: put what the row is about (its title and topic, its state, its session or source, its link or key) in the prompt of the session on the stage, after any draft there, and type on from it. Nothing is sent. It works in Claude Code at its prompt, at work or not, and else says why |
 | Caps + h, Esc, Tab, a click on the stage | back to the stage. The other keys that go to a terminal, or to a search, leave the list too |
@@ -366,12 +366,16 @@ The source is JSON, every field optional but `version`:
 
 The default view. Over the stage, one line has every terminal with its place: a filled dot while it works (a short pause between turns does not count), a ring at its prompt, a red dash when stopped, "?" in amber while it asks. A click stages it. Right of the stage are the topics: the work under way, wherever its parts live (a session, GitHub, Jira, Slack, mail). A topic is for the owner if any part is, else moving, else waiting, else live.
 
-- What is for the owner has a line each, the soonest deadline first, with the deadline, the advice where it is a yes or a no, with its condition (all advice on a big screen), and where it lives: its session's place, its link's site, or both.
+- What is for the owner has a row each: its headline, the deadline, its advice on one line (whole on a big screen), and where it lives: its session's place, its link's site, or both.
+- A row that blocks a session says "blocks" and its name at the end of its headline, in amber; one that blocks bigger work says "blocks work". The headline is cut to leave them room. An open row, or a row's tip, says it in words, also for what blocks only itself or nothing.
+- From the top: what of it is due today or overdue, the soonest first; then the other numbered questions and what blocks a session; then the rest under their topics, the soonest deadline first. A row that stands above the topics is not in its topic too. Among rows due at the same time, and among the questions, the order is by `blocks` (session, work, item, nothing, none), then by number, a numbered row before the rest.
+- A numbered question (a title starting "2-63. ") shows 63 for its mark, which is what the owner answers by.
+- A click or Return on a row for the owner, or a click on its mark, opens it where it stands: title and advice whole, what comes of doing nothing, what it blocks, and its link on a line of its own. A message opens in its own view. Under an open topic, rows are whole already.
 - The other topics are names with a mark per part: a triangle for what moves, a diamond for what waits, a red dash for what stopped. A click on a name opens every part, live ones included.
-- A click on a part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. A changed file does not move what is being read or close an open topic.
+- A click on any other part opens its link, or stages its session when it has none. What does not fit scrolls, and the panel says how much lies below. One topic or row is open at a time, and a row of the open topic opens within it. A changed file does not move what is being read or close what is open, and the marked row stays put while the list has the typing. Without it, a list at its top stays there, so what comes in above is seen.
 - Caps + s takes the typing into the list, to do all of this by keys ("Keys").
 
-**What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics, or a row is marked with the keys, nothing there moves: a change waits until the pointer or the typing leaves, or has been still for a while (half a minute for the pointer, ten seconds for the keys). With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.
+**What the terminals off the stage ask** stands over the list, the longest waiting first: two in full, the rest on a line each. "For you" counts them. While the pointer is over the topics, or a row is marked with the keys, nothing there moves: a change waits until the pointer or the typing leaves, or has been still for a while (half a minute for the pointer, ten seconds for the keys). Typing in a terminal ends the pointer's hold, until the pointer moves over the topics again. With a second stage or a card in the topics' place, two of them (one on a low stage) lie over the stage instead, at its top, or at its bottom while the cursor is near the top.
 
 **Over the stage's first rows** stand the questions a key asks (Cmd + r, Cmd + u, Cmd + m) and the line about stopped or restored terminals. Nothing that lies over the stage resizes it. Notes that ask nothing stand at the end of the top line.
 
@@ -381,8 +385,8 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 {
   "written": "2026-12-15T09:40:00+01:00",
   "rows": [
-    { "state": "you", "title": "Renew the mooring", "topic": "Winter berths", "product": "Harbour", "session": "harbour-main",
-      "due": "2026-12-18T12:00", "advice": "Yes, for a year", "ifNothing": "the berth goes to the next boat" },
+    { "state": "you", "title": "Renew the mooring before the list closes", "short": "Renew the mooring", "topic": "Winter berths", "product": "Harbour",
+      "session": "harbour-main", "due": "2026-12-18T12:00", "advice": "Yes, for a year", "ifNothing": "the berth goes to the next boat", "blocks": "work" },
     { "state": "you", "title": "Answer Kari about the berths", "topic": "Winter berths", "from": "Slack", "link": "https://example.com/thread/1", "due": "2026-12-19" },
     { "state": "waiting", "title": "New sails", "product": "Boat", "waitsFor": "the sailmaker" },
     { "state": "moving", "title": "Paint the hull", "product": "Boat", "session": "boat-main" },
@@ -392,7 +396,9 @@ The rows come from a file that a session keeps, `overview` in `<dir>/settings.js
 ```
 
 - Only `state` (`you`, `waiting`, `moving`, `live`) and `title` are required, and every value is text. A `kind` of work is read and not shown.
+- A `title` of a `you` row that starts with two numbers and a full stop, "2-63. ", makes it a numbered question; the desk shows only the second (the phone page has the title as written). The two together name it from one write of the file to the next, so a number is not given to another row while the first is there. A comment (c) has the title whole.
 - Rows with the same `topic` are its parts. A row without one is a topic by its title, or a part of the topic that has that name. Names are compared without regard to case or extra spaces. `product` groups the topics on the phone page alone: a topic whose parts name several goes under the one its parts for the owner name, else the first.
+- `short` and `blocks` are read on `you` rows. `short` is the headline in a few words, shown on the desk in place of the title until the row or its topic is opened; a comment (c) and the phone page have the title. `blocks` is what waits while the row does: `session` (a whole session stands still), `work` (a bigger piece of work waits, the session does other things), `item` (only the thing itself) or `nothing`. Any other value is as none.
 - `from` says where a part lives. Without it, its link's host does, else its session.
 - `written` is when the rows were true, by the clock.
 - `due` is a day, which lasts to its end, or a time, local unless it names a zone.

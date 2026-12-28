@@ -5,7 +5,7 @@
 /* Its row in the topics. */
 .ready { margin-left: 4px; padding: 0 7px 1px; border: 1px solid #8b6f26; border-radius: 9px; color: var(--ask); font-size: 12px; white-space: nowrap; }
 .ready.held { border-color: #59616b; color: var(--quiet); }
-#topics .ended { padding-left: 21px; color: var(--dim); }
+#topics .ended { padding-left: 29px; color: var(--dim); }
 #topics .ended .what { flex: 0 1 auto; min-width: 0; color: inherit; font-weight: 400; }
 #topics .ended .does, #topics .ended .off { flex: none; align-self: flex-start; padding: 2px 5px 3px; border: 0; background: none; color: #b9bfc5; font: inherit; cursor: pointer; }
 #topics .ended .does { text-decoration: underline; text-underline-offset: 3px; }

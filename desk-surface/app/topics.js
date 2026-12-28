@@ -1,5 +1,6 @@
-// The topics view: the sessions on one line over the stage, the work by topic
-// beside it with what the sessions off the screen ask over it. The rows come
+// The topics view: the sessions on one line over the stage; beside it what is
+// due or numbered for the owner and then the work by topic, with what the
+// sessions off the screen ask over it. The rows come
 // from the window (lib/overview-file.mjs); lib/overview.mjs groups and words
 // them, and lib/topics.mjs orders them and says the rest. Loaded after renderer.js,
 // whose state and helpers it uses; the stage and the cards a second stage or
@@ -10,8 +11,10 @@
   let lib = null;
   let says = null;
   let file = null;
-  // The topic opened to show every part, by its key.
+  // What is open, by its key: a topic, showing every part, and a row for the
+  // owner, in place. A row of the open topic opens within it.
   let openKey = null;
+  let openRow = null;
 
   Promise.all([import('../lib/overview.mjs'), import('../lib/topics.mjs')])
     .then(([a, b]) => ((lib = a), (says = b), drawView()))
@@ -205,8 +208,8 @@
 
   // Where a part lives: its session's number, as in the line on top, and the
   // mark of the place its link opens; with no link, its place's mark where it
-  // has no session here.
-  function where(r, list) {
+  // has no session here. `opened`: the link has a line of its own.
+  function where(r, list, opened = false) {
     const run = r.session ? lib.runs(r.session, list) : null;
     const at = run?.id != null ? d.slots.indexOf(run.id) : -1;
     const here = at < 0 ? '' : `<button class="at" data-stage="${esc(run.id)}" data-place="${placeAt(at)}" data-tip="${esc(`${r.session} to the stage`)}"><span class="sl">${placeAt(at)}</span><span class="sr">${esc(r.session)} to the stage</span></button>`;
@@ -214,14 +217,16 @@
     const link = lib.href(r.link);
     if (here && !link) return here;
     const away = !here && link && r.session ? `<span class="at" data-tip="${esc(`${r.session}, not in the desk`)}">${ICONS.session}<span class="sr">${esc(r.session)}</span></span>` : '';
+    if (opened && link) return here || away;
     const source = lib.source(r);
     if (!source) return '';
     const icon = ICONS[source.kind] ? `${ICONS[source.kind]}<span class="sr">${esc(source.name)}</span>` : `<span class="from">${esc(source.name)}</span>`;
     return link ? `<button class="at" data-link="${esc(link)}" data-tip="${esc(`Open ${new URL(link).hostname}`)}">${icon}</button>${here || away}` : `<span class="at" data-tip="${esc(source.name)}">${icon}</span>`;
   }
 
-  // A part's words: a click opens its link, or stages its session where there
-  // is none, and its tip says what the line leaves out.
+  // The words of a message, or of a part that does not wait on the owner: a
+  // click opens its link, or stages its session where there is none, and its
+  // tip says what the line leaves out.
   function what(r, list, words) {
     if (r.message) return `<button class="what" data-key="part ${esc(r.key)}" data-message="${esc(r.message)}">${words} <span class="ready${r.ready ? '' : ' held'}">${esc(r.mark)}</span></button>`;
     const link = lib.href(r.link);
@@ -236,13 +241,48 @@
 
   const stopped = (r, list) => (lib.isStill(r, list) ? ' <span class="stopped">stopped</span>' : '');
   const path = (r) => (r.link && !lib.href(r.link) ? ` <span class="path">${esc(r.link)}</span>` : '');
+  const title = (words, lead) => `<span class="row-title${lead ? ' lead' : ''}">${esc(words)}</span>`;
+  const dueSpan = (due) => (due ? ` <span class="due">${esc(due.words)}</span>` : '');
+  // The headline of a row for the owner, with what it blocks at its end: then
+  // the two share one line, and the title is cut first.
+  function headed(r, due, lead) {
+    const tag = lib.blocksTag(r);
+    const words = `${title(lib.headline(r), lead)}${dueSpan(due)}`;
+    return tag ? `<span class="headline">${words}<span class="blocks ${r.blocks}">${esc(tag)}</span></span>` : words;
+  }
 
-  // A question for the owner, on its line. `full`: the advice whole.
-  function ask(r, list, now, full, lead = false) {
+  const linkWords = (link) => {
+    const { kind, name } = lib.source({ link });
+    return `Open ${kind === 'github' || kind === 'link' ? 'on' : 'in'} ${name} ↗`;
+  };
+  // A row that waits on the owner opens where it stands: its title and advice
+  // whole, what comes of doing nothing, what it blocks, and its link on a line
+  // of its own. A message has a view of its own instead. Its mark is its
+  // number, where it has one. `lead`: its title is its topic's name. `shown`:
+  // its topic is open, so it reads whole without being opened.
+  function yourRow(r, list, now, full, { lead = false, shown = false } = {}) {
+    if (r.message) return `<div class="ask${r.message === openMessage?.open() ? ' open' : ''}"><i class="you" aria-hidden="true"></i>${what(r, list, title(r.title, lead))}${where(r, list)}</div>`;
+    const open = openRow === r.key;
+    const whole = open || shown;
+    const link = lib.href(r.link);
     const due = lib.deadlineWords(r, now, hhmm);
-    const advice = !r.advice ? '' : full ? `<span class="said">${esc(lib.adviceWords(r))}</span>` : says.shortAdvice(r) ? ` <span class="adv">${esc(says.shortAdvice(r))}</span>` : '';
-    const words = `<span${lead ? ' class="lead"' : ''}>${esc(r.title)}</span>${due ? ` <span class="due">${esc(due.words)}</span>` : ''}${full ? path(r) : ''}${advice}`;
-    return `<div class="ask${r.message && r.message === openMessage?.open() ? ' open' : ''}"><i class="you" aria-hidden="true"></i>${what(r, list, words)}${where(r, list)}</div>`;
+    const advice = r.advice && ((!whole && !full && says.shortAdvice(r)) || `Advice: ${r.advice}`);
+    const number = r.question?.number;
+    const fullTitle = r.question?.title ?? r.title;
+    const blocks = lib.blocksWords(r);
+    const words = [
+      // The number is in the button's name, though it stands outside it.
+      number ? `<span class="sr">${esc(number)}. </span>` : '',
+      whole ? `${title(fullTitle, lead || open)}${dueSpan(due)}` : headed(r, due, lead),
+      advice ? `<span class="said${whole || full ? '' : ' one'}">${esc(advice)}</span>` : '',
+      open && r.ifNothing ? `<span class="said">${esc(lib.ifNothingWords(r))}</span>` : '',
+      whole && blocks ? `<span class="said blocks ${esc(r.blocks)}">${esc(blocks)}</span>` : '',
+      whole || full ? path(r) : '',
+    ].join('');
+    const tip = [!whole && (r.short || lib.blocksTag(r)) && fullTitle, !whole && advice, !open && r.ifNothing && lib.ifNothingWords(r), lib.waitsWords(r), !whole && blocks, !open && 'Click opens it here'].filter(Boolean).join('\n');
+    const out = open && link ? `<div class="p"><button class="what" data-key="link ${esc(r.key)}" data-link="${esc(link)}">${esc(linkWords(link))}</button></div>` : '';
+    const mark = number ? `<b class="no" aria-hidden="true">${esc(number)}</b>` : '<i class="you" aria-hidden="true"></i>';
+    return `<div class="ask inplace${open ? ' here' : ''}">${mark}<div class="body"><button class="what" data-key="part ${esc(r.key)}" data-inplace="${esc(r.key)}" aria-expanded="${open}"${tip ? ` data-tip="${esc(tip)}"` : ''}>${words}</button>${out}</div>${where(r, list, open)}</div>`;
   }
 
   // Every part of a topic but those for the owner, under its state's words.
@@ -275,9 +315,10 @@
   const toggle = (t) => `data-open="${esc(t.key)}" aria-expanded="${openKey === t.key}"`;
 
   function row(t, list, now, full, ended = '') {
-    if (t.alone) return `<section class="row alone" data-row data-key="row ${esc(t.key)}">${ask(t.yours[0], list, now, full, true)}${ended}</section>`;
+    // It has no name to open it by.
+    if (t.alone) return `<section class="row alone" data-row data-key="row ${esc(t.key)}">${yourRow(t.yours[0], list, now, full, { lead: true })}${ended}</section>`;
     const open = openKey === t.key;
-    return `<section class="row${open ? ' here' : ''}" data-row data-key="row ${esc(t.key)}"><button class="name" data-key="name ${esc(t.key)}" ${toggle(t)}>${esc(t.name)}</button><div>${t.yours.map((r) => ask(r, list, now, full || open)).join('')}${ended}${open ? groups(t, list) : ''}</div></section>`;
+    return `<section class="row${open ? ' here' : ''}" data-row data-key="row ${esc(t.key)}"><button class="name" data-key="name ${esc(t.key)}" ${toggle(t)}>${esc(t.name)}</button><div>${t.yours.map((r) => yourRow(r, list, now, full, { shown: open })).join('')}${ended}${open ? groups(t, list) : ''}</div></section>`;
   }
 
   // A message discarded or placed, until it is taken off the list: under its
@@ -298,6 +339,13 @@
     });
     for (const [key, all] of ended) html.push(all[0].topic === all[0].title ? `<section class="row alone" data-row data-key="ended ${esc(key)}">${all.map(endedRow).join('')}</section>` : `<section class="row" data-row data-key="ended ${esc(key)}"><span class="name">${esc(all[0].topic)}</span><div>${all.map(endedRow).join('')}</div></section>`);
     return html.join('');
+  }
+
+  // What stands by itself over the topics, then the topics with something for
+  // the owner (lib/topics.mjs, panel).
+  function yourRows({ dueNow, questions, mine }, list, now, full) {
+    const alone = [dueNow, questions].filter((g) => g.length).map((g) => `<section class="row top">${g.map((r) => yourRow(r, list, now, full)).join('')}</section>`);
+    return `${alone.join('')}${mineRows(mine, list, now, full)}`;
   }
 
   function quietPart(quiet, list, now, cols) {
@@ -324,7 +372,7 @@
     const counted = (you, age = '') => `<div class="head"><span class="you"><b>${you + asking}</b> for you${toSend}</span>${age}</div>`;
     // Messages are ready whether or not the file is there to list the rest.
     const alone = lib.topics(written, list);
-    const bare = (html) => ({ top: asking || n ? counted(n) : '', list: `${unread}${mineRows(says.panel(alone).mine, list, Date.now(), false)}${html}` });
+    const bare = (html) => ({ top: asking || n ? counted(n) : '', list: `${unread}${yourRows(says.panel(alone, Date.now()), list, Date.now(), false)}${html}` });
     if (!file) return bare('');
     const now = Date.now();
     const { unset, error, data, settings, file: at } = file;
@@ -344,17 +392,18 @@
     topicsNow = all;
     const top = counted(lib.counts(all).you, ageMark);
     if (!data.rows.length && !n && !openMessage?.ended().length) return { top, list: `${notes.join('')}${empty('The file has no rows', code(at))}` };
-    const { mine, quiet } = says.panel(all);
+    const panel = says.panel(all, now);
+    const { quiet } = panel;
     const wide = wideList();
     const width = $('topics').clientWidth;
-    return { top, list: `${notes.join('')}${mineRows(mine, list, now, wide)}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
+    return { top, list: `${notes.join('')}${yourRows(panel, list, now, wide)}${quietPart(quiet, list, now, wide ? 3 : width && width < 420 ? 1 : 2)}` };
   }
 
   // The messages in the order the list has them, for Cmd + n.
   window.orderMessages = () => {
     if (!lib) return;
     const all = lib.topics([...(file?.data?.rows ?? []), ...openMessage.rows()], [...cards.values()]);
-    openMessage.order(says.panel(all).mine.flatMap((t) => t.yours).filter((r) => r.message).map((r) => r.message));
+    openMessage.order(says.panel(all, Date.now()).mine.flatMap((t) => t.yours).filter((r) => r.message).map((r) => r.message));
   };
 
   // Nothing in the panel moves under the pointer, or under the mark while the
@@ -373,9 +422,28 @@
     drawPanel(false);
   });
 
-  // Drawn anew when what it says changes, with what was at the list's top
-  // kept there, so neither a changed file nor a question moves what is being
-  // read. `own`: the owner's own press, in the list, which waits for nothing.
+  // What is typed, pasted or dictated into a terminal says the hand is done
+  // with the list: the pointer left lying there holds nothing until it moves.
+  const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn'];
+  for (const type of ['keydown', 'paste', 'input']) {
+    addEventListener(
+      type,
+      (e) => {
+        if (pointerAt == null || !e.target.closest?.('.term')) return;
+        if (type === 'keydown' && (e.metaKey || MODIFIERS.includes(e.key))) return;
+        pointerAt = null;
+        drawPanel(false);
+      },
+      true,
+    );
+  }
+
+  // Drawn anew when what it says changes. What is being read stays where it is,
+  // whether the file or a question changed: the marked row while the list has
+  // the typing, so that Return and c act on what is seen, else what was at the
+  // list's top. Without the typing, a list within TOP_PX of its top, less than
+  // half a row, stays at the top, so that what comes in above is seen.
+  // `own`: the owner's own press, in the list, which waits for nothing.
   // `panelShown`: what is drawn, the part over the list and the list apart,
   // since such a press draws the list alone.
   let panelShown = null;
@@ -383,6 +451,11 @@
   let topicsNow = [];
   let topicsDrawn = [];
   const WHOLE = 2;
+  const TOP_PX = 12;
+  // Where holding the marked row has scrolled a list that was at its top, to be
+  // put back there when the typing leaves it; null once the owner has scrolled
+  // or moved the mark.
+  let leftTop = null;
   function drawPanel(own) {
     if (!says || !panelHere()) return;
     const { bars } = askers(Infinity);
@@ -400,7 +473,10 @@
     const edge = box.getBoundingClientRect().top;
     const shows = (el) => el.getBoundingClientRect().bottom > edge + 1;
     const mine = d.list && marked();
-    const anchor = mine && box.contains(mine) && shows(mine) ? mine : box.scrollTop > 0 ? [...box.querySelectorAll('[data-key]')].find(shows) : null;
+    const kept = mine && box.contains(mine) && shows(mine) ? mine : null;
+    const wasTop = box.scrollTop < TOP_PX || box.scrollTop === leftTop;
+    const atTop = !kept && wasTop;
+    const anchor = kept ?? (atTop ? null : [...box.querySelectorAll('[data-key]')].find(shows));
     const was = anchor && { key: anchor.dataset.key, y: anchor.getBoundingClientRect().top };
     if (!held) {
       put('topics-top', top);
@@ -410,18 +486,20 @@
     box.innerHTML = list;
     const same = was && box.querySelector(`[data-key="${CSS.escape(was.key)}"]`);
     if (same) box.scrollTop += same.getBoundingClientRect().top - was.y;
+    else if (atTop) box.scrollTop = 0;
     topicsDrawn = topicsNow;
     putMark();
+    leftTop = kept && wasTop && box.scrollTop >= TOP_PX ? box.scrollTop : null;
     countMore();
   }
 
-  // How many topics lie under the panel's lower edge, said where the list's
+  // How many rows lie under the panel's lower edge, said where the list's
   // keys are while it has the typing (drawKeys).
   function countMore() {
     const box = $('topics-scroll');
     $('topics-more').hidden = !!d.list || !(box.scrollHeight - box.scrollTop - box.clientHeight > 2);
     const end = box.getBoundingClientRect().bottom;
-    const n = [...box.querySelectorAll('[data-row]')].filter((el) => el.getBoundingClientRect().top + 12 > end).length;
+    const n = [...box.querySelectorAll('[data-row], .row.top > .ask')].filter((el) => el.getBoundingClientRect().top + 12 > end).length;
     $('topics-more').textContent = n ? `+${n} more below` : 'More below';
   }
   $('topics-scroll').addEventListener('scroll', countMore);
@@ -528,12 +606,14 @@
     if (el.dataset.id) return { title: cards.get(el.dataset.id)?.name || el.dataset.id, asks: says.asked(cards.get(el.dataset.id) ?? {}).words, sessions: [el.dataset.id] };
     const here = (parts) => [...new Set(parts.map((r) => r.session && lib.runs(r.session, [...cards.values()]).id).filter((id) => id && d.slots.includes(id)))];
     const parts = (t) => [...t.yours, ...t.rest];
-    const topic = topicsDrawn.find((t) => (el.dataset.open ? t.key === el.dataset.open : parts(t).some((r) => `part ${r.key}` === el.dataset.key)));
+    // An open row's line for its link is about the row.
+    const key = el.dataset.key?.replace(/^link /, 'part ');
+    const topic = topicsDrawn.find((t) => (el.dataset.open ? t.key === el.dataset.open : parts(t).some((r) => `part ${r.key}` === key)));
     if (!topic) return { title: words(el), link: el.dataset.link, sessions: el.dataset.stage ? [el.dataset.stage] : [] };
     const list = [...cards.values()];
     const state = (r) => (lib.isStill(r, list) ? 'stopped' : r.state);
     if (el.dataset.open) return { title: topic.name, states: parts(topic).map(state), sessions: here(parts(topic)) };
-    const r = parts(topic).find((x) => `part ${x.key}` === el.dataset.key);
+    const r = parts(topic).find((x) => `part ${x.key}` === key);
     // A message lives in the session that wrote it, and is named by its id.
     const session = r.session ?? r.by;
     const own = here([{ session }]);
@@ -557,7 +637,7 @@
   }
   function keysOn(el) {
     const to = goesTo(el);
-    const enter = el.tagName !== 'BUTTON' ? null : el.dataset.open ? (openKey === el.dataset.open ? 'close' : 'open') : el.dataset.link ? 'open link' : el.dataset.message ? 'open message' : to ? `go to ${nameOf(to)}` : 'open';
+    const enter = el.tagName !== 'BUTTON' ? null : el.ariaExpanded ? (el.ariaExpanded === 'true' ? 'close' : 'open') : el.dataset.link ? 'open link' : el.dataset.message ? 'open message' : to ? `go to ${nameOf(to)}` : 'open';
     const session = says.sessionToGo(about(el).sessions, cards);
     return says.keyHints({ enter, session: session != null && session !== to, comment: says.noComment(cards.get(d.stage)) ? null : nameOf(d.stage) });
   }
@@ -583,6 +663,7 @@
     rowsTold = rows;
     if (listed === !!d.list) return drawKeys();
     listed = !!d.list;
+    if (!listed && $('topics-scroll').scrollTop === leftTop) $('topics-scroll').scrollTop = 0;
     $('topics').classList.toggle('typing', listed);
     markedAt = Date.now();
     const el = marked();
@@ -622,6 +703,7 @@
     markedAt = Date.now();
     const el = marked();
     if (LIST_MOVES[key]) {
+      leftTop = null;
       const all = stops();
       const next = el && LIST_MOVES[key](all, all.indexOf(el));
       if (next) setMark(next);
@@ -643,7 +725,7 @@
   addEventListener(
     'keydown',
     (e) => {
-      if (openMessage?.typing() || !$('topics').contains(document.activeElement) || e.metaKey || ['Shift', 'Control', 'Alt', 'CapsLock', 'Fn'].includes(e.key)) return;
+      if (openMessage?.typing() || !$('topics').contains(document.activeElement) || e.metaKey || MODIFIERS.includes(e.key)) return;
       const term = terms.get(d.typing ?? d.stage)?.term;
       if (!term) return;
       term.focus();
@@ -661,14 +743,23 @@
   }
 
   function go(el) {
-    const { stage, link, open, message, does, id } = el.dataset;
+    const { stage, link, message, does, id } = el.dataset;
+    const { open, inplace } = el.dataset;
     // The row goes at once, though the pointer is on the list.
     if (does) return (pointerAt = null), window.desk.message({ what: does, id });
     if (message) return window.desk.message({ what: 'open', id: message }), focusTyping();
-    if (open) {
-      openKey = openKey === open ? null : open;
+    if (open || inplace) {
+      // One topic or row is open at a time, and a row of the open topic opens
+      // within it.
+      if (open) {
+        openKey = openKey === open ? null : open;
+        openRow = null;
+      } else {
+        openRow = openRow === inplace ? null : inplace;
+        if (openRow && !el.closest('.row.here')) openKey = null;
+      }
       drawPanel(true);
-      $('topics-scroll').querySelector('.opened, .row.here')?.scrollIntoView({ block: 'nearest' });
+      $('topics-scroll').querySelector(open ? '.opened, .row.here' : '.inplace.here')?.scrollIntoView({ block: 'nearest' });
       if (d.list) setMark(marked());
       return countMore();
     }
@@ -682,9 +773,13 @@
     $(id).addEventListener('click', (e) => {
       // A second press is stray.
       if (e.detail > 1) return;
-      const el = e.target.closest('button');
+      // The mark of a row that opens in place is a part of it.
+      const el = e.target.closest('button') ?? e.target.closest('.inplace > .no, .inplace > i.you')?.parentElement.querySelector('[data-inplace]');
       if (!el) return;
-      if (d.list && stops().includes(el)) setMark(el);
+      if (d.list && stops().includes(el)) {
+        if (el !== marked()) leftTop = null;
+        setMark(el);
+      }
       go(el);
     });
   }

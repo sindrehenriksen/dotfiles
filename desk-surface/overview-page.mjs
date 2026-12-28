@@ -34,6 +34,7 @@ function part(r, t, now, lead) {
     `<div class="part${mine ? ' mine' : ''}">`,
     title,
     due ? line(due.words, due.over ? 'due over' : 'due') : '',
+    line(lib.blocksWords(r), { session: 'due', work: '' }[r.blocks] ?? 'dim'),
     line(r.advice && lib.adviceWords(r), mine ? '' : 'dim'),
     line(r.ifNothing && lib.ifNothingWords(r), 'dim'),
     line(waits, 'dim'),
