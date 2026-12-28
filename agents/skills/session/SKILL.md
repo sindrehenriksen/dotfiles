@@ -29,6 +29,14 @@ fills its thread and context with what a subagent would have summarised.
 a few seconds** (a test suite, an upload, a merge-and-push, a CI wait),
 so the owner is answered while it works.
 
+**A step that will ask for the owner's approval goes to a background
+agent**, whatever the tool: posting under their account, a command the
+settings ask about, a production step they must confirm. An approval
+prompt stops the thread it comes up in until it is answered, and an
+agent's prompt leaves this one working. The brief holds that one action,
+its exact content and the owner's words for it, and says to report a
+refusal and not retry. Go on with everything that doesn't depend on it.
+
 **Run two or three rounds at once, no more, and carry them to landing
 before starting the next.** With more, their reports interleave in one
 thread, and a usage limit costs more, since every agent it cuts off
@@ -100,6 +108,9 @@ Such a session:
   everything ready at that point. A step done, a review passed or a
   merge on the way stays in the file;
 - says in the message what was checked and what is an assumption;
+- leaves a step that needs the owner's approval to the central session,
+  before trying it: the exact content, where it goes and the owner's words
+  for it, since the owner sees the approvals there;
 - keeps its agents off commands that always ask for permission
   (`find … -exec` is the usual one), since each prompt interrupts the
   owner. A step that really needs one is put to the central session,
