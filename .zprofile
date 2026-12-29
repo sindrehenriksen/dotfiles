@@ -14,3 +14,6 @@ if [[ "$(uname)" == "Darwin" ]]; then
         eval "$(/usr/local/bin/brew shellenv)"
     fi
 fi
+# The commands linked there stay ahead of Homebrew's in login shells too:
+# claude/agent-browser has to be found before the Homebrew one.
+[[ -d "$HOME/.local/bin" ]] && export PATH="$HOME/.local/bin:$PATH"
