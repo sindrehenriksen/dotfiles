@@ -187,7 +187,9 @@ async function whereIs(sessionId) {
   let stopped = null;
   for (const dir of given ? [opt.dir] : reach(opt.dir)) {
     const r = await running(dir);
-    const w = r ? (await r.c.call({ op: 'where', sessionId })).where : restore.where(restore.load(dir), sessionId);
+    // A desk that fails to answer does not keep the next from being asked.
+    const answer = await r?.c.call({ op: 'where', sessionId }).catch(() => null);
+    const w = answer ? answer.where : restore.where(restore.load(dir), sessionId);
     r?.c.close();
     if (w?.state === 'running') return { ...w, dir };
     if (w) stopped ??= { ...w, dir };
@@ -318,12 +320,13 @@ if (cmd === 'update') {
   // The other desks' windows run from the same node_modules: they close for
   // the swap too, and open again after it. Their servers go on with what they
   // have loaded, and each desk's own update line offers what changed for it.
+  // One that cannot be asked does not stop this desk's update half way.
   const closed = [];
   const closeOthers = async () => {
     for (const dir of reach(opt.dir).slice(1)) {
       const o = await running(dir);
       if (o?.ping.window && o.ping.root === update.ROOT) {
-        await o.c.call({ op: 'ask', kind: 'quit' });
+        await o.c.call({ op: 'ask', kind: 'quit' }).catch(() => {});
         for (let i = 0; i < 50 && alive(o.ping.window.pid); i++) await sleep(100);
         closed.push(dir);
         say(`deps: closed the window of ${dir} for the swap`);
@@ -423,11 +426,11 @@ switch (cmd) {
   }
   case 'open':
     r = await c.call({ op: 'open', id: opt.id, seat: opt.seat || process.env.CLAUDE_CONFIG_DIR, cwd: path.resolve(opt.cwd || '.'), resume: opt.resume, name: opt.name, prompt: opt.prompt }, 30000);
-    console.log(JSON.stringify(r.session));
+    console.log(JSON.stringify({ ...r.session, dir: opt.dir }));
     break;
   case 'shell':
     r = await c.call({ op: 'shell', id: opt.id, cwd: path.resolve(opt.cwd || '.') });
-    console.log(JSON.stringify(r.session));
+    console.log(JSON.stringify({ ...r.session, dir: opt.dir }));
     break;
   case 'list':
     console.log(JSON.stringify((await c.call({ op: 'list' })).sessions, null, 1));

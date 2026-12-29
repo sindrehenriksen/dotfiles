@@ -488,7 +488,7 @@ The messages are files in `<dir>/messages`, readable by the owner's user alone. 
 
 All with `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 
-- **Start a session:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`. It prints the desk id. With a second desk, the folder decides which one it opens in. A restore does not send the prompt again.
+- **Start a session:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`. It prints the desk id as `id`, and as `dir` the desk it opened in, which the folder decides when there are two. A restore does not send the prompt again.
 - **Close a terminal:** `kill --id <desk id>`, which ends what runs there.
 - **Move a session in or out:** "Moving a session in or out" above.
 - **Move one to another seat, in its place:** `claude/move-session-seat.sh --end <session id|name> <seat>`.
