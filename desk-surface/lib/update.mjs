@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { CMD } from './mods.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -226,7 +227,7 @@ export function holderCost({ sessions = 0, busy = 0 } = {}) {
 // whether new desk code applies on its own (autoUpdate). The window and the
 // server apply on one key; the holder never does, and a new Claude Code is
 // each session's own restart. Null when there is nothing.
-export function notice(p, s = {}, keys = { apply: 'Cmd + u, u', holder: 'Cmd + u, h', restart: 'Cmd + r, r' }) {
+export function notice(p, s = {}, keys = { apply: `${CMD} + u, u`, holder: `${CMD} + u, h`, restart: `${CMD} + r, r` }) {
   const applies = [];
   if (p.deps) applies.push('dependencies: npm ci, then the window and the server start again, sessions keep running');
   else {
@@ -306,7 +307,7 @@ export function auto(p, at, set) {
 // page: a terminal may be drawn wrong until both run the checkout's code,
 // which the update key brings. Null when they agree, or when the page has
 // not said yet. A server that does not declare one is older than COMPAT.
-export function mismatch({ server, page }, keys = { apply: 'Cmd + u, u' }) {
+export function mismatch({ server, page }, keys = { apply: `${CMD} + u, u` }) {
   if (page == null) return null;
   const s = server ?? 0;
   if (s === page) return null;

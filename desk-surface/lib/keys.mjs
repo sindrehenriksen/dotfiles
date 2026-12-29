@@ -78,6 +78,8 @@
 // paste), and a program in a terminal never sees Cmd. Ctrl + c, like every
 // Ctrl + letter, is no key of the window's and always reaches the stage.
 
+import { CMD } from './mods.mjs';
+
 export const PLACES = [
   { place: 1, symbol: '(', code: 'Digit5' },
   { place: 2, symbol: ')', code: 'Digit8' },
@@ -95,10 +97,10 @@ export const STRIP_KEY = { symbol: '&', code: 'Digit1' };
 // Cmd is the one modifier a session in a terminal never sees, and Cmd + m
 // (KeyM on Dvorak and QWERTY alike) is taken by no menu of the window and
 // by no Hammerspoon hotkey. Rebinding the move is this line.
-export const MOVE_KEY = { label: 'Cmd + m', code: 'KeyM', meta: true };
+export const MOVE_KEY = { label: `${CMD} + m`, code: 'KeyM', meta: true };
 // The second stage and, with Shift, the stage key: a pair on Return.
-export const SECOND_KEY = { label: 'Cmd + Return', code: 'Enter' };
-export const STAGE_KEY = { label: 'Cmd + Shift + Return', code: 'Enter' };
+export const SECOND_KEY = { label: `${CMD} + Return`, code: 'Enter' };
+export const STAGE_KEY = { label: `${CMD} + Shift + Return`, code: 'Enter' };
 // Restart and update arm the way a move does, Cmd + a letter, and act on
 // that letter pressed again alone: the first press shows what would happen
 // in the stage's head. A restart that would lose something takes the whole

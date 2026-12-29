@@ -62,6 +62,7 @@ import * as ghostty from '../lib/ghostty.mjs';
 import { feed } from '../lib/overview-file.mjs';
 import { messagesMain, isEditor } from './messages-main.mjs';
 import { iconFiles, drawIcon, electronApp, brand } from '../lib/bundle.mjs';
+import { CMD } from '../lib/mods.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = {};
@@ -144,7 +145,7 @@ let ownCode = { window: updates.code(updates.ROOT, 'window'), page: updates.code
 const CODE_EVERY_MS = 5000;
 const BUSY = new Set(['working', 'permission', 'choice']);
 const armKey = (what) => Object.keys(ARM_KEYS).find((k) => ARM_KEYS[k] === what);
-const KEY_LABELS = { apply: `Cmd + ${armKey('update')}, ${armKey('update')}`, holder: `Cmd + ${armKey('update')}, ${HOLDER_KEY}`, restart: `Cmd + ${armKey('restart')}, ${armKey('restart')}` };
+const KEY_LABELS = { apply: `${CMD} + ${armKey('update')}, ${armKey('update')}`, holder: `${CMD} + ${armKey('update')}, ${HOLDER_KEY}`, restart: `${CMD} + ${armKey('restart')}, ${armKey('restart')}` };
 let codePlan = null;
 // What the page and the server declare they run (lib/compat.mjs): the page
 // once it has loaded, the server in each ping; the window says when the two
@@ -818,7 +819,7 @@ async function comment(text) {
   const r = await server.request({ op: 'comment', id, text }).catch((e) => ({ ok: false, error: e.message }));
   const typed = commenting.typed.end();
   commenting = null;
-  const why = r.ok ? r.result.refused : /unknown op/.test(r.error) ? 'the server is older than this window; Cmd + u, then u, brings it up to date' : r.error;
+  const why = r.ok ? r.result.refused : /unknown op/.test(r.error) ? `the server is older than this window; ${CMD} + u, then u, brings it up to date` : r.error;
   if (!why) {
     for (const data of typed) deliver(id, data);
     return;
@@ -1132,7 +1133,7 @@ async function armed(what) {
     if (!c) return hold('nothing to close');
     const draft = (c.draft || c.unsent || c.unrestored || '').replace(/\s+/g, ' ').trim();
     const start = draft.length > DRAFT_START ? `${draft.slice(0, DRAFT_START).trimEnd()}…` : draft;
-    return hold(`Cmd + ${CLOSE_KEY} again to close ${names().card(c)}${start && ` and lose its unsent draft "${start}"`} · any other key cancels`);
+    return hold(`${CMD} + ${CLOSE_KEY} again to close ${names().card(c)}${start && ` and lose its unsent draft "${start}"`} · any other key cancels`);
   }
   if (what === 'restart') {
     const c = lastCards.find((x) => x.id === desk.focusedId(d));
@@ -1392,7 +1393,7 @@ function typedInto(id, data) {
   const c = lastCards.find((x) => x.id === id);
   if (!focus && (c?.state === 'exited' || c?.state === 'gone')) {
     dropped(id, data, c.state);
-    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${drawn(id)} has ended: typing goes nowhere · ${c.state === 'gone' ? 'click it to bring it back' : `Cmd + ${CLOSE_KEY}, Cmd + ${CLOSE_KEY} closes it`}`);
+    if (Date.now() - (d.saidAt ?? 0) > 3000) say(`${drawn(id)} has ended: typing goes nowhere · ${c.state === 'gone' ? 'click it to bring it back' : `${CMD} + ${CLOSE_KEY}, ${CMD} + ${CLOSE_KEY} closes it`}`);
     return;
   }
   if (!target) log('keys-late', { id, chars: data.length });

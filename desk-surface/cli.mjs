@@ -78,6 +78,7 @@ import { EXIT_WAIT_MS, RESTART_MAX_MS } from './lib/restart.mjs';
 import { launch, scratchRoot } from './measure/scratch.mjs';
 import { iconFiles, brand } from './lib/bundle.mjs';
 import { run as message } from './lib/message-cli.mjs';
+import { CMD } from './lib/mods.mjs';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const opt = {};
@@ -242,7 +243,7 @@ if (cmd === 'update') {
       process.exit(1);
     }
     if (windowUp && p.window) {
-      waiting = 'the window starts again on Cmd + u, u';
+      waiting = `the window starts again on ${CMD} + u, u`;
       say(`auto: ${waiting}, not on its own, where it would come in front`);
       Object.assign(p, { window: null, page: null });
     }

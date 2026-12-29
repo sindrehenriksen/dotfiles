@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGES_ENV } from './images.mjs';
+import { CMD } from './mods.mjs';
 
 const quote = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
 
@@ -130,9 +131,9 @@ export function armText({ name, refused = null, losses: all = [], fresh = [], re
   if (refused) return `Not restarting ${name}: ${refused} · r checks again · Esc cancels`;
   const why = reasons.length ? reasons.join('; ') : 'nothing in it is stale';
   const rest = all.filter((l) => !fresh.includes(l) && !fresh.some((f) => f.text === l.text));
-  if (fresh.length) return `Not restarted: ${name} would now lose ${lossText(fresh)} · Cmd + r restarts anyway${rest.length ? `, losing ${lossText(rest)} too` : ''} · Esc cancels`;
-  if (blocked) return `Not restarted: ${name} would lose ${lossText(all)} · Cmd + r restarts anyway · Esc cancels`;
-  if (all.length) return `Restart ${name}? Cmd + r again restarts anyway, losing ${lossText(all)} · Esc cancels · ${why}`;
+  if (fresh.length) return `Not restarted: ${name} would now lose ${lossText(fresh)} · ${CMD} + r restarts anyway${rest.length ? `, losing ${lossText(rest)} too` : ''} · Esc cancels`;
+  if (blocked) return `Not restarted: ${name} would lose ${lossText(all)} · ${CMD} + r restarts anyway · Esc cancels`;
+  if (all.length) return `Restart ${name}? ${CMD} + r again restarts anyway, losing ${lossText(all)} · Esc cancels · ${why}`;
   return `Restart ${name}? r restarts, its draft kept · Esc cancels · ${why}`;
 }
 

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT, diskCompat, contract, mismatch } from '../lib/update.mjs';
 import { COMPAT, PACKAGES as COMPAT_PACKAGES } from '../lib/compat.mjs';
+import { CMD } from '../lib/mods.mjs';
 
 test('each part is its entry and what it imports, followed down', () => {
   const holder = closure(ROOT, ['holder.mjs']);
@@ -96,21 +97,21 @@ test('the update line names each part and what taking it in costs; the holder ne
   const none = { deps: null, server: null, window: null, page: null, holder: null };
   assert.equal(notice(none, {}), null);
   const page = notice({ ...none, page: ['app/renderer.js'] }, {});
-  assert.match(page.line, /window: reloads · Cmd \+ u, u applies$/);
+  assert.match(page.line, /window: reloads · (?:Cmd|Super) \+ u, u applies$/);
   assert.deepEqual([page.apply, page.holder], [true, false]);
   assert.match(notice({ ...none, server: ['lib/claude.mjs'] }, {}).line, /server: restarts, sessions keep running/);
   assert.match(notice({ ...none, deps: 'node_modules differs' }, {}).line, /npm ci/);
   const holder = notice({ ...none, holder: ['lib/wire.mjs'] }, { sessions: 5, busy: 2 });
   assert.deepEqual([holder.apply, holder.holder, holder.applies], [false, true, []]);
   assert.match(holder.line, /every session restarts.*2 busy now/);
-  assert.match(holder.line, /Cmd \+ u, h/);
+  assert.match(holder.line, /(?:Cmd|Super) \+ u, h/);
   assert.doesNotMatch(holder.line, /u, u applies/);
   assert.match(holderCost({ sessions: 5, busy: 2 }), /every session \(5\) restarts through restore, 2 busy now: history and drafts kept, a turn in progress or a pending prompt lost/);
   const cc = notice(none, { outdated: 3, installed: '2.1.330' });
   assert.match(cc.line, /Claude Code 2\.1\.330: 3 sessions out of date, restart on their own when idle/);
   assert.match(notice(none, { outdated: 1, installed: '2.1.352' }).line, /Claude Code 2\.1\.352: 1 session out of date, restarts on its own when idle/);
   assert.equal(cc.apply, false);
-  assert.match(notice(none, { outdated: 1, autoRestart: false }).line, /restart it with Cmd \+ r, r/);
+  assert.match(notice(none, { outdated: 1, autoRestart: false }).line, /restart it with (?:Cmd|Super) \+ r, r/);
 });
 
 test('this checkout installed with npm ci counts as current', { skip: !fs.existsSync(path.join(ROOT, 'node_modules', '.package-lock.json')) }, () => {
@@ -238,9 +239,9 @@ test('the server goes without the page only to code the running page declares it
 test('a page and a server at different COMPATs say which needs the key, until they agree', () => {
   assert.equal(mismatch({ server: 2, page: 2 }), null);
   assert.equal(mismatch({ server: 2, page: null }), null);
-  assert.equal(mismatch({ server: 2, page: 1 }).line, 'the window needs Cmd + u, u to match the server');
-  assert.equal(mismatch({ server: 1, page: 2 }).line, 'the server needs Cmd + u, u to match the window');
+  assert.equal(mismatch({ server: 2, page: 1 }).line, `the window needs ${CMD} + u, u to match the server`);
+  assert.equal(mismatch({ server: 1, page: 2 }).line, `the server needs ${CMD} + u, u to match the window`);
   // A server from before COMPAT declares none.
-  assert.equal(mismatch({ server: undefined, page: 1 }).line, 'the server needs Cmd + u, u to match the window');
+  assert.equal(mismatch({ server: undefined, page: 1 }).line, `the server needs ${CMD} + u, u to match the window`);
   assert.match(mismatch({ server: 2, page: 1 }).title, /drawn wrong/);
 });

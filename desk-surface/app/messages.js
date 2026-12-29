@@ -128,7 +128,7 @@
     const n = ids.length;
     const where = at < 0 ? (n ? `${n} to send` : '') : n > 1 ? `${at + 1} of ${n} to send` : '';
     const others = v.waiting.some((m) => m.id !== o.message.id);
-    const next = !o.editing && others ? key('Cmd + n next') : '';
+    const next = !o.editing && others ? key(`${CMD} + n next`) : '';
     put('m-top', `<button data-act="close">Close${o.editing ? '' : key('Esc')}</button><span>${o.stray ? esc(o.stray) : `${where}${next}`}</span>`);
   }
 
@@ -151,7 +151,7 @@
     if (!w) return;
     const said = [`${names.of(w.by)} ${w.did}, from ${w.from}.`, w.head && 'It changed who gets it or the subject.', w.added && 'New words are green.'].filter(Boolean).join(' ');
     const gone = w.gone ? `<button class="gone-key" data-act="gone" aria-expanded="${o.gone}"><u>${o.gone ? 'Hide what it took out' : `Show the ${esc(w.gone)} it took out`}</u>${key('o')}</button>` : '';
-    put('m-strip', `<span class="said">${esc(said)}${gone && ' '}${gone}</span>${o.placing === 'placing' ? '' : button('back', 'Undo', 'Cmd + z')}`);
+    put('m-strip', `<span class="said">${esc(said)}${gone && ' '}${gone}</span>${o.placing === 'placing' ? '' : button('back', 'Undo', `${CMD} + z`)}`);
   }
 
   const initials = (name) => name.split(/\s+/).filter(Boolean).map((w) => [...w][0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
@@ -200,11 +200,11 @@
     const noted = o.note && acts(say(o.note), o.calm ? 'calm' : 'bad');
     if (o.editing) {
       if (noted) rest.push(noted);
-      rest.push(acts(`${button('done', 'Done', 'Cmd + s')}<span class="say-send">shows the finished ${m.via === 'mail' ? 'mail' : 'message'}</span>`));
+      rest.push(acts(`${button('done', 'Done', `${CMD} + s`)}<span class="say-send">shows the finished ${m.via === 'mail' ? 'mail' : 'message'}</span>`));
     } else if (m.end) {
       const w = lib.endWords(m, hhmm, names.of);
       rest.push(acts(say(w.lead, w.rest), 'calm'));
-      rest.push(acts(`${m.end.state === 'discarded' ? button('back', 'Undo', 'Cmd + z') : openIt}<span class="end"></span>${lib.isKept(m) ? button('discard', 'Take it off the list', 'Cmd + ⌫', 'plain') : ''}`));
+      rest.push(acts(`${m.end.state === 'discarded' ? button('back', 'Undo', `${CMD} + z`) : openIt}<span class="end"></span>${lib.isKept(m) ? button('discard', 'Take it off the list', `${CMD} + ⌫`, 'plain') : ''}`));
     } else if (o.placing === 'placing') {
       if (noted) rest.push(noted);
       rest.push(acts(say(`Placing it in ${name} as a draft…`, o.slow ? `${name} takes longer than usual. Nothing is sent, and you can go on with something else.` : 'It takes about five seconds. Nothing is sent.'), 'calm'));
@@ -219,9 +219,9 @@
       else if (problem) rest.push(acts(say(`${problem}.`, 'It can\'t be placed before that is put right.'), 'bad'));
       else if (o.signatureError) rest.push(acts(say('Your signature can\'t be read, so the mail can\'t be placed.', o.signatureError), 'bad'));
       const place = { unknown: 'Place it again', failed: 'Try again' }[o.placing] ?? 'Place as draft';
-      rest.push(acts(`${button('edit', 'Edit', 'i')}<span class="say-send">To send it, tell a session</span><span class="end"></span>${button('place', place, 'Cmd + d', 'plain').replace(' as draft', '<span class="as"> as draft</span>')}${button('discard', 'Discard', 'Cmd + ⌫', 'plain')}`));
+      rest.push(acts(`${button('edit', 'Edit', 'i')}<span class="say-send">To send it, tell a session</span><span class="end"></span>${button('place', place, `${CMD} + d`, 'plain').replace(' as draft', '<span class="as"> as draft</span>')}${button('discard', 'Discard', `${CMD} + ⌫`, 'plain')}`));
       const p = lib.place(m);
-      const ways = [p.at > 1 && 'Cmd + z goes back', p.at < p.of && 'Cmd + Shift + z forward'].filter(Boolean).join(', ');
+      const ways = [p.at > 1 && `${CMD} + z goes back`, p.at < p.of && `${CMD} + Shift + z forward`].filter(Boolean).join(', ');
       const left = !o.typing ? 'Click here, or Caps + s from the stage, for the keys' : p.of > 1 ? `Version ${p.at} of ${p.of}: ${ways}` : '';
       const right = m.via === 'slack' ? 'A draft placed in Slack can only be changed there.' : '';
       if (left || right) rest.push(`<div class="under"><span>${left}</span><span>${right}</span></div>`);

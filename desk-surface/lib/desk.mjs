@@ -106,6 +106,8 @@
 // A terminal gone with the holder keeps its place until it is restored,
 // since the server still lists it.
 
+import { CMD } from './mods.mjs';
+
 export function empty() {
   return { slots: [], stage: null, moving: false, armed: null, open: [], typing: null, second: null, strip: true, said: null, rung: [] };
 }
@@ -377,7 +379,7 @@ export function swap(d) {
   const id = d.typing ?? secondOf(d);
   if (id != null) return { ...onStage(d, id), typing: null };
   if (d.back != null && d.back !== d.stage && d.slots.includes(d.back)) return { ...d, stage: d.back, typing: null };
-  return { ...d, said: 'Cmd + Shift + Return stages the card typed into; nothing was on the stage before this one' };
+  return { ...d, said: `${CMD} + Shift + Return stages the card typed into; nothing was on the stage before this one` };
 }
 
 export function cancel(d) {
@@ -544,11 +546,11 @@ export function toggleSecond(d, { last = null, skip = [] } = {}) {
   const two = secondOf(d);
   if (two != null && (d.typing == null || d.typing === two)) return { ...d, second: null, typing: topics ? null : d.typing, said: 'second stage ended' };
   const id = d.typing ?? (topics ? [d.back, last] : [last]).find((x) => x !== d.stage && d.slots.includes(x)) ?? null;
-  if (id == null) return { ...d, said: topics ? 'Cmd + Return puts the terminal staged before this one beside the stage; stage another first' : 'Cmd + Return makes a card typed into a second stage; type into one first' };
+  if (id == null) return { ...d, said: topics ? `${CMD} + Return puts the terminal staged before this one beside the stage; stage another first` : `${CMD} + Return makes a card typed into a second stage; type into one first` };
   const place = placeOfId(d, id);
   if (skip.includes(id)) return { ...d, said: `place ${place} is not running: no second stage` };
   const round = topics ? 'Ctrl + (Shift +) Tab goes between the two' : 'Ctrl + (Shift +) Tab goes round the stage and the pinned cards';
-  return { ...d, second: id, said: `second stage: place ${place} · ${round} · Cmd + Return ends it` };
+  return { ...d, second: id, said: `second stage: place ${place} · ${round} · ${CMD} + Return ends it` };
 }
 
 // The second stage unpinned: it ends, and its card is no longer pinned, so
@@ -613,7 +615,7 @@ export function goTo(d, place) {
 export function keepOpen(d) {
   if (d.typing != null) return togglePin(d, d.typing);
   if (secondOf(d) != null) return toggleOpen(d, placeOfId(d, d.second));
-  if (d.view === 'topics') return { ...d, said: 'pins are for the cards view (Cmd + o)' };
+  if (d.view === 'topics') return { ...d, said: `pins are for the cards view (${CMD} + o)` };
   const back = d.back != null && d.back !== d.stage && d.slots.includes(d.back) ? d.back : null;
   if (back == null) return { ...d, said: 'Caps + Return pins the card typed into, or opens the terminal staged before this one; there is neither' };
   return toggleOpen(d, placeOfId(d, back));

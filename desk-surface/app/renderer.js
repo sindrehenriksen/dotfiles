@@ -9,6 +9,10 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
+const linux = window.desk.platform === 'linux';
+// As lib/mods.mjs has them, which a script that is no module can't wait for.
+const CMD = linux ? 'Super' : 'Cmd';
+const OPT = linux ? 'Alt' : 'Opt';
 const terms = new Map();
 let d = { slots: [], stage: null, moving: false, open: [] };
 // Place N's number for position i in d.slots (lib/desk.mjs, placeAt).
@@ -917,7 +921,7 @@ function changeView() {
   // The stopped terminals' line lies over the stage in the topics view.
   if (inTopics()) $('bar-account').appendChild($('account'));
   else document.body.insertBefore($('account'), $('tip'));
-  $('view-key').innerHTML = `${inTopics() ? 'Cards' : 'Topics'} <span class="k">Cmd + o</span>`;
+  $('view-key').innerHTML = `${inTopics() ? 'Cards' : 'Topics'} <span class="k">${CMD} + o</span>`;
   layout();
   measure();
   fitStrip();
@@ -1010,7 +1014,7 @@ $('update').addEventListener('click', () => {
 window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, messageKey, stageKey, secondKey, pinKey, markKey, reviewKey, capsGo, capsSize }) => {
   const kbd = (k) => `<span class="kc"><span class="sym">${esc(k)}</span></span>`;
   const N = kbd('N');
-  const armed = Object.entries(arm || {}).map(([k, what]) => `Cmd + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
+  const armed = Object.entries(arm || {}).map(([k, what]) => `${CMD} + ${esc(k)}, ${esc(k)}: ${esc(what)}${what === 'update' && holder ? `, ${esc(holder)}: holder` : ''}`);
   // Each with its place in the row.
   const entries = [
     [0, `Ctrl + ${kbd(strip.symbol)}: hide`],
@@ -1022,10 +1026,10 @@ window.desk.on('legend', ({ strip, move, arm, holder, newKey, closeKey, messageK
     [6, `Ctrl + (Shift +) Tab: next / previous`],
     [5.2, `${esc(secondKey)}: second stage on / off`],
     [2, `${esc(move.label)}, ${N} or drag a <span class="cards-only">head</span><span class="topics-only">name</span>: move`],
-    [8, `Cmd + ${esc(closeKey)} twice: close`],
-    [7, `Cmd + ${esc(newKey)}: new terminal`],
-    messageKey && [7.5, `Cmd + ${esc(messageKey)}: message to send`],
-    [3, `<span class="cards-only">Opt + ${N}: type there</span><span class="topics-only">Opt + ${N}: stage</span>`],
+    [8, `${CMD} + ${esc(closeKey)} twice: close`],
+    [7, `${CMD} + ${esc(newKey)}: new terminal`],
+    messageKey && [7.5, `${CMD} + ${esc(messageKey)}: message to send`],
+    [3, `<span class="cards-only">${OPT} + ${N}: type there</span><span class="topics-only">${OPT} + ${N}: stage</span>`],
     [5.5, `<span class="cards-only">${esc(pinKey)}: pin / unpin</span>`],
     capsSize && [6.6, `<span class="cards-only">${esc(capsSize)}: resize</span><span class="topics-only">Caps + Shift + h/s: width</span>`],
     markKey && [6.7, `${esc(markKey)}: 🔔 on / off`],
@@ -1390,7 +1394,7 @@ function draftStart(text) {
 // by being it, and a click ends it.
 const PIN_SVG = '<svg viewBox="0 0 16 16"><path d="M4.5 1.5h7v1.4l-1.2.9v3.4l2.2 2.1v1.5h-9V9.3l2.2-2.1V3.8l-1.2-.9z"/><path d="M8 10.8v4.4"/></svg>';
 function foldMark(place, open, chosen, typing, second) {
-  const key = typing && place >= 0 && place <= 9 ? ` · Opt + ${place}` : '';
+  const key = typing && place >= 0 && place <= 9 ? ` · ${OPT} + ${place}` : '';
   const folded = chosen && !open && !typing;
   const tipText = second ? 'the second stage: click to end it and unpin the card' : typing ? (chosen ? 'pinned: stays open; click to unpin' : 'closes when you leave it; click to pin') : folded ? 'pinned, folded while another card needs the room: click to unpin' : chosen ? 'pinned: click to unpin and close' : open ? 'open: click to close' : 'closed: click to pin it open';
   return `<span class="fold${chosen || typing ? ' on' : ''}${chosen ? ' pinned' : ''}" data-fold data-tip="${esc(tipText + key)}">${PIN_SVG}</span>`;
@@ -1511,7 +1515,7 @@ function configTip(c) {
   const what = `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} changed since it started.`;
   if (c.kind !== 'editor') return `${what} A new terminal, or exec $SHELL -l in this one, takes it in.`;
   const waits = c.configChanged.waits;
-  return `${what} It restarts on its own, on the same file and view, once left alone${waits ? `; waiting: ${waits}` : ''}. Cmd + r, r restarts it now.`;
+  return `${what} It restarts on its own, on the same file and view, once left alone${waits ? `; waiting: ${waits}` : ''}. ${CMD} + r, r restarts it now.`;
 }
 
 // In a shell's or an editor's head, dim, the first part to go: its config
@@ -1615,7 +1619,7 @@ function stageNote(c) {
   const gone = c?.state === 'gone';
   $('stage-note').hidden = !gone;
   if (!gone) return;
-  const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : 'Cmd + r brings every stopped terminal back · Cmd + w, Cmd + w closes this one.';
+  const hint = onItsWay(c) ? 'What you type here goes nowhere until it is back.' : `${CMD} + r brings every stopped terminal back · ${CMD} + w, ${CMD} + w closes this one.`;
   put('stage-note', `<b>${esc(names.card(c))}</b><div>${esc(c.now)}</div><div class="dim">${hint}</div>`);
 }
 
@@ -1633,7 +1637,7 @@ function draw() {
     : '<span>nothing on the stage</span>';
   // The topics count these; the cards have only this.
   const n2 = beside ? 0 : (openMessage?.toSend() ?? 0);
-  const toSend = n2 ? `<span class="to-send" data-drop="4" title="Messages to send: Cmd + n opens the first">${n2} to send</span>` : '';
+  const toSend = n2 ? `<span class="to-send" data-drop="4" title="Messages to send: ${CMD} + n opens the first">${n2} to send</span>` : '';
   if (put('stage-head', head + toSend + moveLine())) fitHead();
   // Where the typing is shows by the outline alone, on the stage as on a
   // card.

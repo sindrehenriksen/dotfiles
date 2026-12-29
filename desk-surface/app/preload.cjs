@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const CHANNELS = new Set(['pty', 'cards', 'desk', 'sizes', 'legend', 'status', 'account', 'update', 'look', 'tiles', 'esc', 'topics', 'list', 'messages', 'names', 'cloud']);
 
 contextBridge.exposeInMainWorld('desk', {
+  platform: process.platform,
   on(channel, fn) {
     if (CHANNELS.has(channel)) ipcRenderer.on(channel, (_e, msg) => fn(msg));
   },

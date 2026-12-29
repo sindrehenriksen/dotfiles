@@ -13,9 +13,10 @@ import { store } from '../lib/messages-file.mjs';
 import { signature } from '../lib/signature.mjs';
 import { callFor } from '../lib/placing.mjs';
 import { EDITOR, EDITOR_READY_MS, changeWords, current, endedRows, nextId, placingState, webLink } from '../lib/messages.mjs';
+import { CMD } from '../lib/mods.mjs';
 
 const UNKNOWN_OP = /^unknown op/;
-const WAITS_FOR_SERVER = 'that needs the desk\'s new server: Cmd + u, then u';
+const WAITS_FOR_SERVER = `that needs the desk's new server: ${CMD} + u, then u`;
 // An editor that ends this soon, not on being asked to, did not start.
 const START_MS = 1500;
 // A change the owner didn't make is on screen this long before a press places
@@ -176,7 +177,7 @@ export function messagesMain({ dir, toPage, request, say, untype, back = () => {
     const was = s.get(id);
     const dropped = !!was && s.isDropped(was);
     owned = true;
-    if (takeIn(id) && dropped && v.open === id) v = { ...v, note: 'That edit is dropped. Cmd + Shift + z brings it back.', calm: true };
+    if (takeIn(id) && dropped && v.open === id) v = { ...v, note: `That edit is dropped. ${CMD} + Shift + z brings it back.`, calm: true };
     check();
   }
   // Ends an edit. The editor stays on screen until its text is taken in, so
@@ -385,7 +386,7 @@ export function messagesMain({ dir, toPage, request, say, untype, back = () => {
     }
   }
   const isPaste = (data) => data.endsWith('\x1b[201~');
-  const lateNote = (held) => note(`The editor takes no typing yet. ${held.length ? 'What you type is kept and goes in when it does; Cmd + s ends the edit without it.' : 'What you press goes to it as it is.'}`);
+  const lateNote = (held) => note(`The editor takes no typing yet. ${held.length ? `What you type is kept and goes in when it does; ${CMD} + s ends the edit without it.` : 'What you press goes to it as it is.'}`);
   // Gives the editor what was held once it takes typing, in order: what comes
   // after a paste once that is in the text.
   async function takesTyping(mine) {

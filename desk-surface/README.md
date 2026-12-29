@@ -54,7 +54,7 @@ A screenshot run (`--shot`; `app/main.mjs` has its flags) and the `measure/` scr
 
 Built for Ubuntu with GNOME on Wayland, and the keyboard setup in `linux/`. `install_symlinks.sh` places the launcher, "Desk Surface" in the overview (Super + Space), and `sudo linux/setup-desk-surface.sh`, once, the AppArmor profile without which Ubuntu does not let the window start. The profile names the main checkout only, so a test run in a worktree takes `ELECTRON_DISABLE_SANDBOX=1`.
 
-- Cmd is Super and Opt is Alt. `linux/xremap.yml` passes Super through to the window by its name, `desk-surface`, and `linux/gnome-shortcuts.sh` frees the chords GNOME would take, Super + a (its app grid) among them.
+- Cmd is Super and Opt is Alt, and the window's own texts say so. `linux/xremap.yml` passes Super through to the window by its name, `desk-surface`, and `linux/gnome-shortcuts.sh` frees the chords GNOME would take, Super + a (its app grid) among them. For Super + o that takes effect at the next log-in, since GNOME's rotation lock keeps its old key until then.
 - Caps chords do nothing in the desk (`docs/keyboard.md`, "Parity"): pins and the topics' list are clicked. Super + click is GNOME's, to move a window, so Cmd + click opens no link; a plain click does in Claude Code.
 - A picture is pasted with Ctrl + v, which Claude Code reads itself. Cmd + v pastes text.
 - Super + q locks the screen. The window is closed by its button or Alt + F4.

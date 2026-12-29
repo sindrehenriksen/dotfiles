@@ -377,7 +377,7 @@
     const written = openMessage?.rows() ?? [];
     const n = written.length;
     const ready = openMessage?.toSend() ?? 0;
-    const toSend = ready && !openMessage.shown() ? `, ${ready} to send<span class="key">Cmd + n</span>` : '';
+    const toSend = ready && !openMessage.shown() ? `, ${ready} to send<span class="key">${CMD} + n</span>` : '';
     const damaged = openMessage?.damaged() ?? 0;
     const unread = damaged ? `<div class="problem">${damaged === 1 ? 'A message\'s file' : `${damaged} messages' files`} can't be read, and ${damaged === 1 ? 'is' : 'are'} left out.</div>` : '';
     const counted = (you, age = '') => `<div class="head"><span class="you"><b>${you + asking}</b> for you${toSend}</span>${age}</div>`;
