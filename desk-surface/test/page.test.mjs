@@ -1313,10 +1313,33 @@ test('on Linux, marked text is copied each time, as is what a program copies, an
   await sleep(700);
   await mark();
   await copies(2, 'the same cells marked again are not copied');
+  // What Super + c takes, from a clipboard of the test's own, and whether
+  // xterm.js's own copy is kept out.
+  const superC = () => l.drive({ js: `(() => { const data = new DataTransfer(); const e = new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }); terms.get('s1').term.textarea.dispatchEvent(e); return [data.getData('text/plain'), e.defaultPrevented]; })()` });
+  assert.deepEqual(await superC(), ['s1', true]);
   const osc = (text) => l.drive({ js: `terms.get('s1').term.write('\\x1b]52;c;${text}\\x07')` });
   await osc('?');
   await osc(Buffer.from('røpe').toString('base64'));
   assert.deepEqual(await copies(3, 'a program\'s copy is not taken'), [2, 2, 4]);
   assert.equal(await l.drive({ js: `terms.get('s1').term.hasSelection()` }), false);
+  assert.deepEqual(await superC(), ['', true], 'nothing is marked any more');
+  const other = (shown) => l.drive({ js: `(() => { const t = terms.get('s2') ?? termFor('s2'); t.term.write('old', () => t.term.select(0, 0, 3)); Object.defineProperty(t.el, 'offsetWidth', { value: ${shown ? 100 : 0}, configurable: true }); })()` });
+  await other(true);
+  await copies(4, 'marked in a card');
+  assert.equal((await superC())[0].length, 3, 'marked in a terminal on screen');
+  await other(false);
+  assert.deepEqual(await superC(), ['', true], 'marked in one out of sight');
+  // A program that takes the mouse: Shift marks, and a plain drag is its own.
+  await l.drive({ js: `new Promise((r) => terms.get('s1').term.write('\\x1b[?1000h', r))` });
+  const before = (await copies(4)).length;
+  for (const n of [1, 2]) {
+    await sleep(700);
+    await l.drive({ drag: [x, y, Math.round(x + 2 * cell)], shift: true });
+    await copies(before + n, `marked with Shift, time ${n}, not copied`);
+  }
+  await sleep(700);
+  await mark();
+  await sleep(300);
+  assert.equal((await copies(1)).length, before + 2);
   assert.match(await l.drive({ js: `document.getElementById('view-key').innerText` }), /Super \+ o/);
 });

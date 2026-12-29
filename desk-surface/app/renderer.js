@@ -286,10 +286,11 @@ function termFor(id) {
   };
   term.onSelectionChange(selected);
   // xterm.js says nothing when the same cells are marked again, though the
-  // clipboard or the text in them can have changed since.
+  // clipboard or the text in them can have changed since. Where a program
+  // takes the mouse, marking is Shift's.
   if (linux)
     el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || term.modes.mouseTrackingMode !== 'none') return;
+      if (e.button !== 0 || (term.modes.mouseTrackingMode !== 'none' && !e.shiftKey)) return;
       told = false;
       addEventListener('mouseup', () => told || selected(), { once: true });
     }, true);
