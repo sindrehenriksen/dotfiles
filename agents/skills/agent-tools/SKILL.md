@@ -115,7 +115,12 @@ texts:
 |---|---|---|
 | 1. No model | Every change | Another person's data can't be reached, whatever a call asks for. Then lengths, schemas, that no rule sits only in the server instructions, and what each kind of account sees and stores |
 | 2. Model matrix | A text the model reads changes, or a new model comes out | Old texts against new on made-up data, on models of different sizes, since small ones fail where large ones hide the fault. Graded by rule where the answer is a figure or a tool choice |
-| 3. The real client | Before it is named as supported, and when it changes | Sign-in, what reaches the model, a question of each kind, a refusal, feedback |
+| 3. A stand-in client | Something drawn in the chat, or how it is sent, changes | A small page that follows the open standard, with no account and no model: the drawing at phone and desktop width, light and dark, each press, and a client that can't draw or says nothing about it |
+| 4. The real client | Before it is named as supported, and when it changes | Sign-in, what reaches the model, a question of each kind, a refusal, feedback, and one drawing |
+
+Test in the lowest layer that can show the fault. The first three hold for
+every assistant, so the fourth is one short pass per client, with an account
+made for tests, and covers only what is that client's own.
 
 Layer 2 includes conversations where a later question builds on an earlier
 answer. A few long ones, run seldom, mix in unrelated talk, calls to unrelated
