@@ -839,10 +839,12 @@ for (const every of [30, 80]) {
 
 test('the topics\' list: Right and l open, Left, h and Esc close the row before its topic, and Up from a part is its name', { skip }, async (t) => {
   const l = await listOf(t);
-  const open = () => l.drive({ js: `[...document.querySelectorAll('.qtopic.here > .qt, .row.here > .name, .inplace.here .row-title')].map((x) => x.firstChild.textContent.trim())` });
+  const shown = `[...document.querySelectorAll('.qtopic.here > .qt, .row.here > .name, .inplace.here .row-title')].map((x) => x.firstChild.textContent.trim())`;
+  const open = () => l.drive({ js: shown });
   const is = async (what, mark) => {
     await l.at(mark);
-    assert.deepEqual(await open(), what);
+    // The mark can stand there before the key has opened or closed anything.
+    await l.until(`JSON.stringify(${shown}) === ${JSON.stringify(JSON.stringify(what))}`, `open is not ${what}`);
   };
   await l.caps(EAST);
   await l.keys('j', 'j', 'j', 'j');
