@@ -10,7 +10,7 @@ The Linux half of the model in [../docs/keyboard.md](../docs/keyboard.md) — re
 | `xremap.service` | user service, symlinked into `~/.config/systemd/user/` |
 | `focus-or-launch` | app-jump helper for the Caps layer, symlinked into `~/.local/bin` |
 | `gnome-extension/` | the window placement grid; the model is in [../docs/window-layout.md](../docs/window-layout.md) |
-| `desk-surface`, `.desktop`, `.svg` | the desk surface's launcher and its icon, symlinked into place by `install_symlinks.sh` |
+| `desk-surface`, `.desktop`, `.svg` | the desk surface's launcher and its icon, symlinked into place by `install_symlinks.sh`; a second desk's entry and icon are written on the machine ([its README](../desk-surface/README.md), "A second desk") |
 | `setup-desk-surface.sh`, `desk-surface.apparmor` | lets the desk surface's window start under Ubuntu's AppArmor; needs root |
 | `install.sh` | fetches xremap and its GNOME extension; no root |
 | `setup-input.sh` | input-device permissions, and removes keyd; needs root |

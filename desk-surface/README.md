@@ -37,7 +37,7 @@ The rest of the commands are listed at the top of `cli.mjs`.
 
 **Closing the window** (Cmd + q) ends nothing. The sessions run on under the holder, and the window shows them again when it opens. `stop` does end them; the window then offers to bring them back.
 
-**The state dir** holds everything the desk saves. It is `~/.local/state/desk-surface`, or `$DESK_SURFACE_DIR`, or under `$XDG_STATE_HOME` when that is set. Every command takes `--dir <dir>` for another one, written `<dir>` below.
+**The state dir** holds everything the desk saves. It is `~/.local/state/desk-surface`, or `$DESK_SURFACE_DIR`, or under `$XDG_STATE_HOME` when that is set. Every command takes `--dir <dir>` for another one, written `<dir>` below. A second desk has its own ("A second desk").
 
 **Trying a change** is done on scratch sessions in a state dir of their own:
 
@@ -48,7 +48,7 @@ node_modules/.bin/electron app/main.mjs --dir /tmp/desk
 node measure/desk-scratch.mjs stop --dir /tmp/desk
 ```
 
-A screenshot run (`--shot`; `app/main.mjs` has its flags) and the `measure/` scripts refuse the real state dir, because a second window resizes the terminals being worked in.
+A screenshot run (`--shot`; `app/main.mjs` has its flags) and the `measure/` scripts refuse the state dir of a desk in real use, because a second window resizes the terminals being worked in.
 
 ### On Linux
 
@@ -63,6 +63,23 @@ Built for Ubuntu with GNOME on Wayland, and the keyboard setup in `linux/`. `ins
 - Wayland lets no program place its own window: it opens at its last size in the middle of a screen, and the layout picker places it (`docs/window-layout.md`). `show`, and `window` from a shell, cannot bring it forward; the overview and the dock can.
 - Each terminal runs in a systemd scope with the memory limit in the Ghostty config, as a Ghostty tab does (`lib/launch.mjs`, `scoped`).
 - A bell counts on the dock's icon and bounces nothing.
+
+### A second desk
+
+One more desk beside the default one, open at the same time, for the sessions of one folder. It has its own notes, terminals, settings, log, window, name and dock icon. Linux only.
+
+```
+node ~/dotfiles/desk-surface/cli.mjs add --name Harbour --folder ~/harbour --notes ~/harbour/notes.md [--color '#d3869b']
+```
+
+"Desk Harbour" is then in the overview. `--color` is the icon's. The command writes the state dir, `~/.local/state/desk-surface-harbour`, and `~/.local/share/applications/desk-surface-harbour.desktop`, and nothing in this repo. Run again with the same name, it changes what is given and keeps the rest. A new desk starts on the default settings, so copy over what you want from the other's `settings.json`.
+
+- **A new terminal** from `open` or `shell` goes to the desk whose folder holds its `--cwd`, else to the default one, whichever desk the command is run in.
+- **A session** given by its id to `where`, `show` or `restart` is found in whichever desk has it, and so are those that `claude/restart-session.sh`, `move-session-seat.sh`, `reopen-sessions.sh` and nvim's jump look for.
+- **Every other command** is about the desk it is run in, and outside a desk about the default one. `--dir` names another, and holds for the commands above too. Desk ids are each desk's own.
+- **New code** is taken in by each desk for itself. They share `node_modules`, so an update of the dependencies in one closes the other's window for a moment too. The other's terminals and server run on, and its own update line says if its server should restart. Only one update installs at a time.
+
+To remove it: `node cli.mjs stop --dir <dir>`, close its window, then delete the state dir and the `.desktop` file.
 
 ### Moving a session in or out
 
@@ -264,7 +281,7 @@ The window compares its checkout with what is running every five seconds. When t
 | --- | --- | --- |
 | window | the page reloads, or the window starts again when its main process changed | Cmd + u, u |
 | server | restarts; every session keeps running | Cmd + u, u |
-| dependencies | `npm ci`, then the window and the server start again | Cmd + u, u |
+| dependencies | `npm ci`, then the window and the server start again ("A second desk" has what that does to another desk) | Cmd + u, u |
 | holder, node-pty | every session restarts. History and drafts are kept; a turn in progress or a prompt waiting for an answer is lost | Cmd + u, h, h |
 | Claude Code | each session on the old version restarts when idle (next section) | Cmd + r, r |
 
@@ -471,12 +488,12 @@ The messages are files in `<dir>/messages`, readable by the owner's user alone. 
 
 All with `node ~/dotfiles/desk-surface/cli.mjs`, against the running desk:
 
-- **Start a session:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`. It prints the desk id. A restore does not send the prompt again.
+- **Start a session:** `open --cwd <dir> --seat <config dir> --name <name> --prompt <first message>`. It prints the desk id. With a second desk, the folder decides which one it opens in. A restore does not send the prompt again.
 - **Close a terminal:** `kill --id <desk id>`, which ends what runs there.
 - **Move a session in or out:** "Moving a session in or out" above.
 - **Move one to another seat, in its place:** `claude/move-session-seat.sh --end <session id|name> <seat>`.
 - **Give the owner a Slack or Gmail message to read, change and place:** `message put --file <file>`, and `message --help` first. To change one, `message read`, then `message write` from the version it gave. `message topics` lists the topics to put one under.
-- **Is it here:** `where --session <session id>`. `show --session <session id>` stages it and brings the window forward.
+- **Is it here:** `where --session <session id>` prints the desk id, `running` or `stopped`, and the state dir, which goes with the id as `--dir` when there are two desks. `show --session <session id>` stages it and brings the window forward.
 - **Restart one:** `restart --session <session id>`. `claude/restart-session.sh` does this by itself for a session the desk hosts.
 
 ## Logs

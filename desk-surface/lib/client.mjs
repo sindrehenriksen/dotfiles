@@ -1,37 +1,27 @@
 // The driver's side of the server's control socket, and starting the server.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect } from './ndjson.mjs';
 import { nodeBinary, login } from './node.mjs';
+import { mainDir, desks, real } from './desks.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 // The state dir when none is given: $DESK_SURFACE_DIR (how the session
-// tools are pointed at a scratch desk), else one that outlives a restart,
-// so not /tmp.
-export function defaultDir(env = process.env) {
-  if (env.DESK_SURFACE_DIR) return env.DESK_SURFACE_DIR;
-  return path.join(env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'desk-surface');
-}
+// tools are pointed at a scratch desk, and a named desk's terminals at their
+// own), else the default desk's.
+export const defaultDir = (env = process.env) => env.DESK_SURFACE_DIR || mainDir(env);
 
 // The state dir a test run (a screenshot run, a measure/ script) works on:
-// named with --dir, never left to the default, and never the desk in real
+// named with --dir, never left to the default, and never a desk in real
 // use, which it would drive as its window does, resizing the terminals the
 // owner is working in. `live` is the deliberate exception. Throws with why.
 export function testDir(given, { live = false, env = process.env } = {}) {
   if (typeof given !== 'string' || !given) throw new Error('a test run needs an explicit --dir; it never falls back to the desk in real use');
   const dir = path.resolve(given);
-  const real = (d) => {
-    try {
-      return fs.realpathSync(d);
-    } catch {
-      return path.resolve(d);
-    }
-  };
-  const inUse = new Set([defaultDir(env), defaultDir({ ...env, DESK_SURFACE_DIR: '' })].map(real));
+  const inUse = new Set([defaultDir(env), ...desks(env).map((d) => d.dir)].map(real));
   if (!live && inUse.has(real(dir))) throw new Error(`--dir ${dir} is the desk in real use; a test run refuses it (--live says it is meant)`);
   return dir;
 }
@@ -56,7 +46,7 @@ export async function client(dir) {
 const STARTING = 'server.starting';
 const STARTING_MAX_MS = 120000;
 
-const alive = (pid) => {
+export const alive = (pid) => {
   try {
     process.kill(pid, 0);
     return true;

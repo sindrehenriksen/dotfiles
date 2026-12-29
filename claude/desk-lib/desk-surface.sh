@@ -5,8 +5,9 @@
 # restarted, shown or brought back there instead.
 #
 #   desk_surface_where <session-id>
-#       0 when the desk has the session, setting desk_surface_id (its desk
-#       id) and desk_surface_state: running, or stopped (its holder went,
+#       0 when a desk has the session, setting desk_surface_dir (which
+#       desk, by its state dir; there can be a second), desk_surface_id (its
+#       id there) and desk_surface_state: running, or stopped (its holder went,
 #       or the machine restarted; `cli.mjs restore` brings it back). 1 when
 #       it does not, or cannot be asked (no node, no desk running and no
 #       restore file).
@@ -17,14 +18,18 @@
 #       and the session may since have been resumed in a tab, so it says
 #       nothing of where the session runs.
 #   desk_surface <args>...
-#       desk-surface/cli.mjs with those arguments.
+#       desk-surface/cli.mjs with those arguments, on the desk the last
+#       desk_surface_where found: an id means nothing in another.
 #
-# $DESK_SURFACE_CLI replaces the command (tests). The desk's state dir is
-# its own default, or $DESK_SURFACE_DIR.
+# $DESK_SURFACE_CLI replaces the command (tests). Before a session is found,
+# the desk is cli.mjs's own default, or $DESK_SURFACE_DIR.
 
 DESK_SURFACE_ROOT="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/../../desk-surface" 2> /dev/null && pwd)"
 
+desk_surface_dir=""
+
 desk_surface() {
+	local -x DESK_SURFACE_DIR="${desk_surface_dir:-${DESK_SURFACE_DIR:-}}"
 	if [ -n "${DESK_SURFACE_CLI:-}" ]; then
 		"$DESK_SURFACE_CLI" "$@"
 		return
@@ -34,10 +39,10 @@ desk_surface() {
 }
 
 desk_surface_where() {
-	desk_surface_id="" desk_surface_state=""
+	desk_surface_id="" desk_surface_state="" desk_surface_dir=""
 	local out
 	out="$(desk_surface where --session "$1" 2> /dev/null < /dev/null)" || return 1
-	IFS=$'\t' read -r desk_surface_id desk_surface_state <<< "$out"
+	IFS=$'\t' read -r desk_surface_id desk_surface_state desk_surface_dir <<< "$out"
 	[ -n "$desk_surface_id" ]
 }
 

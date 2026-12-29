@@ -42,6 +42,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connect, listen, lines, send as sendLine } from '../lib/ndjson.mjs';
 import { startServer, defaultDir, testDir } from '../lib/client.mjs';
+import { identity } from '../lib/desks.mjs';
 import { nodeBinary } from '../lib/node.mjs';
 import * as updates from '../lib/update.mjs';
 import { windowBounds } from '../lib/placement.mjs';
@@ -85,6 +86,7 @@ try {
   process.exit(2);
 }
 const deskFile = path.join(dir, 'desk.json');
+const me = identity(dir);
 // A screenshot run is a test: a failure in it ends it with the error on
 // stderr and a non-zero exit, never with Electron's error dialog on the
 // owner's screen.
@@ -501,7 +503,7 @@ function marks() {
     else if (!shot) app.setBadgeCount(n);
     log('bell-badge', { badge, dock: app.dock?.getBadge() });
   }
-  const title = bell.title && n ? '🔔 Desk' : 'Desk';
+  const title = bell.title && n ? `🔔 ${me.title}` : me.title;
   if (win && !win.isDestroyed() && win.getTitle() !== title) win.setTitle(title);
 }
 
@@ -1627,7 +1629,7 @@ function createWindow() {
     ...(placed ? placed.bounds : { width: w, height: h, useContentSize: true }),
     show: false,
     backgroundColor: '#15181d',
-    title: 'Desk',
+    title: me.title,
     // The click that brings the window forward from another app also does
     // what it does in the window (the card or the stage clicked),
     // rather than only bringing it forward, which macOS does by default.
@@ -1988,8 +1990,8 @@ function dockIcon() {
 // On Linux a menu would be a bar in the window, opened by Alt (Opt + N) and
 // holding Ctrl + c and the like, which are the terminal's: there is none, and
 // onInput takes its Cmd keys. GNOME and xremap know the window by the name of
-// its launcher (linux/desk-surface.desktop).
-if (!mac) app.setDesktopName('desk-surface.desktop');
+// its launcher (linux/desk-surface.desktop, or a named desk's own).
+if (!mac) app.setDesktopName(`${me.entry}.desktop`);
 Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
 // A screenshot run is no app on the desktop at all: no Dock icon, never
 // active, so it cannot come in front of anything or take focus.

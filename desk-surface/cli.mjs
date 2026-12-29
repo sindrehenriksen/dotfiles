@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // Command-line driver for the server. State dir from --dir, else
-// ~/.local/state/desk-surface (under $XDG_STATE_HOME when set).
+// $DESK_SURFACE_DIR, else ~/.local/state/desk-surface (under $XDG_STATE_HOME
+// when set). With a second desk (lib/desks.mjs) and no --dir, `open` and
+// `shell` go to the desk whose folder holds --cwd, and `where`, `show` and
+// `restart` with --session to the one that has the session.
 //
 //   cli.mjs serve  --dir D                      start the server (and holder)
 //   cli.mjs open   --dir D --cwd C [--seat S] [--resume ID] [--name N]
@@ -56,7 +59,7 @@
 //                                               restarts over those
 //   cli.mjs where  --dir D --session SID        whether the desk hosts that
 //                                               Claude Code session: prints
-//                                               `<desk id>\t<running|stopped>`,
+//                                               `<desk id>\t<running|stopped>\t<state dir>`,
 //                                               exit 0; exit 1 when it does not
 //   cli.mjs show   --dir D (--id X | --session SID)
 //                                               stage it in the window and
@@ -67,10 +70,15 @@
 //                                               open the window, or bring the
 //                                               open one forward (the
 //                                               launcher's command)
+//   cli.mjs add    --name N --folder F [--notes FILE] [--color '#rrggbb']
+//                                               set up a second desk beside the
+//                                               default one, for the sessions in
+//                                               the folder F, or change it (Linux)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { client, startServer, defaultDir } from './lib/client.mjs';
+import { reach, deskFor, add } from './lib/desks.mjs';
 import { tail, format, logFile, logger } from './lib/log.mjs';
 import * as update from './lib/update.mjs';
 import * as restore from './lib/restore.mjs';
@@ -96,6 +104,7 @@ if ((opt.help && cmd !== 'message') || cmd === 'help') {
   console.log(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
+const given = !!opt.dir;
 opt.dir = path.resolve(opt.dir || defaultDir());
 // A refusal (open on a session running elsewhere, say) is a message, not a
 // stack trace.
@@ -111,6 +120,12 @@ function printScreen(r) {
   console.log(JSON.stringify(state));
 }
 
+if (cmd === 'add') {
+  const r = add(opt);
+  console.log(`state dir: ${r.dir}\nlauncher: ${r.entry}`);
+  process.exit(0);
+}
+if (!given && (cmd === 'open' || cmd === 'shell')) opt.dir = deskFor(opt.cwd || '.', opt.dir);
 if (cmd === 'message') {
   const r = message(rest[0]?.startsWith('--') ? null : rest[0], opt, { dir: opt.dir });
   if (r.out) console.log(r.out);
@@ -127,9 +142,9 @@ if (cmd === 'serve') {
 }
 
 // The running server, or null: these commands never start one.
-async function running() {
+async function running(dir = opt.dir) {
   try {
-    const c = await client(opt.dir);
+    const c = await client(dir);
     return { c, ping: await c.call({ op: 'ping' }, 3000) };
   } catch {
     return null;
@@ -150,28 +165,42 @@ const alive = (pid) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The window, started detached from this command, on this checkout.
-function launchWindow({ focus = false, stage = null } = {}) {
+function launchWindow({ focus = false, stage = null, dir = opt.dir } = {}) {
   const electron = path.join(update.ROOT, 'node_modules', '.bin', 'electron');
   // --window-args: more for the window, split on spaces (a test's off-screen run).
   const more = typeof opt['window-args'] === 'string' ? opt['window-args'].split(' ').filter(Boolean) : [];
-  const args = [path.join(update.ROOT, 'app', 'main.mjs'), '--dir', opt.dir, ...(focus ? ['--focus'] : []), ...(stage ? ['--stage', stage] : []), ...more];
+  const args = [path.join(update.ROOT, 'app', 'main.mjs'), '--dir', dir, ...(focus ? ['--focus'] : []), ...(stage ? ['--stage', stage] : []), ...more];
   // The bundle's icon, ahead of the start, so app switchers that read it
   // show the desk's from this one (lib/bundle.mjs); the window draws it
   // into the state dir the first time.
-  const icns = iconFiles(opt.dir).icns;
+  const icns = iconFiles(dir).icns;
   if (fs.existsSync(icns)) brand(path.join(update.ROOT, 'node_modules', 'electron', 'dist', 'Electron.app'), icns);
   spawn(electron, args, { detached: true, stdio: 'ignore', cwd: update.ROOT }).unref();
 }
 
+// Where a session is, as { id, state, dir }, or null: in the desk --dir
+// names, else in any, one that runs it ahead of one that has it stopped.
+// Asked by the session tools before they act on a Ghostty tab, so it is quick
+// and starts nothing: the server when one runs, else the restore file, where
+// every session is stopped until restored.
+async function whereIs(sessionId) {
+  let stopped = null;
+  for (const dir of given ? [opt.dir] : reach(opt.dir)) {
+    const r = await running(dir);
+    const w = r ? (await r.c.call({ op: 'where', sessionId })).where : restore.where(restore.load(dir), sessionId);
+    r?.c.close();
+    if (w?.state === 'running') return { ...w, dir };
+    if (w) stopped ??= { ...w, dir };
+  }
+  return stopped;
+}
+
 if (cmd === 'where') {
-  // Asked by the session tools before they act on a Ghostty tab, so it is
-  // quick and starts nothing: the server when one runs, else the restore
-  // file, where every session is stopped until restored.
-  const r = await running();
-  const w = r ? (await r.c.call({ op: 'where', sessionId: opt.session })).where : restore.where(restore.load(opt.dir), opt.session);
-  if (w) console.log(`${w.id}\t${w.state}`);
+  const w = await whereIs(opt.session);
+  if (w) console.log(`${w.id}\t${w.state}\t${w.dir}`);
   process.exit(w ? 0 : 1);
 }
+if (!given && opt.session && (cmd === 'show' || cmd === 'restart')) opt.dir = (await whereIs(opt.session))?.dir ?? opt.dir;
 
 if (cmd === 'window' || cmd === 'show') {
   const r = await running();

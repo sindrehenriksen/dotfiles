@@ -2,9 +2,11 @@
 # Opens the desk surface's window, or brings the open one forward: what
 # desk-surface.desktop runs, as launcher/make-app.sh's app does on macOS.
 # Through the login shell, which has node on its PATH. Its log is
-# launcher.log in the state dir.
+# launcher.log in the state dir, which --dir, given first, names for a desk
+# beside the default one (desk-surface/README.md, "A second desk").
 set -euo pipefail
 log_dir=${XDG_STATE_HOME:-$HOME/.local/state}/desk-surface
+[ "${1:-}" != --dir ] || log_dir=$2
 mkdir -p "$log_dir"
 exec "${SHELL:-/bin/bash}" -l -i -c 'exec node ~/dotfiles/desk-surface/cli.mjs window --focus "$@"' desk-surface "$@" \
     >> "$log_dir/launcher.log" 2>&1 < /dev/null
