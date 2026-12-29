@@ -292,6 +292,12 @@ if (cmd === 'update') {
   // Before anything is stopped, beside the node_modules in use: a failure
   // leaves every part running as it was (lib/update.mjs, stageDeps).
   const npmCi = () => {
+    const other = update.lockDeps(update.ROOT);
+    if (other) {
+      say(`deps: another update (pid ${other}) is installing them; nothing was stopped or changed: update again once it is done`);
+      done('another desk was installing the dependencies; nothing was stopped or changed');
+      process.exit(1);
+    }
     say('deps: running npm ci beside the dependencies in use');
     const x = update.stageDeps(update.ROOT, (cmd, args, cwd) => spawnSync(cmd, args, { cwd, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' }));
     if (!x.ok) {
@@ -309,6 +315,23 @@ if (cmd === 'update') {
     for (let i = 0; i < GONE_MS / 100 && alive(pid); i++) await sleep(100);
     return !alive(pid);
   };
+  // The other desks' windows run from the same node_modules: they close for
+  // the swap too, and open again after it. Their servers go on with what they
+  // have loaded, and each desk's own update line offers what changed for it.
+  const closed = [];
+  const closeOthers = async () => {
+    for (const dir of reach(opt.dir).slice(1)) {
+      const o = await running(dir);
+      if (o?.ping.window && o.ping.root === update.ROOT) {
+        await o.c.call({ op: 'ask', kind: 'quit' });
+        for (let i = 0; i < 50 && alive(o.ping.window.pid); i++) await sleep(100);
+        closed.push(dir);
+        say(`deps: closed the window of ${dir} for the swap`);
+      }
+      o?.c.close();
+    }
+  };
+  const openOthers = () => closed.splice(0).forEach((dir) => launchWindow({ dir }));
   if (p.deps) npmCi();
   if (opt.holder) {
     say('holder: stopping every session, the holder and the server; restore brings them back with their unsent text');
@@ -317,7 +340,14 @@ if (cmd === 'update') {
       await r.c.call({ op: 'holder-shutdown' }).catch(() => {});
       await serverGone(ping.pid);
     }
-    if (p.deps) update.swapDeps(update.ROOT);
+    if (p.deps) {
+      await closeOthers();
+      try {
+        update.swapDeps(update.ROOT);
+      } finally {
+        openOthers();
+      }
+    }
     await startServer(opt.dir);
     const c = await client(opt.dir);
     const back = await c.call({ op: 'restore' }, 180000);
@@ -335,6 +365,7 @@ if (cmd === 'update') {
     // The window runs from node_modules, which the swap replaces: it closes
     // first and opens again after.
     if (windowUp) await r.c.call({ op: 'ask', kind: 'quit' });
+    await closeOthers();
     try {
       update.swapDeps(update.ROOT);
     } catch (e) {
@@ -342,8 +373,10 @@ if (cmd === 'update') {
       say(`deps: the swap failed (${e.message}); the window opens again on what is in place`);
       done(`deps: the swap failed: ${e.message}`);
       if (windowUp) launchWindow();
+      openOthers();
       process.exit(1);
     }
+    openOthers();
   }
   let c = r?.c;
   if (ping && (p.server || p.deps)) {

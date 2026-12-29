@@ -32,6 +32,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { CMD } from './mods.mjs';
+import { alive } from './client.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -150,6 +151,7 @@ export function depsCurrent(root) {
 // why the install's last line of error.
 const NEXT = '.node_modules-next';
 const OLD = '.node_modules-old';
+const LOCK = '.node_modules-lock';
 const RM_RETRY = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
 export function stageDeps(root, run) {
   const next = path.join(root, NEXT);
@@ -162,9 +164,29 @@ export function stageDeps(root, run) {
   return { ok: false, why: (x.stderr || x.error?.message || `exit ${x.status}`).trim().split('\n').pop() };
 }
 
+// One install at a time in a checkout, which every desk on the machine runs
+// from: null once it is this process's, until it exits, else the pid that is
+// installing. A lock whose process is gone is taken over.
+export function lockDeps(root, pid = process.pid) {
+  const file = path.join(root, LOCK);
+  for (;;) {
+    try {
+      fs.writeFileSync(file, String(pid), { flag: 'wx' });
+      process.on('exit', () => fs.rmSync(file, { force: true }));
+      return null;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    const other = Number(fs.readFileSync(file, 'utf8'));
+    if (other && alive(other)) return other;
+    fs.rmSync(file, { force: true });
+  }
+}
+
 // The staged node_modules in place of the one in use, by two renames on
-// one volume, and the old one removed. Run once the window, which runs
-// from node_modules, has closed.
+// one volume, and the old one removed. Run once every desk's window, which
+// runs from node_modules, has closed; a server and a holder have loaded all
+// they use of it.
 export function swapDeps(root) {
   const cur = path.join(root, 'node_modules');
   const old = path.join(root, OLD);

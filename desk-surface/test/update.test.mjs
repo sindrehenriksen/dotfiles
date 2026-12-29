@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT, diskCompat, contract, mismatch } from '../lib/update.mjs';
+import { spawnSync } from 'node:child_process';
+import { closure, code, changed, depsCurrent, plan, describe, notice, holderCost, lockDeps, stageDeps, swapDeps, auto, doneHides, DONE_SHOWN_MS, ROOT, diskCompat, contract, mismatch } from '../lib/update.mjs';
 import { COMPAT, PACKAGES as COMPAT_PACKAGES } from '../lib/compat.mjs';
 import { CMD } from '../lib/mods.mjs';
 
@@ -119,6 +120,17 @@ test('the update line names each part and what taking it in costs; the holder ne
 
 test('this checkout installed with npm ci counts as current', { skip: !fs.existsSync(path.join(ROOT, 'node_modules', '.package-lock.json')) }, () => {
   assert.deepEqual(depsCurrent(ROOT), { current: true });
+});
+
+test('one install at a time: a second is told whose is running, and a dead one is taken over', () => {
+  const { root } = checkout();
+  const lock = path.join(root, '.node_modules-lock');
+  assert.equal(lockDeps(root), null);
+  assert.equal(lockDeps(root, 1), process.pid);
+  fs.writeFileSync(lock, String(spawnSync('true').pid));
+  assert.equal(lockDeps(root), null);
+  assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid));
+  fs.rmSync(root, { recursive: true });
 });
 
 test('npm ci runs beside the node_modules in use, which a failure leaves as it was', () => {
