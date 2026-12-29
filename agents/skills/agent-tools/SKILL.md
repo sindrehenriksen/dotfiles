@@ -122,12 +122,15 @@ Test in the lowest layer that can show the fault. The first three hold for
 every assistant, so the fourth is one short pass per client, with an account
 made for tests, and covers only what is that client's own.
 
-In layer 2 a subagent can stand in for the person's assistant. It gets the
+In layer 2 a Claude run can stand in for the person's assistant. It gets the
 tools under test and otherwise what an ordinary user's assistant would have:
 none of our own instructions, skills or repo access, since those answer
-questions the tools should have answered. Anything beyond that is put there
-on purpose and named in the result, such as a few unrelated tools, skills and
-instructions, to see that it still picks ours when they fit.
+questions the tools should have answered. A subagent always carries them, so
+a clean run is a short `claude -p` with them switched off. Such runs need no
+go of their own, as long as they use made-up data and end when they have
+answered. Anything beyond the tools is put there on purpose and named in the
+result, such as a few unrelated tools, skills and instructions, to see that
+it still picks ours when they fit.
 
 Layer 2 includes conversations where a later question builds on an earlier
 answer. A few long ones, run seldom, mix in unrelated talk, calls to unrelated
