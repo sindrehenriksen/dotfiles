@@ -1,0 +1,147 @@
+#!/bin/bash
+# agent-browser-guard
+# Stands in front of agent-browser on PATH. Each command to an open window can
+# bring it to the front and take the user's focus, so while a session has one,
+# only `close` and another headed `open` go through. Everything else is passed
+# on untouched. `--user-watching`, removed before passing on, lets any command
+# through for a user who asked to watch.
+#
+# Whether a window is open is read from the running processes, so it holds
+# however headed was asked for (flag, environment, config) and leaves no
+# state behind to go stale.
+
+# The next agent-browser on PATH that is not this guard, or a copy of it.
+real=
+IFS=: read -r -a path_dirs <<< "$PATH"
+for dir in "${path_dirs[@]}"; do
+    c=${dir:-.}/agent-browser
+    [ -f "$c" ] && [ -x "$c" ] || continue
+    marker=
+    { read -r _; read -r marker; } < "$c" 2> /dev/null
+    [ "$marker" = '# agent-browser-guard' ] && continue
+    real=$c
+    break
+done
+if [ -z "$real" ]; then
+    echo "agent-browser: not installed (only the guard in $0 is on PATH)" >&2
+    exit 127
+fi
+
+args=()
+watching= cmd= session= namespace= config= headed= info=
+while [ $# -gt 0 ]; do
+    a=$1
+    shift
+    if [ "$a" = --user-watching ]; then
+        watching=1
+        continue
+    fi
+    args[${#args[@]}]=$a
+    value=
+    case $a in
+        --session | --namespace | --config | --profile | --restore-save | \
+            --restore-check-url | --restore-check-text | --restore-check-fn | \
+            --session-name | --state | --headers | --executable-path | \
+            --extension | --init-script | --enable | --args | --user-agent | \
+            --proxy | --proxy-bypass | -p | --provider | --device | --cdp | \
+            --color-scheme | --download-path | --engine | --max-output | \
+            --allowed-domains | --action-policy | --confirm-actions | \
+            --screenshot-dir | --screenshot-quality | --screenshot-format | \
+            --input-mode | --model | --ca-cert)
+            value=${1-}
+            ;;
+        --restore)
+            # Its name is optional.
+            case ${1-} in
+                '' | -* | open | goto | navigate | close | quit | exit) ;;
+                *) value=$1 ;;
+            esac
+            ;;
+        --headed)
+            headed=true
+            case ${1-} in true | false) headed=$1 value=$1 ;; esac
+            ;;
+        --help | -h | --version | -V) info=1 ;;
+        -*) case ${1-} in true | false) value=$1 ;; esac ;;
+        *) [ -n "$cmd" ] || cmd=$a ;;
+    esac
+    if [ -n "$value" ]; then
+        case $a in
+            --session) session=$value ;;
+            --namespace) namespace=$value ;;
+            --config) config=$value ;;
+        esac
+        args[${#args[@]}]=$1
+        shift
+    fi
+done
+
+pass_on() { exec "$real" ${args[@]+"${args[@]}"}; }
+
+[ -n "$watching" ] && pass_on
+
+# The first config file that sets the key, in agent-browser's order.
+from_config() { # key, value pattern; sets $found
+    found=
+    local f text re="\"$1\"[[:space:]]*:[[:space:]]*$2"
+    local files=(./agent-browser.json "$HOME/.agent-browser/config.json")
+    [ -n "${config:-${AGENT_BROWSER_CONFIG-}}" ] && files=("${config:-$AGENT_BROWSER_CONFIG}")
+    for f in "${files[@]}"; do
+        [ -r "$f" ] || continue
+        text=$(< "$f")
+        if [[ $text =~ $re ]]; then
+            found=${BASH_REMATCH[1]}
+            return
+        fi
+    done
+}
+
+session=${session:-${AGENT_BROWSER_SESSION-}}
+[ -n "$session" ] || { from_config session '"([^"]*)"' && session=$found; }
+session=${session:-default}
+namespace=${namespace:-${AGENT_BROWSER_NAMESPACE-}}
+[ -n "$namespace" ] || { from_config namespace '"([^"]*)"' && namespace=$found; }
+
+sockets=${AGENT_BROWSER_SOCKET_DIR-}
+if [ -z "$sockets" ]; then
+    sockets=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/agent-browser}
+    sockets=${sockets:-$HOME/.agent-browser}
+fi
+[ -z "$namespace" ] || sockets=$sockets/namespaces/$namespace/run
+
+# A window is open when the session's daemon has a browser it launched
+# (--remote-debugging-port) without --headless. The headless case is the
+# common one, and costs a single pgrep.
+window_open() {
+    local pid
+    [ -r "$sockets/$session.pid" ] || return 1
+    read -r pid < "$sockets/$session.pid"
+    case $pid in '' | *[!0-9]*) return 1 ;; esac
+    pgrep -P "$pid" -f -- --headless > /dev/null 2>&1 && return 1
+    pgrep -P "$pid" -f -- --remote-debugging-port > /dev/null 2>&1
+}
+
+window_open || pass_on
+
+case $cmd in
+    close | quit | exit | session | skills | help | '') pass_on ;;
+    open | goto | navigate)
+        if [ -z "$headed" ]; then
+            case ${AGENT_BROWSER_HEADED-} in
+                '') from_config headed '(true|false)' && headed=$found ;;
+                0 | false) headed=false ;;
+                *) headed=true ;;
+            esac
+        fi
+        [ "$headed" = true ] && pass_on
+        ;;
+esac
+[ -n "$info" ] && pass_on
+
+cat >&2 << EOF
+agent-browser: refused, session "$session" has a window open, and a command to it can take the user's focus.
+Close it (agent-browser --session $session close), then go on with
+agent-browser --session $session --restore open <url>, without --headed: that keeps the sign-in.
+Only if the user asked to watch: add --user-watching.
+EOF
+exit 1
