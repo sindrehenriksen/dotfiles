@@ -88,7 +88,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `alerts` | none | alerts read from Slack ("Tiles") |
 | `overview` | none | the file the topics view shows ("The topics") |
 | `cloudSessions` | none | cloud sessions shown at the foot of the topics ("The topics") |
-| `fontSize` | Ghostty's, less one on Linux | the terminals' text size in points, as in Ghostty's `font-size`: `13`. The open window follows within seconds |
+| `fontSize` | Ghostty's, less one on Linux | the terminals' text size in points, as in Ghostty's `font-size`: `13`, from 4 to 72. The open window follows within seconds |
 | `signature` | none | the HTML file that goes under a mail ("Messages") |
 | `hideNamePrefix` | none | a start of session names that the window leaves off where it draws them: with `"harbour-"`, `harbour-main` reads `main`. The name itself stays whole everywhere else. Two open sessions that would read alike both show in full |
 

@@ -111,5 +111,6 @@ test('the text is Ghostty\'s size on a Mac and a point less on Linux, in points,
   assert.equal(fontPx(13, undefined, 'linux'), 16);
   assert.equal(fontPx(13, 15, 'darwin'), 15);
   assert.equal(fontPx(13, 9, 'linux'), 12);
+  for (const no of [0, -13, 1, 1300, Infinity, NaN]) assert.equal(fontPx(13, no, 'darwin'), 13, `${no}`);
   assert.equal(read({ env, exists, platform: 'linux', fontSize: 13.5 }).look.fontSize, 18);
 });

@@ -171,11 +171,12 @@ function pair(v) {
 
 // The text's size in CSS px, from Ghostty's points: 72 to the inch on a Mac,
 // where a px is a point, and 96 on Linux. `own` is the desk's `fontSize`
-// setting, in points too. Without it the size is Ghostty's, less a point on
-// Linux, where Ghostty's 13 is 17 px and the desk has columns to fit.
+// setting, in points too, passed over when no text could be read at it.
+// Without it the size is Ghostty's, less a point on Linux, where Ghostty's 13
+// is 17 px and the desk has columns to fit.
 export function fontPx(points, own, platform = process.platform) {
   const linux = platform === 'linux';
-  const pt = own > 0 ? own : linux ? points - 1 : points;
+  const pt = own >= 4 && own <= 72 ? own : linux ? points - 1 : points;
   return linux ? (pt * 96) / 72 : pt;
 }
 
