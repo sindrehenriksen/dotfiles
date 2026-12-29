@@ -55,6 +55,34 @@ test('what is refused leaves nothing behind', (t) => {
   assert.deepEqual(fs.readdirSync(env.XDG_STATE_HOME), ['desk-surface']);
 });
 
+test('what is there already and is no desk\'s, or cannot be read, is not written over', (t) => {
+  const { root, env, make, main } = machine(t);
+  fs.mkdirSync(`${main}-harbour`);
+  assert.throws(() => make(), /no desk's/);
+  assert.deepEqual(fs.readdirSync(`${main}-harbour`), []);
+  fs.rmdirSync(`${main}-harbour`);
+  const entry = path.join(env.XDG_DATA_HOME, 'applications', 'desk-surface-harbour.desktop');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, 'mine');
+  assert.throws(() => make(), /no desk's/);
+  assert.equal(read(entry), 'mine');
+  fs.rmSync(entry);
+  const { dir } = make({ notes: path.join(root, 'notes.md') });
+  fs.writeFileSync(path.join(dir, 'launch.json'), '{ "shell": ');
+  assert.throws(() => make({ color: '#fabd2f' }), SyntaxError);
+  assert.equal(read(dir, 'launch.json'), '{ "shell": ');
+  assert.equal(JSON.parse(read(dir, 'identity.json')).color, '#d3869b');
+});
+
+test('a path with special characters in the launcher', (t) => {
+  const { root, env } = machine(t);
+  const odd = { ...env, XDG_STATE_HOME: path.join(root, 'a "b" $c %d \\e') };
+  const { dir, entry } = add({ name: 'Harbour', folder: root }, { env: odd, platform: 'linux' });
+  const value = /^Exec=.* --dir (.*)$/m.exec(read(entry))[1];
+  // Read back as a launcher does: the value's escapes, the quoting, then %%.
+  assert.equal(value.replaceAll('\\\\', '\\').slice(1, -1).replace(/\\(["`$\\])/g, '$1').replaceAll('%%', '%'), dir);
+});
+
 test('a new terminal opens in the desk whose folder holds it, else the default', (t) => {
   const { root, env, make, main } = machine(t);
   const { dir } = make();

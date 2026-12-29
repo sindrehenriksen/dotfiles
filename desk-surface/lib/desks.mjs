@@ -65,36 +65,44 @@ export function deskFor(cwd, dir, env = process.env) {
   return holds.sort((a, b) => real(b.folder).length - real(a.folder).length)[0]?.dir ?? mainDir(env);
 }
 
-const quoted = (s) => `"${s.replace(/["`$\\]/g, '\\$&').replace(/%/g, '%%')}"`;
+// An argument in a desktop entry's Exec: quoted, then its backslashes
+// escaped once more, as in every value of the file.
+const quoted = (s) => `"${s.replace(/["`$\\]/g, '\\$&').replace(/\\/g, '\\\\').replace(/%/g, '%%')}"`;
 
 // Sets a named desk up, or changes one: its state dir and its launcher, both
-// outside this repo. What is not given again stays as it was. Returns
-// { dir, entry }, the launcher's file.
+// outside this repo. What is not given again stays as it was, and a state dir
+// or launcher of that name that is no desk's is refused. Returns { dir, entry },
+// the launcher's file.
 export function add({ name, folder, notes, color }, { env = process.env, platform = process.platform, svg = new URL('../../linux/desk-surface.svg', import.meta.url) } = {}) {
   if (platform !== 'linux') throw new Error('a second desk is set up on Linux only: its launcher is a desktop entry');
   const slug = typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(name) ? name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
   if (!slug) throw new Error('--name takes letters, digits, spaces, - and _, with an unaccented letter or a digit among them');
   const dir = `${mainDir(env)}-${slug}`;
-  const was = json(path.join(dir, 'identity.json')) ?? {};
+  const apps = path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications');
+  const file = path.join(apps, `${path.basename(dir)}.desktop`);
+  // Throws on a file it cannot read, rather than writing over it.
+  const kept = (f) => (fs.existsSync(path.join(dir, f)) ? JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) : null);
+  const was = kept('identity.json') ?? {};
+  if (!was.name) for (const f of [dir, file]) if (fs.existsSync(f)) throw new Error(`${f} is there already and is no desk's: remove it, or take another name`);
   if (was.name && was.name !== name) throw new Error(`the desk "${was.name}" already has ${dir}`);
   const id = { name, folder: folder ? path.resolve(folder) : was.folder, color: color ?? was.color ?? '#d3869b' };
   if (!id.folder || !fs.statSync(id.folder, { throwIfNoEntry: false })?.isDirectory()) throw new Error('--folder takes the folder whose sessions open in this desk');
   if (!/^#[0-9a-f]{6}$/i.test(id.color)) throw new Error('--color takes a color as #rrggbb');
 
+  const notesFile = notes ? { ...kept('notes.json'), file: path.resolve(notes) } : null;
+  const launch = kept('launch.json') ?? {};
+
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const write = (file, data) => fs.writeFileSync(path.join(dir, file), JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
   write('identity.json', id);
-  if (notes) write('notes.json', { ...json(path.join(dir, 'notes.json')), file: path.resolve(notes) });
+  if (notesFile) write('notes.json', notesFile);
   // So that cli.mjs run inside this desk is about this desk.
-  const launch = json(path.join(dir, 'launch.json')) ?? {};
   write('launch.json', { ...launch, env: { ...launch.env, DESK_SURFACE_DIR: dir } });
   const icon = path.join(dir, 'icon.svg');
   fs.writeFileSync(icon, fs.readFileSync(svg, 'utf8').replaceAll('#83a598', id.color));
 
-  const apps = path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'applications');
   const { title, entry } = identity(dir);
   fs.mkdirSync(apps, { recursive: true });
-  const file = path.join(apps, `${entry}.desktop`);
   fs.writeFileSync(file, `[Desktop Entry]
 Type=Application
 Name=${title}
