@@ -1,5 +1,6 @@
 // app/main.mjs as it is, for a test to drive while its window, never shown,
-// runs: <dir>/drive.sock takes { click: [x, y] }, { move: [x, y] }, { keys },
+// runs: <dir>/drive.sock takes { click: [x, y] }, { move: [x, y] },
+// { drag: [x, y, x2] }, a press at x, y let go at x2, { keys },
 // pressed one after another ("Ctrl+5", "Enter", "a"; "held Escape" is the
 // repeat of one held down) with `every` ms between them, else no wait, or
 // { js }, a page expression, and answers with its value.
@@ -29,6 +30,14 @@ net
           if (types && !parts.some((x) => x !== 'Shift')) page.sendInputEvent({ type: 'char', keyCode: types });
           if (!held) page.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
         }
+        return send(s, { value: null });
+      }
+      if (m.drag) {
+        const [from, y, x] = m.drag;
+        page.sendInputEvent({ type: 'mouseMove', x: from, y });
+        page.sendInputEvent({ type: 'mouseDown', x: from, y, button: 'left', clickCount: 1 });
+        page.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown'] });
+        page.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
         return send(s, { value: null });
       }
       const [x, y] = m.click ?? m.move;

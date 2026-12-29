@@ -1293,3 +1293,30 @@ test('cloud sessions: the list\'s keys reach their rows, Return and a click open
   for (const end = Date.now() + 5000; opened().length < 2 && Date.now() < end; ) await sleep(50);
   assert.deepEqual(opened(), ['topics claude.ai', 'topics claude.ai']);
 });
+
+test('on Linux, marked text is copied each time, as is what a program copies, and the keys have their names there', { skip: skip || (!linux && 'Linux only') }, async (t) => {
+  const l = await listOf(t);
+  const copies = async (n, what) => {
+    const end = Date.now() + 5000;
+    for (;;) {
+      const all = l.log().split('\n').filter((x) => x.includes('"event":"copy"')).map((x) => JSON.parse(x).chars);
+      if (all.length >= n) return all;
+      assert.ok(Date.now() < end, what);
+      await sleep(50);
+    }
+  };
+  await l.drive({ js: 'look.copyOnSelect = true' });
+  const [x, y, cell] = await l.drive({ js: `(() => { const { term } = terms.get('s1'); const r = term.element.querySelector('.xterm-screen').getBoundingClientRect(); const c = cellSize(term); return [Math.round(r.x + 1), Math.round(r.y + c.height / 2), c.width]; })()` });
+  const mark = () => l.drive({ drag: [x, y, Math.round(x + 2 * cell)] });
+  await mark();
+  await copies(1, 'not copied');
+  await sleep(700);
+  await mark();
+  await copies(2, 'the same cells marked again are not copied');
+  const osc = (text) => l.drive({ js: `terms.get('s1').term.write('\\x1b]52;c;${text}\\x07')` });
+  await osc('?');
+  await osc(Buffer.from('røpe').toString('base64'));
+  assert.deepEqual(await copies(3, 'a program\'s copy is not taken'), [2, 2, 4]);
+  assert.equal(await l.drive({ js: `terms.get('s1').term.hasSelection()` }), false);
+  assert.match(await l.drive({ js: `document.getElementById('view-key').innerText` }), /Super \+ o/);
+});

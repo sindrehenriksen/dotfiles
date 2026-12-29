@@ -217,6 +217,25 @@ window.desk.on('look', (l) => {
   draw();
 });
 
+// OSC 52, a program putting text on the clipboard, as Ghostty lets it. On
+// Linux it spares the program wl-copy, which takes the focus from the window
+// for a moment; nvim's marked text comes this way (nvim/lua/desk/surface.lua).
+// A program asking what the clipboard holds gets no answer, and what a
+// replay repeats was copied long ago.
+function programCopies(id, data) {
+  const m = /^([a-z0-7]*);([A-Za-z0-9+/=]+)$/.exec(data);
+  const t = terms.get(id);
+  if (!m || (m[1] && !m[1].includes('c')) || t?.replaying) return;
+  try {
+    window.desk.copy(new TextDecoder().decode(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0))));
+  } catch {
+    return;
+  }
+  // What was selected before is no longer what Cmd + c means.
+  t?.term.clearSelection();
+  selectedTerm = null;
+}
+
 function termFor(id) {
   let t = terms.get(id);
   if (t) return t;
@@ -258,11 +277,23 @@ function termFor(id) {
   });
   // Copy-on-select, as Ghostty's copy-on-select says.
   // Not a find's match, which is selected to be shown.
-  term.onSelectionChange(() => {
+  let told = false;
+  const selected = () => {
     if (!term.hasSelection()) return;
+    told = true;
     selectedTerm = id;
     if (look?.copyOnSelect && finding?.id !== id) window.desk.copy(plain(term.getSelection()));
-  });
+  };
+  term.onSelectionChange(selected);
+  // xterm.js says nothing when the same cells are marked again, though the
+  // clipboard or the text in them can have changed since.
+  if (linux)
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || term.modes.mouseTrackingMode !== 'none') return;
+      told = false;
+      addEventListener('mouseup', () => told || selected(), { once: true });
+    }, true);
+  if (linux) term.parser.registerOscHandler(52, (data) => (programCopies(id, data), true));
   let search = null;
   if (window.SearchAddon) {
     search = new SearchAddon.SearchAddon();
@@ -2002,6 +2033,8 @@ function copyOnSelect() {
 let selectedTerm = null;
 function otherSelection() {
   const t = terms.get(selectedTerm);
+  // One left in a terminal no longer shown is not what is meant.
+  if (linux && !t?.el.offsetWidth) return '';
   if (!t || selectedTerm === typedId() || !t.term.hasSelection()) return '';
   return plain(t.term.getSelection());
 }
@@ -2016,6 +2049,9 @@ document.addEventListener(
     if (e.target.closest?.('input')) return;
     const own = terms.get(typedId())?.term;
     const text = selectedText() || otherSelection() || (own?.element.contains(e.target) && own.hasSelection() ? plain(own.getSelection()) : '');
+    // xterm.js on Linux leaves the last selection's text in its text field,
+    // which would be copied when nothing is selected any more.
+    if (!text && linux && e.target.closest?.('.xterm')) return e.preventDefault(), e.stopPropagation();
     if (!text) return;
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();

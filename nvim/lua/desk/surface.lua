@@ -73,6 +73,18 @@ local state = {
 	scheduled = false,
 }
 
+--- Puts the text marked in visual mode on the clipboard and leaves it marked,
+--- through the desk (OSC 52) rather than wl-copy, which takes the focus from
+--- the window for a moment. No register changes.
+function M.copy_marked()
+	local mode = vim.fn.mode()
+	local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = mode })
+	local text = table.concat(lines, "\n") .. (mode == "V" and "\n" or "")
+	if text ~= "" and M.inside() then
+		M.send("\027]52;c;" .. vim.base64.encode(text) .. "\027\\")
+	end
+end
+
 --- Whether a review is open, said when it changes. A quitting nvim says
 --- its review closed, since the desk would otherwise keep the column given
 --- to it until it noticed the editor gone.
@@ -300,6 +312,17 @@ function M.setup()
 		return
 	end
 	state.reporting = true
+	-- Text marked with the mouse is copied, as the desk's other terminals do
+	-- it. Linux only: the Mac's desk does not take OSC 52.
+	if vim.fn.has("linux") == 1 then
+		-- A drag's release, and a double, triple and quadruple click's.
+		for _, key in ipairs({ "<LeftRelease>", "<2-LeftRelease>", "<3-LeftRelease>", "<4-LeftRelease>" }) do
+			vim.keymap.set("x", key, function()
+				M.copy_marked()
+				return key
+			end, { expr = true, desc = "Copy what the mouse marked" })
+		end
+	end
 	local group = vim.api.nvim_create_augroup("desk_surface", { clear = true })
 	vim.api.nvim_create_autocmd("VimEnter", {
 		group = group,

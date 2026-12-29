@@ -174,6 +174,24 @@ surface.setup()
 assert_eq("the shell's pid", 777, surface.state().shell)
 assert_eq("gone from the environment", { vim.NIL, vim.NIL }, { vim.env.__DESK_EDITOR_SHELL or vim.NIL, vim.env.__DESK_EDITOR_VIEW or vim.NIL })
 
+print("=== marked text is copied through the desk, and stays marked ===")
+vim.cmd("enew!")
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "buy røpe", "call", "" })
+vim.fn.setreg('"', "kept")
+local function copied(keys)
+	sent = {}
+	vim.api.nvim_win_set_cursor(0, { 1, 0 })
+	vim.keymap.set("x", "<F2>", surface.copy_marked)
+	vim.api.nvim_feedkeys(vim.keycode(keys .. "<F2>"), "x!", false)
+	local mode = vim.fn.mode()
+	vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "x", false)
+	return { vim.base64.decode((sent[#sent] or ""):match("^\027%]52;c;(.*)\027\\$") or ""), mode }
+end
+assert_eq("within a line", { "buy rø", "v" }, copied("v5l"))
+assert_eq("backwards, over two lines", { "uy røpe\nc", "v" }, copied("jv0k0l"))
+assert_eq("whole lines", { "buy røpe\ncall\n", "V" }, copied("Vj"))
+assert_eq("no register changes", "kept", vim.fn.getreg('"'))
+
 vim.fn.delete(root, "rf")
 print(string.format("\n=== summary: %d passed, %d failed ===", pass, fail))
 os.exit(fail == 0 and 0 or 1)
