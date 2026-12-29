@@ -14,6 +14,10 @@ Three-column layout (browser | terminals | nvim tabs) — design in `docs/window
 
 - [ ] Re-tune for Opus 5.6 and Sonnet 5.6 (tier rule changed 2026-12-22 on the provider's figures), from 2027-01-11 once there are a few weeks of use. Method and earlier findings are in `docs/agent-setup-retune.md`. Measure: rework on implementation given to Sonnet 5.6, and medium against high effort on Opus 5.6, with `claude/claude-usage-baseline`, which records effort per call; and whether the provider's advisor tool would earn its place beside the question path.
 - [ ] Decide whether agent-workflow nvim keymaps are worth adding (`<leader>dv` for DiffviewOpen, etc.) or if the defaults are fine
+- `claude/agent-browser`, the guard against commands to an open window,
+  isn't reached where agent-browser is installed through mise's Node:
+  `mise activate` runs after `.shellrc` has put `~/.local/bin` first, so
+  the real one is found before it (seen on Linux, 29 December).
 
 ## Verification
 
