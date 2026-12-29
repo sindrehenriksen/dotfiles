@@ -10,6 +10,9 @@ Type=simple
 ExecStart=%h/.local/bin/xremap --watch=config,device %h/.config/xremap/config.yml
 Restart=on-failure
 RestartSec=2
+# The apps the Caps layer starts run inside this unit (Chrome, Claude), and the
+# default would end them all with every restart of the remapper.
+KillMode=process
 # The user manager sets DefaultOOMPolicy=continue so an OOM-killed process does
 # not take its whole Ghostty tab with it (system/README.md). Inheriting that
 # here would mean systemd declining to act on the unit when the remapper is the
