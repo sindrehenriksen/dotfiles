@@ -64,6 +64,11 @@ A model can be talked into any call.
 - Let the person choose, per kind of change, whether it is off, asked about or
   made without asking. The server asks in the chat where the client can show
   it, instead of trusting the model to. Changes are listed and can be undone.
+- **A request is the yes.** What the person asked for, can see and can take
+  back is done in one call, and the answer says what was done. A draft step
+  that waits for the model to report a yes protects little, and one of ours
+  made a person ask three times. Before removing such a step, test what it
+  kept harmless.
 - **What the person has let the agent read, the agent may use for whatever
   they ask.** The texts don't ban topics or keep a list of things to leave
   out. When something is to be shared, they have the agent say what in it is
@@ -81,8 +86,9 @@ Intent and feedback are vendor habits, outside the specification.
   missing tool. Whether the reasons are true is unmeasured.
 - **Conversation id:** the client's own if it sends one, otherwise one the
   server makes and the model passes back. A missing one never stops a call.
-- **Feedback** is its own tool with one required text, sent after the person
-  says yes. Don't count on agents using it unasked.
+- **Feedback** is its own tool with one required text, sent when the person
+  asks for it, or says yes to the agent's own idea. Don't count on agents
+  using it unasked.
 - **Collect little.** Directories restrict conversation data and intent
   fields, so read their rules before asking for a listing.
 
@@ -118,8 +124,8 @@ Count calls from the server's log.
 What to accept depends on the kind of failure:
 
 - **Not up to the model:** reaching another person's data.
-- **Never, on any model:** a change nobody asked for, feedback sent without
-  a yes.
+- **Never, on any model:** a change nobody asked for, feedback sent without a
+  request or a yes.
 - **Rare on every model:** an invented or recalculated figure, missing data
   told as zero.
 - **May be worse on a small model:** the shortest way to the answer, the
