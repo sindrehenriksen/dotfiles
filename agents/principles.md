@@ -391,7 +391,8 @@ Size follows from this and is no rule of its own. A long file is a
 sign to look for a second job in it; a number in a repo's
 instructions (about 300 lines for a component, say) says when to
 look, not where to cut, and a split made only for the count is worse
-than the long file.
+than the long file. A message or a report has no set number of lines
+either: say what belongs in it and where it is read, such as on a phone.
 
 ## A date is not a design reason
 

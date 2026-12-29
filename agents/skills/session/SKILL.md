@@ -70,7 +70,8 @@ survive a reboot, and what outlives the session goes in versioned docs
 (instruction files, skills, tickets) as it is learned.
 
 **The owner's high-level notes are the central session's to keep**: a
-pointer line per session, and what needs the owner. When your work makes
+pointer line per session, and what lasts. What needs the owner is in its
+list of open questions (`central-session`). When your work makes
 them wrong, a small change to your own lines (a next step done, a
 decision made) you suggest yourself, the way the workspace says. One
 that spans areas, changes priorities or needs weighing you queue to the
@@ -99,7 +100,7 @@ Where the workspace says the owner works from the central session, the
 others report there and ask there, never in their own window as well.
 Such a session:
 
-- keeps a summary of at most 15 lines at the top of its state file:
+- keeps a short summary at the top of its state file, a line per point:
   live, ready to see, needs the owner, on now, next. The central session
   reads it instead of asking;
 - messages the central session when there is something the owner should
@@ -107,6 +108,10 @@ Such a session:
   production broke, or its work has stopped. One message holds
   everything ready at that point. A step done, a review passed or a
   merge on the way stays in the file;
+- gives each question a recommendation, and goes on with what the
+  question doesn't block;
+- takes a go passed on in the owner's quoted words as the owner's, for
+  what the words cover and no more;
 - says in the message what was checked and what is an assumption;
 - leaves a step that needs the owner's approval to the central session,
   before trying it: the exact content, where it goes and the owner's words
@@ -155,9 +160,8 @@ This adds to the global instructions, "Calibrating what surfaces".
   never stands alone, there or in any other message: say in a sentence
   what it is about, as for someone who has not seen it before.
 - Say once what waits on the owner, and don't repeat it in the messages
-  right after. Repeat the whole list when something on it changed, it
-  has grown, much output has gone by since it was last shown, or the
-  owner asks.
+  right after. Repeat the whole list when the owner asks or it has
+  changed much; the central session only when asked.
 - When nothing is running any more, say so, with a short close: what was
   done, and what is still open or waiting on them. An item they have
   answered, parked or dropped is closed, and the close leaves it out.
