@@ -40,6 +40,10 @@ Product-specific findings go in that product's docs.
   data it needed, 15 of 20 (Q16).
 - **The server works out figures and gives the unit.** Models left to do it
   got 2 of 60 right, against 20 of 20 (L1).
+- **A default that rests on what only the server knows is set by the
+  server,** and not left to the model through better wording. How many items
+  a choice holds is one: a small model then took all of them in 8 of 8 runs,
+  against 1 of 4 with the wording alone (A1).
 - **Missing data is said to be missing,** never returned as zero.
 - **A refusal says how to put the call right** (10 of 10, Q22c).
 - **Answer in text.** Some clients show the model only the structured copy

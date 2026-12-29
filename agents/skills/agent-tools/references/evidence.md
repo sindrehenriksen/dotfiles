@@ -58,7 +58,13 @@ client. One or two runs per model and task, so they show a direction only.
 | G3 | After "check each heading against the log" was added: 0 wrong and 4 misleading on two pages, about 115 claims |
 | G4 | Small model: figures right but for one, yet lists of quotes, repeated totals and one bar chart, in 3 of 3. Letters under 10 pixels came back although the text asked for readable ones. The middle and large models mostly found an idea and drew it |
 
-Inferred: a guide that asks for checked figures should ask for checked
+Measured on 29 December 2026 on a quiz tool, small model, made-up chats.
+
+| Tag | Result |
+|---|---|
+| A1 | "Quiz me on all of South America", which has twelve countries: the first text got them all in 0 of 4 runs and better wording for the count in 1 of 4. A default on the server (all when at most 15 are chosen, otherwise 10) got them in 8 of 8 |
+
+Inferred from G1 to G4: a guide that asks for checked figures should ask for checked
 headings too, and a measure ("as large as the captions") should do better
 than an adjective ("readable"). The second hasn't been tried.
 
