@@ -213,6 +213,8 @@ test('a session runs only where the desk shows its claude running; unknown befor
   assert.deepEqual(runs('keel', cards), { id: null, running: false });
   assert.deepEqual(runs('mast', cards), { id: null, running: false });
   assert.equal(runs('hull', []).running, null);
+  // A cloud session has a tab like any other.
+  assert.deepEqual(runs('jib', [{ id: 'c1', name: 'jib', kind: 'cloud', state: 'unknown' }]), { id: 'c1', running: true });
 });
 
 const card = (name, more = {}) => ({ id: name, name, kind: 'claude', state: 'idle', ...more });

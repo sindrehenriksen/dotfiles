@@ -28,10 +28,11 @@ export const args = (id, { mod = MOD, after: from } = {}) => ['-p', `/desk-cloud
 
 // `list`: the setting as it stands. `inFront`: whether a window is open and in
 // front, the only time anything is read; `every`: how often a session is read,
-// by its id; `clock`: the window's, written with what is kept. `tick` starts
+// by its id; `closed`: whether its terminal was closed, which leaves it unread;
+// `clock`: the window's, written with what is kept. `tick` starts
 // the read that is due, if none is under way, and gives its promise (else
 // null).
-export function cloudReader({ dir, list, inFront, log, every = () => EVERY_MS, clock = () => undefined, bin = 'claude', env = process.env, runMs = RUN_MS, now = Date.now }) {
+export function cloudReader({ dir, list, inFront, log, every = () => EVERY_MS, closed = () => false, clock = () => undefined, bin = 'claude', env = process.env, runMs = RUN_MS, now = Date.now }) {
   const cwd = path.join(dir, 'cloud');
   // The one file of before, which held the last messages.
   fs.rmSync(path.join(dir, 'cloud.json'), { force: true });
@@ -99,7 +100,7 @@ export function cloudReader({ dir, list, inFront, log, every = () => EVERY_MS, c
     record,
     tick() {
       if (running || ending.signal.aborted || !inFront()) return null;
-      const sessions = listed();
+      const sessions = listed().filter((s) => !closed(s.id));
       const next = due(sessions, Object.fromEntries(sessions.map((s) => [s.id, record(s.id)])), now(), every);
       if (!next) return null;
       running = true;

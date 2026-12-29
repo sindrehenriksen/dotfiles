@@ -236,10 +236,11 @@ export function source(r) {
 }
 
 // A session as the desk's cards know it, by its name: the terminal to stage,
-// and whether its claude runs there (null before the cards are read).
+// and whether its claude runs there, or for a cloud session its tab (null
+// before the cards are read).
 export function runs(name, cards) {
   if (!cards.length) return { id: null, running: null };
-  const named = cards.filter((c) => c.kind === 'claude' && c.name === name);
+  const named = cards.filter((c) => (c.kind === 'claude' || c.kind === 'cloud') && c.name === name);
   const up = named.find((c) => c.state !== 'gone' && c.state !== 'exited');
   const c = up ?? named[0];
   return { id: c?.id ?? null, running: !!up };

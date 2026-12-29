@@ -37,7 +37,7 @@ import * as configs from './lib/configs.mjs';
 import { placeAt } from './lib/desk.mjs';
 import * as tiles from './lib/tiles.mjs';
 import { cloudReader, viewFile } from './lib/cloud-read.mjs';
-import { sessionsOf, view as cloudView, EVERY_MS as CLOUD_EVERY_MS, SHOWN_EVERY_MS as CLOUD_SHOWN_MS } from './lib/cloud.mjs';
+import { sessionsOf, view as cloudView, EVERY_MS as CLOUD_EVERY_MS, SHOWN_EVERY_MS as CLOUD_SHOWN_MS, viewerStart, SETTLED_MS as CLOUD_SETTLED_MS } from './lib/cloud.mjs';
 import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
@@ -2073,6 +2073,7 @@ const cloud = cloudReader({
   list: () => cloudValue()?.value,
   inFront: () => windowUp() && !!lastWindow.focused,
   every: (id) => (largeTabs().includes(cloudTab(id)) ? CLOUD_SHOWN_MS : CLOUD_EVERY_MS),
+  closed: (id) => !!records[cloudTab(id)]?.closed,
   clock: () => lastWindow?.clock,
   bin: process.env.DESK_SURFACE_CLOUD_BIN || 'claude',
 });
@@ -2085,7 +2086,6 @@ process.on('exit', cloud.stop);
 // (restore).
 const cloudViewer = path.join(here, 'cloud-view.mjs');
 const cloudCode = JSON.stringify(update.code(here, 'viewer'));
-const CLOUD_AGAIN_MS = 3000;
 const cloudStarts = new Map();
 let cloudQueue = Promise.resolve();
 let cloudWaiting = false;
@@ -2121,9 +2121,11 @@ async function cloudTabs() {
       saveRecords();
     }
     const s = sessions.get(id);
+    if (s && !s.exited && Date.now() - cloudStarts.get(id)?.at >= CLOUD_SETTLED_MS) cloudStarts.delete(id);
     if (rec?.closed || (s && !s.exited && rec?.viewer === cloudCode)) continue;
-    if (Date.now() - (cloudStarts.get(id) ?? 0) < CLOUD_AGAIN_MS) continue;
-    cloudStarts.set(id, Date.now());
+    const start = viewerStart(cloudStarts.get(id), Date.now());
+    if (!start) continue;
+    cloudStarts.set(id, start);
     await startCloudTab(entry, id);
   }
 }

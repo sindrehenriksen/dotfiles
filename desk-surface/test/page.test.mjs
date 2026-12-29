@@ -1237,6 +1237,11 @@ test('cloud sessions: a tab each, last, with its dot and name on the line over t
   await l.until(`d.view === 'cards'`, 'no cards view');
   const head = `(() => { const x = document.querySelector('.card[data-place="7"]'); return [x.querySelector('.h b').innerText, x.querySelector('.h .dot')?.className, x.querySelector('.st').innerText, x.querySelector('.last').innerText.replace(/\\s+/g, ' ')]; })()`;
   assert.deepEqual((await l.drive({ js: head })).map(words), ['sails', 'dot works', 'working · T', 'last: Cutting the new jib.']);
+  // A file dropped on it would go nowhere, and is refused.
+  await l.drive({ js: `window.desk.drop({ place: 7, id: 'cloud-session_harbour-sails', data: '/pier/log ', files: 1, unread: 0, chars: 0 }), true` });
+  for (const end = Date.now() + 5000; !l.log().includes('"event":"drop"') && Date.now() < end; ) await sleep(50);
+  assert.match(l.log(), /"event":"drop"[^\n]*"refused":"read only"/);
+  assert.equal(await l.drive({ js: `!!document.querySelector('.dropped-mark')` }), false);
   // What is read more often goes by what is drawn large, and the clock it is
   // written in by the window's.
   assert.deepEqual([l.cloud.poll.shown, /^h(12|23)$/.test(l.cloud.poll.clock)], [['s1'], true]);

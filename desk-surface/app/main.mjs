@@ -1544,6 +1544,7 @@ ipcMain.on('drop', (_e, m) => {
   if (where !== id) return refuse('desk changed', 'the desk changed under the drop; drop again');
   const c = lastCards.find((x) => x.id === where);
   if (!c || c.state === 'gone' || !watched.has(where)) return refuse('not running', `${drawn(where)} is not running`);
+  if (c.kind === 'cloud') return refuse('read only', `${drawn(where)} is read only: write to it on claude.ai`);
   if (typeof data !== 'string' || !data) return refuse(unread ? 'no path' : 'nothing', unread ? `${unread > 1 ? 'those have' : 'that has'} no file path to type` : 'nothing to drop');
   log('drop', fields);
   send(where, data);

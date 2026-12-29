@@ -25,6 +25,15 @@ const PLAIN_MAX = 6000;
 const MARKER_MAX = 300;
 const NAME_MAX = 60;
 
+// When a tab's viewer may be started again: { at, wait } for a start at `now`,
+// `wait` being how long until the next may be, or null while `last` says wait.
+// The server forgets `last` once a viewer has run for SETTLED_MS.
+export const SETTLED_MS = 60000;
+export function viewerStart(last, now) {
+  if (last && now - last.at < last.wait) return null;
+  return { at: now, wait: last ? Math.min(last.wait * 2, 5 * 60000) : 3000 };
+}
+
 const ID = /^session_[A-Za-z0-9]+$/;
 export const linkOf = (id) => `https://claude.ai/code/${id}`;
 
@@ -126,20 +135,21 @@ function bounded(events) {
 // A session's record after a read at `now`: `answer` is { why } where it
 // failed, else { pages, fresh }, the pages' texts oldest first, `fresh` where
 // they start over from the newest and are not what follows the record's
-// `lastId`. A read with only events that are not shown, after a turn that had
-// ended, says the session has gone on since, so it is not known now: what was
-// known stays, and that is no failure.
+// `lastId`. After a turn that had ended, one read with only events that are
+// not shown (`hid`) leaves it idle; a second directly after it says the session
+// has gone on since, so it is not known now: what was known stays, and that is
+// no failure. A read with nothing new ends such a run.
 //
 // An event has `n`, its number, never reused, and `gen` goes up where the
 // events were not added to but replaced.
 export function after(record = {}, answer, now) {
-  const { failedAt, why, unseenAt, ...kept } = record;
+  const { failedAt, why, unseenAt, hid, ...kept } = record;
   const failed = (words) => ({ ...record, triedAt: now, failedAt: now, fails: (record.fails ?? 0) + 1, why: bare(words).slice(0, 200) });
   if (answer.why != null) return failed(answer.why);
   const pages = (answer.pages ?? []).map(parsePage);
   const got = pages.flatMap((p) => p.events);
   const newest = pages.at(-1);
-  const hidden = !!newest && !newest.events.length && newest.last != null;
+  const hidden = !got.length && newest?.last != null;
   let { events = [], n = 0, gen = 0, older = false } = kept;
   if (answer.fresh) {
     if (!got.length && !hidden) return failed('the answer had no events');
@@ -153,9 +163,9 @@ export function after(record = {}, answer, now) {
   events = bounded(events);
   if (events.length < all.length) older = true;
   const lastId = pages.findLast((p) => p.last)?.last ?? kept.lastId;
-  const next = { ...kept, events, n, gen, older, lastId, triedAt: now, fails: 0 };
+  const next = { ...kept, events, n, gen, older, lastId, triedAt: now, fails: 0, ...(hidden && { hid: true }) };
   const tail = events.at(-1);
-  if (hidden && (!tail || tail.who === 'turn ended')) return { ...next, unseenAt: now };
+  if (hidden && (!tail || (hid && tail.who === 'turn ended'))) return { ...next, unseenAt: now };
   if (!tail) return failed('the answer had no events');
   const claude = events.findLast((e) => e.who === 'Claude' && e.text);
   if (claude) {

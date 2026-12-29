@@ -5,8 +5,9 @@ import type { Register } from 'claude-code'
 // server (lib/cloud-read.mjs, which starts this). No model turn, and no other
 // call.
 //
-// With an event id, what came after it, FORWARD pages at most. Without one, or
-// where that is not enough to catch up, the newest page and the ones before it,
+// With an event id, what came after it, FORWARD pages at most. Without one,
+// where that is not enough to catch up, or where the id can no longer be read
+// from, the newest page and the ones before it,
 // BACK in all: `fresh`, which replaces what the server kept. A page holds what
 // there is room for, and its limit counts events that are not shown too, so it
 // can hold none and only say that there are more.
@@ -38,7 +39,14 @@ export const register: Register = on => {
       let behind = false
       if (from) {
         for (let at = from; pages.length < FORWARD;) {
-          const p = await page({ after_id: at })
+          let p
+          try {
+            p = await page({ after_id: at })
+          } catch (err) {
+            if (pages.length) throw err
+            behind = true
+            break
+          }
           pages.push(p.text)
           behind = p.more
           if (!p.more || !p.last) break

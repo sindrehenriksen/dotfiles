@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sessionsOf, parsePage, plain, after, due, view, stateWords, linkOf, EVERY_MS, STALE_MS, QUIET_MS, MAX_EVENTS } from '../lib/cloud.mjs';
+import { sessionsOf, parsePage, plain, after, due, view, stateWords, linkOf, viewerStart, EVERY_MS, STALE_MS, QUIET_MS, MAX_EVENTS } from '../lib/cloud.mjs';
 import { cloudReader, args, viewFile, NO_MODEL } from '../lib/cloud-read.mjs';
 import { view as lines, footer } from '../cloud-view.mjs';
 import { register } from '../cloud-mod/hooks/register.ts';
@@ -112,15 +112,24 @@ test('a failed read keeps what was known', () => {
   assert.deepEqual([back.failedAt, back.why, back.fails], [undefined, undefined, 0]);
 });
 
-test('a read with only unshown events after a turn\'s end says it is not known now', () => {
+test('after a turn\'s end, a second read in a row with only unshown events says it is not known now', () => {
   const t = 1e9;
   const first = after(undefined, fresh(ENDED), t);
-  const unseen = after(after(first, { why: 'down' }, t + 1), more(text(foot('x', 'y'))), t + 2);
-  assert.deepEqual([unseen.fails, unseen.failedAt, unseen.why, unseen.state, unseen.readAt, unseen.unseenAt, unseen.lastId], [0, undefined, undefined, 'idle', t, t + 2, 'y']);
-  assert.deepEqual(view(unseen, t + 2), { is: 'unseen', was: 'idle' });
+  const hidden = (r, now, id = 'y') => after(r, more(text(foot('x', id))), now);
+  // The first leaves it idle, as of its turn's end.
+  const once = hidden(first, t + 1);
+  assert.deepEqual([view(once, t + 1), once.lastAt, once.readAt, once.unseenAt], [{ is: 'idle' }, first.lastAt, t + 1, undefined]);
+  // A read with nothing new ends the run.
+  const quiet = after(once, more(text('[no messages on this page]')), t + 2);
+  assert.equal(hidden(quiet, t + 3).unseenAt, undefined);
+  // A failed one says nothing either way.
+  const unseen = hidden(after(once, { why: 'down' }, t + 2), t + 3);
+  assert.deepEqual([unseen.fails, unseen.failedAt, unseen.why, unseen.state, unseen.readAt, unseen.unseenAt, unseen.lastId], [0, undefined, undefined, 'idle', t + 1, t + 3, 'y']);
+  assert.deepEqual(view(unseen, t + 3), { is: 'unseen', was: 'idle' });
+  assert.equal(hidden(unseen, t + 4).unseenAt, t + 4);
   assert.deepEqual(view(after(undefined, fresh(text(foot('x', 'y', true))), t), t), { is: 'unseen' });
-  const back = after(unseen, more(text(...said('Claude', '09:00', 'x'), foot('z', 'z'))), t + 4);
-  assert.deepEqual([back.unseenAt, view(back, t + 4)], [undefined, { is: 'working' }]);
+  const back = after(unseen, more(text(...said('Claude', '09:00', 'x'), foot('z', 'z'))), t + 5);
+  assert.deepEqual([back.unseenAt, view(back, t + 5)], [undefined, { is: 'working' }]);
   // In the middle of a turn it is still that turn.
   const going = after(undefined, fresh(text(...said('Claude', '08:00', 'x'), foot('a', 'b'))), t);
   assert.equal(after(going, more(text(foot('c', 'd'))), t + 1).unseenAt, undefined);
@@ -189,6 +198,70 @@ test('the tab shows what was asked and said, tool calls on a quiet line each, an
   assert.ok(wrapped.some((l) => l.startsWith('    deep code')));
 });
 
+test('a tool line with a long unbroken argument is cut by columns, not at a space', () => {
+  const rec = after(undefined, fresh(text(...said('Claude calls Read', '08:00', `/pier/${'plank'.repeat(30)}`), ...said('Claude calls Bash', '08:01', '⚓'.repeat(40)), foot('a', 'b'))), 1);
+  const [read, anchors] = lines(rec, 'session_01Ab', 30, 1).map((l) => l.replace(/\x1b\[[0-9;]*m/g, ''));
+  assert.equal(read, `· Read: /pier/${'plank'.repeat(30)}`.slice(0, 29) + '…');
+  assert.equal(anchors, `· Bash: ${'⚓'.repeat(10)}…`);
+});
+
+// The viewer on a pretend terminal: its size and the clock are set from here.
+const PRETEND = `data:text/javascript,${encodeURIComponent(`
+  const size = { columns: 80, rows: 24 };
+  for (const k of Object.keys(size)) Object.defineProperty(process.stdout, k, { get: () => size[k] });
+  const real = Date.now;
+  let ahead = 0;
+  Date.now = () => real() + ahead;
+  process.on('message', (m) => {
+    Object.assign(size, m.size);
+    ahead = m.ahead ?? ahead;
+    if (m.size) process.stdout.emit('resize');
+  });
+`)}`;
+
+test('the viewer draws all anew for a change of width or of day, not for one of height', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-cloud-view-')), 'view.json');
+  const rec = after(undefined, fresh(ENDED), Date.now());
+  fs.writeFileSync(file, JSON.stringify({ version: 1, ...rec }));
+  const viewer = spawn(process.execPath, ['--import', PRETEND, fileURLToPath(new URL('../cloud-view.mjs', import.meta.url)), '--file', file, '--id', 'session_one'], { stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
+  t.after(() => viewer.kill());
+  let out = '';
+  viewer.stdout.on('data', (d) => (out += d));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const whole = async () => {
+    for (const end = Date.now() + 5000; !out.includes('\x1bc') && Date.now() < end; ) await wait(20);
+    return out.includes('\x1bc');
+  };
+  assert.ok(await whole(), 'nothing drawn');
+  out = '';
+  viewer.send({ size: { rows: 40 } });
+  await wait(1400);
+  assert.equal(out, '', 'redrawn for its height');
+  viewer.send({ size: { columns: 60 } });
+  assert.ok(await whole(), 'not redrawn for its width');
+  out = '';
+  viewer.send({ ahead: 24 * 3600000 });
+  assert.ok(await whole(), 'not redrawn for the day');
+  out = '';
+  await wait(1400);
+  assert.doesNotMatch(out, /\x1bc/, 'and only once');
+});
+
+test('a viewer that keeps ending at once is started again later each time, up to five minutes', () => {
+  let last;
+  let now = 0;
+  const gaps = [];
+  for (let i = 0; i < 10; i++) {
+    const from = now;
+    let next;
+    while (!(next = viewerStart(last, now))) now += 1000;
+    if (last) gaps.push((now - from) / 1000);
+    last = next;
+  }
+  assert.deepEqual(gaps, [3, 6, 12, 24, 48, 96, 192, 300, 300]);
+  assert.equal(viewerStart(undefined, now).wait, 3000);
+});
+
 test('the run names a model that does not exist, allows the one tool and reads on from the last id', () => {
   const a = args('session_01Ab');
   assert.equal(a[a.indexOf('--model') + 1], NO_MODEL);
@@ -249,6 +322,20 @@ test('read only while a window is in front, one run at a time, and again when du
   d.state.front = true;
   await d.reader.tick();
   assert.equal(d.ran().at(-1).args[1], '/desk-cloud session_one bbbb', 'from where it was');
+});
+
+test('a session whose tab is closed is not read, and one closed while its read runs keeps what was read', async (t) => {
+  const shut = new Set(['session_one']);
+  const d = desk(t, { sessions: 2, closed: (id) => shut.has(id) });
+  await d.reader.tick();
+  assert.equal(d.reader.tick(), null, 'the closed one is not due');
+  assert.deepEqual(d.ran().map((r) => r.args[1]), ['/desk-cloud session_two']);
+  shut.clear();
+  const reading = d.reader.tick();
+  shut.add('session_one');
+  await reading;
+  assert.equal(d.reader.record('session_one').events.length, 6);
+  assert.ok(fs.existsSync(viewFile(d.dir, 'session_one')));
 });
 
 test('the history is a file of each session\'s own, mode 600, for the tab and a restart; the log has no word of it', async (t) => {
@@ -388,6 +475,11 @@ test('the mod reads the newest page and back from it, and on from the last id', 
   const inside = { text: text('  [more pages · first x · last y]') };
   assert.deepEqual(await modRead({ newest: inside }), { pages: [inside.text], fresh: true, asked: ['newest'] });
   assert.deepEqual(await modRead({ newest: { isError: true, text: 'no' } }), { failed: 'no', asked: ['newest'] });
+  // An id that can no longer be read from: from the newest again.
+  const gone = { isError: true, text: 'no such event' };
+  assert.deepEqual(await modRead({ 'after x': gone, newest: b }, 'x'), { pages: [b.text], fresh: true, asked: ['after x', 'newest'] });
+  assert.deepEqual(await modRead({ 'after x': gone, newest: { isError: true, text: 'down' } }, 'x'), { failed: 'down', asked: ['after x', 'newest'] });
+  assert.deepEqual(await modRead({ 'after x': n, 'after n9': gone, newest: b }, 'x'), { failed: 'no such event', asked: ['after x', 'after n9'] });
 });
 
 // The server, on a state dir of its own, with the stand-in for `claude`.
@@ -499,6 +591,20 @@ test('each cloud session has a terminal of its own, read only while a window is 
   await s.until(async () => (await s.cloud()).some((x) => x.name === 'two'), 'no new tab');
   const all = await s.call({ op: 'cards', window: true, focused: false });
   assert.match(all.gone, /cloud session in settings\.json is left out.*broken/);
+});
+
+test('a closed cloud tab\'s session is not read, and brought back it is', async (t) => {
+  const s = await server(t, (dir) => [entry('one', dir), entry('two', dir)]);
+  await s.until(async () => (await s.cloud()).filter((x) => x.pid).length === 2, 'no tabs');
+  await s.call({ op: 'kill', id: 'cloud-session_one' });
+  await s.call({ op: 'window-hello', pid: process.pid });
+  const ran = () => (fs.existsSync(path.join(s.dir, 'ran')) ? fs.readFileSync(path.join(s.dir, 'ran'), 'utf8') : '');
+  const poll = () => s.cloud({ window: true, focused: true });
+  await s.until(async () => (await poll()).some((x) => x.state === 'idle'), 'never read');
+  for (let i = 0; i < 10; i++) await poll().then(() => new Promise((r) => setTimeout(r, 100)));
+  assert.doesNotMatch(ran(), /session_one/);
+  await s.call({ op: 'restore', ids: ['cloud-session_one'] });
+  await s.until(async () => (await poll(), /session_one/.test(ran())), 'not read once back');
 });
 
 test('a holder that went takes no cloud tab: they are there again, and no restore is offered for them', async (t) => {

@@ -41,7 +41,16 @@ function wrap(line, width) {
   return out;
 }
 
-const cut = (line, width) => (widthOf(line) <= width ? line : `${wrap(line, Math.max(1, width - 1))[0]}…`);
+// By columns, not at a space: a path or a command may have none for long.
+function cut(line, width) {
+  if (widthOf(line) <= width) return line;
+  let out = '';
+  for (const c of line) {
+    if (widthOf(out + c) >= width) break;
+    out += c;
+  }
+  return `${out.trimEnd()}…`;
+}
 
 // Times in the clock the window reads (lib/clock.mjs), with the day where it
 // is not today's.
@@ -102,29 +111,32 @@ function main() {
     const st = fs.statSync(opt.file, { throwIfNoEntry: false });
     return st ? `${st.ino}:${st.mtimeMs}:${st.size}` : '';
   };
-  // What is on screen: the history's generation, its newest event, and the
-  // footer with the rows it takes.
+  // What is on screen: the width and day it was drawn for, the history's
+  // generation, its newest event, and the footer with the rows it takes.
   let shown = null;
   let record;
   let stamped = null;
-  function draw(whole = false) {
+  function draw() {
     const cols = process.stdout.columns || 80;
     const now = Date.now();
     const foot = footer(record, opt.id, now);
     const footRows = foot.reduce((n, l) => n + rowsOf(l, cols), 0);
     const gen = record?.gen ?? 0;
     const last = record?.events?.at(-1)?.n ?? -1;
+    const day = new Date(now).toDateString();
     // Added to where only the end changed, so that what was scrolled to and
-    // selected stays.
-    const append = !whole && shown && shown.gen === gen && shown.footRows < (process.stdout.rows || 24) && !(shown.older !== !!record?.older);
-    if (append && last === shown.last && foot.join() === shown.foot) return;
+    // selected stays. Another width wraps it all anew, and another day puts
+    // dates on the times.
+    const same = shown && shown.cols === cols && shown.day === day && shown.gen === gen && shown.older === !!record?.older;
+    if (same && last === shown.last && foot.join() === shown.foot) return;
+    const append = same && shown.footRows < (process.stdout.rows || 24);
     const body = view(record, opt.id, cols, now, append ? shown.last : -1);
     // All of it anew goes on a reset terminal (which shows the cursor again):
     // erasing the screen and scrollback instead leaves xterm.js at the start
     // of one whose width just changed.
     const clear = append ? `${shown.footRows > 1 ? `\x1b[${shown.footRows - 1}A` : ''}\r\x1b[0J` : `\x1bc${HIDE}`;
     process.stdout.write(clear + [...body, ...foot].join('\r\n'));
-    shown = { gen, last, older: !!record?.older, foot: foot.join(), footRows };
+    shown = { cols, day, gen, last, older: !!record?.older, foot: foot.join(), footRows };
   }
   function look() {
     const s = stamp();
@@ -141,7 +153,7 @@ function main() {
   let resized = null;
   process.stdout.on('resize', () => {
     clearTimeout(resized);
-    resized = setTimeout(() => draw(true), 80);
+    resized = setTimeout(draw, 80);
   });
   look();
   setInterval(look, 1000);
