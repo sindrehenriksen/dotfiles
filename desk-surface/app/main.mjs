@@ -113,6 +113,14 @@ function logError(event, e, fields = {}) {
 }
 const ms = () => Math.round(process.uptime() * 1000);
 
+// Drawn as Ghostty draws beside it. By Chromium's own choice, Linux gets text
+// with coloured edges, and colours tagged in a way that has GNOME show the
+// dark ones lighter than they are (#1d2021 as #232526).
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('disable-lcd-text');
+  app.commandLine.appendSwitch('disable-features', 'WaylandWpColorManagerV1');
+}
+
 // One window per state dir: started again (the launcher, `cli.mjs window`),
 // it brings the open one forward instead, and hands it a session to stage.
 // A screenshot run is its own.
@@ -568,6 +576,7 @@ async function poll() {
   if (!server) return;
   const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen, compat: pageCompat });
   if (!r.ok) return;
+  if (ownFontSize() !== fontSize) sendLook();
   hidePrefix = readJson(path.join(dir, 'settings.json'))?.hideNamePrefix ?? null;
   if (JSON.stringify(hidePrefix) !== prefixSent) {
     prefixSent = JSON.stringify(hidePrefix);
@@ -1574,13 +1583,16 @@ function deviceClock() {
 // The stage's look, read from the Ghostty config each time the page loads
 // (lib/ghostty.mjs), with where it came from in the log, and the device's
 // clock beside it.
+let fontSize;
+const ownFontSize = () => Number(readJson(path.join(dir, 'settings.json'))?.fontSize) || undefined;
 function sendLook() {
+  fontSize = ownFontSize();
   let r;
   try {
-    r = ghostty.read({ dark: nativeTheme.shouldUseDarkColors });
+    r = ghostty.read({ dark: nativeTheme.shouldUseDarkColors, fontSize });
   } catch (e) {
     logError('look-failed', e);
-    r = { look: ghostty.look({}), files: [], missing: [], theme: null, themeFile: null };
+    r = { look: ghostty.look({}, null, { fontSize }), files: [], missing: [], theme: null, themeFile: null };
   }
   const clock = deviceClock();
   log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect, bell: r.look.bell, clock });

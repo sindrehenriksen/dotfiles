@@ -23,6 +23,10 @@ const electron = (() => {
 })();
 const skip = !electron && 'electron is not installed';
 
+// The terminals' text at 13 px on either system, which the sizes here are for.
+const linux = process.platform === 'linux';
+const POINTS = linux ? 9.75 : 13;
+
 const IDS = ['s1', 's2', 's3', 's4', 's5', 's6'];
 const READING_MS = 1600;
 const ROWS = [{ state: 'moving', title: 'Splice the halyard', topic: 'Sails' }];
@@ -86,7 +90,7 @@ async function opened(t, saved, entry, args, feed = { readings: [null], at: 0 },
   await new Promise((r) => server.listen(path.join(dir, 'server.sock'), r));
   fs.writeFileSync(path.join(dir, 'desk.json'), JSON.stringify({ v: 4, slots: IDS, stage: 's1', open: [], strip: false, ...saved }));
   const work = { written: new Date().toISOString(), rows };
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ overview: 'work.json' }));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ overview: 'work.json', fontSize: POINTS }));
   fs.writeFileSync(path.join(dir, 'work.json'), JSON.stringify(work));
   const child = spawn(electron, [entry, '--dir', dir, '--shot', path.join(dir, 'page.png'), '--size', '1512x949', ...args], { cwd: ROOT, stdio: 'ignore' });
   const closed = new Promise((r) => child.on('close', r));
@@ -1157,7 +1161,7 @@ test('Cmd + n from a search closes it, and what is typed is the message\'s', { s
 test('hideNamePrefix shortens the names drawn, and only those', { skip }, async (t) => {
   const messages = [{ ...MESSAGE, by: 'harbour-log' }];
   const l = await listOf(t, { messages, names: { s1: 'harbour-main', s2: 'harbour-log', s3: 'harbour-berths' } });
-  const settings = (hideNamePrefix) => fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', hideNamePrefix }));
+  const settings = (hideNamePrefix) => fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', fontSize: POINTS, hideNamePrefix }));
   const line = `[...document.querySelectorAll('#names .s .n')].slice(0, 3).map((x) => x.innerText).join()`;
   const reads = (names) => l.until(`${line} === '${names}'`, `the line does not read ${names}`);
   const text = (sel) => l.drive({ js: `document.querySelector('${sel}').textContent.replace(/\\s+/g, ' ')` });
@@ -1226,7 +1230,7 @@ const LIST_HEIGHT = `document.getElementById('topics-scroll').clientHeight`;
 
 test('cloud sessions: a row each at the panel\'s foot, saying no more than is known, at one height', { skip }, async (t) => {
   const l = await listOf(t);
-  fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', hideNamePrefix: 'harbour-' }));
+  fs.writeFileSync(path.join(l.dir, 'settings.json'), JSON.stringify({ overview: 'work.json', fontSize: POINTS, hideNamePrefix: 'harbour-' }));
   const block = () => l.drive({ js: `document.getElementById('topics-cloud').offsetHeight` });
   assert.equal(await block(), 0, 'none configured, no block');
   l.cloud.value = cloudRows();

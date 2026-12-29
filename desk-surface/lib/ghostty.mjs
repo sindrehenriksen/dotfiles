@@ -169,9 +169,19 @@ function pair(v) {
   return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
 }
 
+// The text's size in CSS px, from Ghostty's points: 72 to the inch on a Mac,
+// where a px is a point, and 96 on Linux. `own` is the desk's `fontSize`
+// setting, in points too. Without it the size is Ghostty's, less a point on
+// Linux, where Ghostty's 13 is 17 px and the desk has columns to fit.
+export function fontPx(points, own, platform = process.platform) {
+  const linux = platform === 'linux';
+  const pt = own > 0 ? own : linux ? points - 1 : points;
+  return linux ? (pt * 96) / 72 : pt;
+}
+
 // The look for the stage, from settings `load` read and the theme's own
 // settings (null when it was not found).
-export function look(state, themeState = null) {
+export function look(state, themeState = null, { fontSize, platform } = {}) {
   const features = state['font-feature'] ?? [];
   const css = featureSettings(features);
   const off = (tag) => new RegExp(`"${tag}" off`).test(css);
@@ -182,7 +192,7 @@ export function look(state, themeState = null) {
   const copy = state['copy-on-select'];
   return {
     fontFamily: state['font-family']?.length ? state['font-family'] : FALLBACK.fontFamily,
-    fontSize: size > 0 ? size : FALLBACK.fontSize,
+    fontSize: fontPx(size > 0 ? size : FALLBACK.fontSize, fontSize, platform),
     fontFeatureSettings: css || null,
     // Programming ligatures are calt in most fonts, liga in a few.
     ligatures: !(off('calt') && off('liga')),
@@ -231,8 +241,8 @@ export function memoryLimit({ env = process.env, platform = process.platform, re
 }
 
 // Everything above against this machine: the look, and what it came from
-// for the log.
-export function read({ env = process.env, dark = true, readFile = (f) => fs.readFileSync(f, 'utf8'), exists = fs.existsSync } = {}) {
+// for the log. `fontSize` is the desk's own setting.
+export function read({ env = process.env, dark = true, readFile = (f) => fs.readFileSync(f, 'utf8'), exists = fs.existsSync, fontSize, platform } = {}) {
   const where = { home: env.HOME, xdgConfig: env.XDG_CONFIG_HOME, resources: env.GHOSTTY_RESOURCES_DIR };
   const { state, used, missing } = load(configFiles(where), readFile);
   const theme = themeFile(state.theme, themeDirs(where), dark, exists);
@@ -246,5 +256,5 @@ export function read({ env = process.env, dark = true, readFile = (f) => fs.read
       themeState = null;
     }
   }
-  return { look: look(state, themeState), files: used, missing, theme: state.theme ?? null, themeFile: themeState ? theme : null };
+  return { look: look(state, themeState, { fontSize, platform }), files: used, missing, theme: state.theme ?? null, themeFile: themeState ? theme : null };
 }

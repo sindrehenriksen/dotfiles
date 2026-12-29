@@ -56,6 +56,8 @@ Built for Ubuntu with GNOME on Wayland, and the keyboard setup in `linux/`. `ins
 
 - Cmd is Super and Opt is Alt, and the window's own texts say so. `linux/xremap.yml` passes Super through to the window by its name, `desk-surface`, and `linux/gnome-shortcuts.sh` frees the chords GNOME would take, Super + a (its app grid) among them. For Super + o that takes effect at the next log-in, since GNOME's rotation lock keeps its old key until then.
 - Caps chords do nothing in the desk (`docs/keyboard.md`, "Parity"): pins and the topics' list are clicked. Super + click is GNOME's, to move a window, so Cmd + click opens no link; a plain click does in Claude Code.
+- Text is a point smaller than in Ghostty, 16 px for its 13 points; `fontSize` ("Settings") changes it.
+- Marked text is copied in nvim too, where nvim does the marking (`nvim/lua/desk/surface.lua`). A program can copy with OSC 52, as in Ghostty, but not read the clipboard.
 - A picture is pasted with Ctrl + v, which Claude Code reads itself. Cmd + v pastes text.
 - Super + q locks the screen. The window is closed by its button or Alt + F4.
 - Wayland lets no program place its own window: it opens at its last size in the middle of a screen, and the layout picker places it (`docs/window-layout.md`). `show`, and `window` from a shell, cannot bring it forward; the overview and the dock can.
@@ -86,6 +88,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 | `alerts` | none | alerts read from Slack ("Tiles") |
 | `overview` | none | the file the topics view shows ("The topics") |
 | `cloudSessions` | none | cloud sessions shown at the foot of the topics ("The topics") |
+| `fontSize` | Ghostty's, less one on Linux | the terminals' text size in points, as in Ghostty's `font-size`: `13`. The open window follows within seconds |
 | `signature` | none | the HTML file that goes under a mail ("Messages") |
 | `hideNamePrefix` | none | a start of session names that the window leaves off where it draws them: with `"harbour-"`, `harbour-main` reads `main`. The name itself stays whole everywhere else. Two open sessions that would read alike both show in full |
 
@@ -93,7 +96,7 @@ Out: while it still runs in the desk, read its `cwd`, `seat` and `sessionId` fro
 
 `<dir>/notes.json` names the notes in `file`; `$DESK_SURFACE_NOTES` goes first. A state dir's first start opens an editor on that file. From then on it is a terminal like any other.
 
-The font, colours, cursor, padding, copy-on-select, bell and scroll speed come from the Ghostty config, read each time the page loads (`lib/ghostty.mjs`). Ghostty's keybinds are not read. Times follow the Mac's own 12- or 24-hour clock, or GNOME's.
+The font, its size (unless `fontSize` is set), colours, cursor, padding, copy-on-select, bell and scroll speed come from the Ghostty config, read each time the page loads (`lib/ghostty.mjs`). Ghostty's keybinds are not read. Times follow the Mac's own 12- or 24-hour clock, or GNOME's.
 
 ## Keys
 
