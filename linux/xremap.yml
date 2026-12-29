@@ -111,11 +111,10 @@ keymap:
       # CapsLock-o (r) is Notes; see ../docs/keyboard.md for why it stays open.
 
   - name: Super as the app-command modifier
-    # Ghostty and the desk surface (each desk's window has a class that starts
-    # with this) are excluded because they bind super+
-    # natively, which avoids both a synthetic chord and a race on window
-    # detection. Everything else here cannot be told about Super and has to be
-    # translated.
+    # Ghostty and the desk surface (a second desk's window class only starts
+    # with this) are excluded because they bind super+ natively, which avoids
+    # both a synthetic chord and a race on window detection. Everything else
+    # here cannot be told about Super and has to be translated.
     application:
       not: [com.mitchellh.ghostty, /^desk-surface/]
     remap:
