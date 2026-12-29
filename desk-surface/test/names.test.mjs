@@ -51,3 +51,9 @@ test('a name that is not open is shortened too, unless it would read as an open 
 test('cli.mjs, the server, the holder and the hooks never shorten a name', () => {
   for (const entry of ['cli.mjs', 'server.mjs', 'holder.mjs', 'hook.mjs']) assert.ok(!closure(ROOT, [entry]).includes('lib/names.mjs'), entry);
 });
+
+test('a cloud session\'s name is shortened as a session\'s is, and counts among them', () => {
+  const s = shownNames([{ id: 'c', kind: 'cloud', name: 'harbour-main' }, session('harbour-log')], 'harbour-');
+  assert.equal(s.card({ id: 'c', kind: 'cloud', name: 'harbour-main' }), 'main');
+  assert.equal(shownNames([{ id: 'c', kind: 'cloud', name: 'harbour-main' }, session('main')], 'harbour-').card({ id: 'c', kind: 'cloud', name: 'harbour-main' }), 'harbour-main');
+});

@@ -36,7 +36,8 @@ import * as editors from './lib/editor.mjs';
 import * as configs from './lib/configs.mjs';
 import { placeAt } from './lib/desk.mjs';
 import * as tiles from './lib/tiles.mjs';
-import { cloudReader } from './lib/cloud-read.mjs';
+import { cloudReader, viewFile } from './lib/cloud-read.mjs';
+import { sessionsOf, view as cloudView, EVERY_MS as CLOUD_EVERY_MS, SHOWN_EVERY_MS as CLOUD_SHOWN_MS } from './lib/cloud.mjs';
 import * as heats from './lib/heat.mjs';
 import * as launches from './lib/launch.mjs';
 import * as update from './lib/update.mjs';
@@ -512,7 +513,7 @@ async function recipe(s, kind, params) {
   // A card never writes to the session on the stage or the one typed into
   // from its card: the owner may be typing there. Putting unsent text back
   // is not a card's write, and only goes into an empty box.
-  if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${s.kind === 'editor' ? 'editor' : 'shell'} is not a Claude Code session`, before };
+  if (s.kind !== 'claude') return { ok: false, refused: true, reason: `the ${{ editor: 'editor', cloud: 'cloud session\'s view' }[s.kind] ?? 'shell'} is not a Claude Code session`, before };
   const putsBack = kind === 'restore' || kind === 'attach';
   if (s.id === staged && !putsBack) {
     return { ok: false, refused: true, reason: 'on the stage', before };
@@ -777,6 +778,7 @@ const HOOK_NOW = { permission: (h) => `wants to use ${h?.tool ?? 'a tool'}`, cho
 // "last" comes from the transcript when there is one: the screen shows only
 // what has not scrolled off.
 async function cardOf(s) {
+  if (s.kind === 'cloud') return cloudCard(s);
   if (s.kind === 'editor') return editorCard(s);
   if (s.kind === 'shell') return shellCard(s);
   const screen = await readScreen(s);
@@ -826,6 +828,8 @@ function shortPath(p) {
 // a directory is looked up once; a terminal's directory changes seldom.
 const tops = new Map();
 function withFolder(c) {
+  // A cloud session's terminal is in the desk's own dir, which says nothing.
+  if (c.kind === 'cloud') return c;
   const rec = records[c.id];
   const file = c.kind === 'editor' ? rec?.editing?.file : null;
   const dir = file ? path.dirname(file) : (rec?.cwd ?? c.cwd ?? null);
@@ -839,6 +843,30 @@ function withFolder(c) {
 function withSeat(c) {
   const seat = c.kind === 'claude' ? records[c.id]?.seat : null;
   return seat ? { ...c, seat: tiles.seatName(path.basename(seat)) } : c;
+}
+
+// A cloud session's: what the last reads of it say (lib/cloud.mjs, view).
+function cloudCard(s) {
+  const rec = records[s.id];
+  const r = cloud.record(rec?.cloud) ?? {};
+  const { is } = cloudView(r, Date.now());
+  const { state: read, readAt, failedAt, unseenAt, lastAt } = r;
+  return {
+    ...sessionInfo(s),
+    kind: 'cloud',
+    name: rec?.name,
+    state: is === 'working' ? 'working' : is === 'idle' || is === 'quiet' ? 'idle' : 'unknown',
+    needsYou: false,
+    now: '',
+    last: null,
+    message: r.message ?? null,
+    tail: [],
+    detail: [],
+    unsent: '',
+    since: lastAt ?? null,
+    staged: s.id === staged,
+    cloud: { state: read, readAt, failedAt, unseenAt, lastAt },
+  };
 }
 
 // The directory a terminal's shell is in now, else the one last recorded.
@@ -1055,6 +1083,7 @@ async function tick() {
   let changed = false;
   ticks++;
   if (ticks % 5 === 0) changed = followSessionIds() || changed;
+  syncCloudTabs();
   try {
     checkLeft();
     if (ticks % 3 === 0) changed = (await checkEditors()) || changed;
@@ -1130,9 +1159,12 @@ async function checkEditors() {
   return changed;
 }
 
+// What runs in a launch's terminal.
+const kindOf = (launch) => (['shell', 'editor', 'cloud'].includes(launch.kind) ? launch.kind : 'claude');
+
 function startedRecord(id, launch, meta) {
   for (const [key, of] of claims) if (of === id) claims.delete(key);
-  const kind = launch.kind === 'shell' || launch.kind === 'editor' ? launch.kind : 'claude';
+  const kind = kindOf(launch);
   const sessionId = claude.sessionIdOf(launch.args || []);
   if (kind === 'claude' && !sessionId) return;
   const env = launch.env || process.env;
@@ -1198,7 +1230,7 @@ function exitReason(rec, exited) {
 // it may be running.
 async function spawnSession(launch) {
   let { args = [], env = process.env } = launch;
-  const isClaude = launch.kind !== 'shell' && launch.kind !== 'editor' && !!claude.sessionIdOf(args);
+  const isClaude = kindOf(launch) === 'claude' && !!claude.sessionIdOf(args);
   if (exiting && !restarting.has(launch.id)) throw new Error('the desk is stopping');
   const sid = isClaude ? claude.sessionIdOf(args) : null;
   const key = restore.keyOf(env.CLAUDE_CONFIG_DIR, sid);
@@ -1224,7 +1256,7 @@ async function spawnSession(launch) {
     throw new Error(r.error);
   }
   const s = await attach(launch.id);
-  s.kind = launch.kind === 'shell' || launch.kind === 'editor' ? launch.kind : 'claude';
+  s.kind = kindOf(launch);
   s.terminal = launches.isTerminal(launch);
   if (isClaude) s.startingAt = s.claudeAt = startingAt;
   log('session-start', { id: launch.id, kind: s.kind, pid: r.session.pid, how: args.includes('--resume') ? 'resume' : 'new' });
@@ -1258,6 +1290,14 @@ async function restoreOne(rec, { waitMs = 60000, onAsks = null, hold = false } =
   const out = { id: rec.id, unsent: text };
   const live = sessions.get(rec.id);
   if (live && !live.exited) return { ...out, skipped: 'running' };
+  // Closed by the owner and asked for again: its terminal is made as any is.
+  if (rec.kind === 'cloud') {
+    rec.closed = null;
+    saveRecords();
+    cloudStarts.delete(rec.id);
+    await syncCloudTabs();
+    return { ...out, how: 'shown again' };
+  }
   const wasClosed = rec.closed;
   // A session whose holder just went takes a few seconds to exit (started
   // through the shell, Claude Code outlives the shell the holder ran), so a
@@ -1804,8 +1844,8 @@ function adoptSession(rec, sid) {
 // state dir or absolute, an http(s) URL, or { command, everyMinutes (5) },
 // lib/tiles.mjs, sourceOf; none by default), dashboardEverySeconds (60),
 // alerts (the alerts tile from Slack, read by claude/desk-alerts, which says
-// what it takes; none by default), cloudSessions (the cloud sessions shown in
-// the topics view, lib/cloud.mjs; none by default), terminalImages (false; a session's
+// what it takes; none by default), cloudSessions (the cloud sessions with a
+// terminal each, lib/cloud.mjs, cloudValue; none by default), terminalImages (false; a session's
 // terminal has it from its start, lib/images.mjs) }. Read on each use, so
 // a change applies without a restart.
 function settings() {
@@ -1825,7 +1865,6 @@ function settings() {
     dashboardMs: Math.max(10, Number(s.dashboardEverySeconds) || 60) * 1000,
     alerts: Array.isArray(s.alerts?.channels) && s.alerts.channels.length ? s.alerts : null,
     alertsMs: Math.max(2, Number(s.alerts?.everyMinutes) || 10) * 60000,
-    cloudSessions: s.cloudSessions,
   };
 }
 
@@ -2012,17 +2051,111 @@ function readAlerts() {
   });
 }
 
+// `cloudSessions` as last read from a settings file that parses, as { value },
+// so that one half written takes no tab away; undefined until one has been.
+let cloudSet;
+function cloudValue() {
+  try {
+    cloudSet = { value: JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).cloudSessions };
+  } catch {}
+  return cloudSet;
+}
+
 // The cloud sessions' reads (lib/cloud-read.mjs): only while a window is open
 // and in front, looked at with each of its polls, so a read that is due when
-// it comes to the front starts then.
+// it comes to the front starts then. One whose tab is large, as the window
+// says, is read more often.
+const cloudTab = (id) => `cloud-${id}`;
+const largeTabs = () => lastWindow?.shown ?? [staged, typing];
 const cloud = cloudReader({
   dir,
   log,
-  list: () => settings().cloudSessions,
+  list: () => cloudValue()?.value,
   inFront: () => windowUp() && !!lastWindow.focused,
+  every: (id) => (largeTabs().includes(cloudTab(id)) ? CLOUD_SHOWN_MS : CLOUD_EVERY_MS),
+  clock: () => lastWindow?.clock,
   bin: process.env.DESK_SURFACE_CLOUD_BIN || 'claude',
 });
 process.on('exit', cloud.stop);
+
+// Each cloud session in the setting has a terminal showing it
+// (cloud-view.mjs): made where there is none, again where it ended or runs
+// code since changed, and gone, with what was kept, once its session leaves
+// the setting. One the owner closed stays closed, until asked for by id
+// (restore).
+const cloudViewer = path.join(here, 'cloud-view.mjs');
+const cloudCode = JSON.stringify(update.code(here, 'viewer'));
+const CLOUD_AGAIN_MS = 3000;
+const cloudStarts = new Map();
+let cloudQueue = Promise.resolve();
+let cloudWaiting = false;
+function syncCloudTabs() {
+  if (!cloudWaiting) {
+    cloudWaiting = true;
+    cloudQueue = cloudQueue.then(() => ((cloudWaiting = false), cloudTabs())).catch((e) => logError('cloud-tabs-error', e));
+  }
+  return cloudQueue;
+}
+
+async function cloudTabs() {
+  const set = cloudValue();
+  if (exiting || !set) return;
+  const { sessions: entries } = sessionsOf(set.value);
+  // Every id still named, however badly its entry reads: null, and nothing
+  // goes, where the setting is no list.
+  const named = set.value == null ? [] : Array.isArray(set.value) ? set.value.map((e) => e?.id) : null;
+  if (named) {
+    for (const rec of Object.values(records).filter((r) => r.kind === 'cloud' && !named.includes(r.cloud))) {
+      await endPty(rec.id);
+      delete records[rec.id];
+      saveRecords();
+      log('cloud-tab-gone', { id: rec.id });
+    }
+    cloud.prune(named.map((id) => ({ id })));
+  }
+  for (const entry of entries) {
+    const id = cloudTab(entry.id);
+    const rec = records[id];
+    if (rec && rec.name !== entry.name) {
+      rec.name = entry.name;
+      saveRecords();
+    }
+    const s = sessions.get(id);
+    if (rec?.closed || (s && !s.exited && rec?.viewer === cloudCode)) continue;
+    if (Date.now() - (cloudStarts.get(id) ?? 0) < CLOUD_AGAIN_MS) continue;
+    cloudStarts.set(id, Date.now());
+    await startCloudTab(entry, id);
+  }
+}
+
+async function startCloudTab({ id: session, name }, id) {
+  await endPty(id);
+  const was = records[id];
+  const size = { cols: was?.cols || 120, rows: was?.rows || 40 };
+  const args = [cloudViewer, '--file', viewFile(dir, session), '--id', session];
+  const launch = { id, kind: 'cloud', file: node, args, cwd: dir, env: { ...launches.baseEnv(), ...launches.config(dir).env }, ...size };
+  // Before the start, which reads its kind from here, and so that a close
+  // during it holds.
+  const rec = (records[id] = { id, kind: 'cloud', cloud: session, name, slot: was?.slot ?? null, cwd: dir, file: node, args, ...size, closed: was?.closed ?? null, viewer: cloudCode });
+  await spawnSession(launch);
+  if (rec.closed) await endPty(id);
+  saveRecords();
+}
+
+// Ends what runs in a terminal and takes it from the holder, where it has one.
+async function endPty(id, signal = 'SIGHUP') {
+  const s = sessions.get(id);
+  if (!s) return;
+  for (const with_ of [signal, 'SIGKILL']) {
+    if (s.exited) break;
+    const r = await h.request({ op: 'kill', id, signal: with_ });
+    if (!r.ok) throw new Error(r.error);
+    for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
+  }
+  if (!s.exited) throw new Error(`${id} did not end`);
+  await h.request({ op: 'forget', id });
+  sessions.delete(id);
+}
 
 // Why a session is worth restarting, as claude/session-stale.sh says
 // (a newer Claude Code, a changed login-shell file, another account), and
@@ -2722,9 +2855,14 @@ async function handle(sock, msg) {
       case 'cards': {
         // The window says with each poll whether it is focused and when it
         // was last used, for the automatic update.
-        if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null });
+        // `shown`: those drawn large, and `clock`, the hours it writes times in.
+        if (msg.window && lastWindow) Object.assign(lastWindow, { polledAt: Date.now(), focused: !!msg.focused, usedAt: msg.usedAt ?? lastWindow.usedAt ?? null, compat: msg.compat ?? null, shown: msg.shown ?? null, clock: msg.clock });
         if (msg.window) cloud.tick();
-        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && !r.closed && !isEnd(r.exited));
+        const gone = Object.values(records).filter((r) => !sessions.has(r.id) && restore.comesBack(r));
+        // A cloud session's terminal is made again at once: its place is kept.
+        const away = Object.values(records).filter((r) => r.kind === 'cloud' && !r.closed && !sessions.has(r.id));
+        const { problems } = sessionsOf(cloudValue()?.value);
+        const leftOut = msg.window && problems.length ? `${problems.length === 1 ? 'A cloud session in settings.json is' : `${problems.length} cloud sessions in settings.json are`} left out: ${problems.join(' · ')}` : null;
         const stopped = gone.map((rec) => ({ rec, ...goneState(rec) }));
         const live = (await Promise.all([...sessions.values()].map(cardOf))).map((c) => (coming.has(c.id) ? { ...c, back: 'coming', now: 'coming back' } : c));
         // Only the window is told that the keys are dead. The page draws it
@@ -2735,10 +2873,9 @@ async function handle(sock, msg) {
         if (msg.window && keysDown !== tileState.keys) tileState = { ...tileState, keys: keysDown, version: tileState.version + 1 };
         const goneText = comeback.goneLine([...stopped, ...[...coming.keys()].filter((id) => sessions.has(id)).map((id) => ({ rec: records[id], back: 'coming' }))]);
         return reply({
-          cards: [...live, ...stopped.map((x) => goneCard(x.rec, x))].map(withFolder).map(withSeat),
-          gone: [goneText, keysDown].filter(Boolean).join(' · ') || null,
+          cards: [...live, ...stopped.map((x) => goneCard(x.rec, x)), ...away.map((r) => goneCard(r, { back: 'coming' }))].map(withFolder).map(withSeat),
+          gone: [goneText, keysDown, leftOut].filter(Boolean).join(' · ') || null,
           account: keysDown ? null : account,
-          ...(msg.window ? { cloud: cloud.payload() } : {}),
           asks,
           ...(msg.tilesSeen !== tileState.version ? { tiles: tileState } : {}),
         });
@@ -2765,7 +2902,7 @@ async function handle(sock, msg) {
         // Every session in the restore file the holder does not run, or the
         // ids asked for. One the desk closed, or that exited while the
         // holder lived, comes back only when asked for by id.
-        const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter((r) => !r.closed && !isEnd(r.exited));
+        const want = msg.ids ? msg.ids.map((id) => records[id]).filter(Boolean) : Object.values(records).filter(restore.comesBack);
         const before = structuredClone(records);
         const results = await Promise.all(want.map((rec) => restoreShared(rec)));
         tell(results, before);
@@ -2849,15 +2986,7 @@ async function handle(sock, msg) {
         const s = sessions.get(msg.id);
         log('close', { id: msg.id, kind: s?.kind ?? rec.kind, running: !!s && !s.exited });
         if (!s) return reply({});
-        for (const signal of [msg.signal || 'SIGHUP', 'SIGKILL']) {
-          if (s.exited) break;
-          const r = await h.request({ op: 'kill', id: msg.id, signal });
-          if (!r.ok) throw new Error(r.error);
-          for (let i = 0; i < 20 && !s.exited; i++) await sleep(250);
-        }
-        if (!s.exited) throw new Error(`${msg.id} did not end`);
-        await h.request({ op: 'forget', id: msg.id });
-        sessions.delete(msg.id);
+        await endPty(msg.id, msg.signal);
         // Its start, when it was on its way, has made its record anew.
         if (records[msg.id] && !records[msg.id].closed) {
           records[msg.id].closed = Date.now();
@@ -2943,6 +3072,8 @@ for (const rec of Object.values(records)) {
 if (gone) saveRecords();
 writeAlive();
 setInterval(() => !exiting && writeAlive(), ALIVE_MS);
+// Before a window can ask, so that none of their places is lost.
+await syncCloudTabs();
 try {
   control = await listen(serverSock, (sock) => {
     sock.on('error', () => {});

@@ -1,16 +1,19 @@
 import type { Register } from 'claude-code'
 
-// `/desk-cloud <session id>`: lists the newest events of one cloud session and
-// writes them to $DESK_CLOUD_DIR/answer-<id>.json, for the desk's server
-// (lib/cloud-read.mjs, which starts this). No model turn, and no other call.
+// `/desk-cloud <session id> [<event id>]`: lists events of one cloud session
+// and writes the pages to $DESK_CLOUD_DIR/answer-<id>.json, for the desk's
+// server (lib/cloud-read.mjs, which starts this). No model turn, and no other
+// call.
 //
-// The limit counts events that are not shown too, so a page can hold none and
-// only say that there are more: it then reads further back, BACK times at most,
-// and after that answers `unseen`. A turn's end found further back says so
-// too: what came after it is not shown, so the session has gone on since.
-const BACK = 3
-const EVENT = /^\[[^\]]* \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC[^\]]*\]\s*$/
-const MORE = /^\[more pages · first (\S+) · /
+// With an event id, what came after it, FORWARD pages at most. Without one, or
+// where that is not enough to catch up, the newest page and the ones before it,
+// BACK in all: `fresh`, which replaces what the server kept. A page holds what
+// there is room for, and its limit counts events that are not shown too, so it
+// can hold none and only say that there are more.
+const LIMIT = 30
+const FORWARD = 8
+const BACK = 5
+const FOOT = /^\[(no )?more pages · first (\S+) · last (\S+)\]\s*$/m
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'desk-cloud', description: 'Read one cloud session' })
@@ -18,25 +21,38 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'desk-cloud' }, async ($, e) => {
-    const id = String((e as { args?: string }).args ?? '').trim()
+    const [id = '', from] = String((e as { args?: string }).args ?? '').trim().split(' ')
     const root = await $.env.get('DESK_CLOUD_DIR')
     if (!root || !/^session_[A-Za-z0-9]+$/.test(id)) return { text: 'desk-cloud: no such session' }
 
     let answer: Record<string, unknown>
     try {
-      // The newest page, or the one before event `before`.
-      const page = async (before?: string) => {
-        const r = await $.tool.call({ tool: 'mcp__claude-code-remote__list_events', session_id: id, limit: 30, ...(before ? { before_id: before } : {}) } as never) as { deny?: string; isError?: boolean; text?: string }
+      const page = async (cursor: Record<string, string> = {}) => {
+        const r = await $.tool.call({ tool: 'mcp__claude-code-remote__list_events', session_id: id, limit: LIMIT, ...cursor } as never) as { deny?: string; isError?: boolean; text?: string }
         if (r.deny != null || r.isError) throw new Error(String(r.deny ?? r.text ?? ''))
-        const lines = String(r.text ?? '').split('\n')
-        const more = lines.map(l => MORE.exec(l)?.[1]).find(Boolean)
-        const last = lines.filter(l => EVENT.test(l)).at(-1)
-        return { text: lines.join('\n'), last, more }
+        const text = String(r.text ?? '')
+        const [, none, first, last] = FOOT.exec(text) ?? []
+        return { text, first, last, more: first != null && !none }
       }
-      let at = await page()
-      let back = 0
-      for (; back < BACK && !at.last && at.more; back++) at = await page(at.more)
-      answer = back && (!at.last || at.last.startsWith('[turn ended ')) ? { unseen: true } : { text: at.text }
+      const pages: string[] = []
+      let behind = false
+      if (from) {
+        for (let at = from; pages.length < FORWARD;) {
+          const p = await page({ after_id: at })
+          pages.push(p.text)
+          behind = p.more
+          if (!p.more || !p.last) break
+          at = p.last
+        }
+      }
+      const fresh = !from || behind
+      if (fresh) {
+        pages.length = 0
+        let p = await page()
+        pages.push(p.text)
+        while (p.more && p.first && pages.length < BACK) pages.unshift((p = await page({ before_id: p.first })).text)
+      }
+      answer = { pages, fresh }
     } catch (err) {
       answer = { failed: String((err as Error)?.message ?? err) }
     }

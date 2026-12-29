@@ -10,8 +10,9 @@
 // A `prefix` that is not a string is as none.
 // No two open sessions come to read alike: two open ones that would both show in
 // full, and one that is not open does where it would read as an open one.
+const isSession = (c) => c?.kind === 'claude' || c?.kind === 'cloud';
 export function shownNames(cards, prefix) {
-  const open = cards.filter((c) => c.kind === 'claude').map((c) => c.name || c.id);
+  const open = cards.filter(isSession).map((c) => c.name || c.id);
   const short = (name) => (typeof prefix === 'string' && name.startsWith(prefix) && name.slice(prefix.length).trim() ? name.slice(prefix.length) : name);
   const shown = open.map(short);
   // A name put back in full can be what another is shortened to.
@@ -28,6 +29,6 @@ export function shownNames(cards, prefix) {
   const of = (name) => (typeof name !== 'string' ? name : (byName.get(name) ?? (taken.has(short(name)) ? name : short(name))));
   return {
     of,
-    card: (c, id = c?.id) => (c?.kind === 'claude' ? of(c.name || id) : c?.name || id),
+    card: (c, id = c?.id) => (isSession(c) ? of(c.name || id) : c?.name || id),
   };
 }

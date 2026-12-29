@@ -5,52 +5,57 @@
 // mod fails to load and "/desk-cloud" goes to the model as a prompt, the model
 // call fails.
 //
-// What was read is kept in <dir>/cloud.json, the last message with it, so a
-// restart shows it. The log never holds any of that.
+// What is kept of each session is a file of its own, <dir>/cloud/view-<id>.json,
+// which its terminal shows (cloud-view.mjs) and a restart starts from. The log
+// never holds any of it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { environment, run as headless } from './headless.mjs';
-import { sessionsOf, due, after } from './cloud.mjs';
+import { writeWhole } from './restore.mjs';
+import { sessionsOf, due, after, EVERY_MS } from './cloud.mjs';
 
 const MOD = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cloud-mod');
-// A run takes about 5 seconds.
+// A run takes about 5 seconds, a few pages more.
 const RUN_MS = 45000;
 export const NO_MODEL = 'desk-no-model';
 const TOOL = 'mcp__claude-code-remote__list_events';
+// An event id, as it goes into the command line.
+const EVENT_ID = /^[A-Za-z0-9_-]+$/;
 
-export const args = (id, mod = MOD) => ['-p', `/desk-cloud ${id}`, '--plugin-dir', mod, '--setting-sources', 'project', '--allowedTools', TOOL, '--permission-mode', 'dontAsk', '--no-session-persistence', '--model', NO_MODEL];
+export const viewFile = (dir, id) => path.join(dir, 'cloud', `view-${id}.json`);
+export const args = (id, { mod = MOD, after: from } = {}) => ['-p', `/desk-cloud ${id}${EVENT_ID.test(from ?? '') ? ` ${from}` : ''}`, '--plugin-dir', mod, '--setting-sources', 'project', '--allowedTools', TOOL, '--permission-mode', 'dontAsk', '--no-session-persistence', '--model', NO_MODEL];
 
 // `list`: the setting as it stands. `inFront`: whether a window is open and in
-// front, the only time anything is read. `tick` starts the read that is due,
-// if none is under way, and gives its promise (else null).
-export function cloudReader({ dir, list, inFront, log, bin = 'claude', env = process.env, runMs = RUN_MS, now = Date.now }) {
-  const file = path.join(dir, 'cloud.json');
+// front, the only time anything is read; `every`: how often a session is read,
+// by its id; `clock`: the window's, written with what is kept. `tick` starts
+// the read that is due, if none is under way, and gives its promise (else
+// null).
+export function cloudReader({ dir, list, inFront, log, every = () => EVERY_MS, clock = () => undefined, bin = 'claude', env = process.env, runMs = RUN_MS, now = Date.now }) {
   const cwd = path.join(dir, 'cloud');
-  let records = {};
-  try {
-    records = JSON.parse(fs.readFileSync(file, 'utf8')).sessions ?? {};
-  } catch {}
+  // The one file of before, which held the last messages.
+  fs.rmSync(path.join(dir, 'cloud.json'), { force: true });
+  const records = new Map();
   let running = false;
   // Aborted when the server ends: a run does not outlive it.
   const ending = new AbortController();
 
-  function save(sessions) {
-    records = Object.fromEntries(sessions.flatMap((s) => (records[s.id] ? [[s.id, records[s.id]]] : [])));
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, sessions: records }), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
-  }
-
-  function prune(sessions) {
-    if (Object.keys(records).every((id) => sessions.some((s) => s.id === id))) return;
-    try {
-      save(sessions);
-    } catch (e) {
-      log('cloud-read-failed', { error: e.code ?? e.name });
+  function record(id) {
+    if (!records.has(id)) {
+      try {
+        const { version, clock: _, ...kept } = JSON.parse(fs.readFileSync(viewFile(dir, id), 'utf8'));
+        records.set(id, kept);
+      } catch {}
     }
+    return records.get(id);
   }
 
-  // { text } or { unseen } of the answer, or { outcome, why }.
+  function save(id) {
+    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    writeWhole(viewFile(dir, id), JSON.stringify({ version: 1, clock: clock(), ...records.get(id) }));
+  }
+
+  // { pages, fresh } of the answer, or { outcome, why }.
   async function ask({ id, configDir }) {
     // Named for its session, so a run left from before answers for no other.
     const answer = path.join(cwd, `answer-${id}.json`);
@@ -58,7 +63,7 @@ export function cloudReader({ dir, list, inFront, log, bin = 'claude', env = pro
     if (!fs.existsSync(configDir)) return { outcome: 'no-config-dir', why: `there is no ${configDir}` };
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     fs.rmSync(answer, { force: true });
-    const ran = await headless(bin, args(id), { cwd, env: environment(path.resolve(configDir), env, { DESK_CLOUD_DIR: cwd }), runMs, signal: ending.signal });
+    const ran = await headless(bin, args(id, { after: record(id)?.lastId }), { cwd, env: environment(path.resolve(configDir), env, { DESK_CLOUD_DIR: cwd }), runMs, signal: ending.signal });
     let got = null;
     try {
       got = JSON.parse(fs.readFileSync(answer, 'utf8'));
@@ -68,10 +73,10 @@ export function cloudReader({ dir, list, inFront, log, bin = 'claude', env = pro
     if (!got && ran.timedOut) return { outcome: 'timeout', why: `no answer in ${Math.round(runMs / 1000)} s` };
     if (!got) return { outcome: 'no-answer', why: 'Claude Code ended without an answer' };
     if (typeof got.failed === 'string') return { outcome: 'refused', why: got.failed || 'the call failed' };
-    return got.unseen ? { outcome: 'unseen', unseen: true } : { text: got.text };
+    return { pages: got.pages, fresh: !!got.fresh };
   }
 
-  async function read(session, sessions) {
+  async function read(session, listed) {
     const t0 = now();
     let got;
     try {
@@ -80,30 +85,34 @@ export function cloudReader({ dir, list, inFront, log, bin = 'claude', env = pro
       got = { outcome: 'no-start', why: `the read could not be run (${e.code ?? e.name})` };
     }
     if (ending.signal.aborted) return;
-    records[session.id] = { ...after(records[session.id], got, now()), configDir: session.configDir };
-    const outcome = got.outcome ?? (records[session.id].fails ? 'no-events' : 'ok');
-    log('cloud-read', { id: session.id, ms: now() - t0, outcome, state: outcome === 'ok' ? records[session.id].state : undefined });
-    save(sessions);
+    const next = { ...after(record(session.id), got, now()), configDir: session.configDir };
+    // One that left the setting while it was read has nothing kept.
+    if (!listed().some((s) => s.id === session.id)) return;
+    records.set(session.id, next);
+    const outcome = got.outcome ?? (next.fails ? 'no-events' : next.unseenAt ? 'unseen' : 'ok');
+    log('cloud-read', { id: session.id, ms: now() - t0, outcome, state: outcome === 'ok' ? next.state : undefined, events: next.events?.length, fresh: got.fresh || undefined });
+    save(session.id);
   }
 
+  const listed = () => sessionsOf(list()).sessions;
   return {
+    record,
     tick() {
       if (running || ending.signal.aborted || !inFront()) return null;
-      const { sessions } = sessionsOf(list());
-      const next = due(sessions, records, now());
+      const sessions = listed();
+      const next = due(sessions, Object.fromEntries(sessions.map((s) => [s.id, record(s.id)])), now(), every);
       if (!next) return null;
       running = true;
-      return read(next, sessions)
+      return read(next, listed)
         .catch((e) => log('cloud-read-failed', { error: e.code ?? e.name }))
         .finally(() => (running = false));
     },
     stop: () => ending.abort(),
-    // What the window draws, or null with nothing configured.
-    payload() {
-      const { sessions, problems } = sessionsOf(list());
-      prune(sessions);
-      if (!sessions.length && !problems.length) return null;
-      return { rows: sessions.map(({ id, name }) => ({ ...records[id], id, name })), problems };
+    // Drops what is kept of every session not among `sessions`.
+    prune(sessions) {
+      const keep = new Set(sessions.map((s) => `view-${s.id}.json`));
+      for (const f of fs.existsSync(cwd) ? fs.readdirSync(cwd) : []) if (f.startsWith('view-') && !keep.has(f)) fs.rmSync(path.join(cwd, f), { force: true });
+      for (const id of records.keys()) if (!keep.has(`view-${id}.json`)) records.delete(id);
     },
   };
 }

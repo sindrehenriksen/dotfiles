@@ -1097,12 +1097,23 @@ function esc(s) {
 
 // In the device's 12- or 24-hour clock, as the main process reads it (lib/clock.mjs).
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: look?.hourCycle });
-const LABEL = { idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
+const LABEL = { unknown: 'not known', idle: 'done', working: 'working', permission: 'asking you', choice: 'asking you', other: 'other', exited: 'stopped', editing: 'editing', asking: 'asking you', starting: 'starting again', shell: 'shell' };
 // A stopped terminal says instead where it is on its way back (server.mjs,
 // goneState); one spawned and not yet ready says that it is coming.
 const BACK = { waiting: 'waiting to come back', coming: 'coming back', stopped: 'stopped', failed: 'not back' };
 const onItsWay = (c) => c?.back === 'waiting' || c?.back === 'coming';
-const stateLabel = (c) => (c.back === 'elsewhere' ? `running ${c.host ? `in ${c.host}` : 'outside the desk'}` : (BACK[c.back] ?? LABEL[c.state] ?? c.state));
+const stateLabel = (c) => (c.back === 'elsewhere' ? `running ${c.host ? `in ${c.host}` : 'outside the desk'}` : (BACK[c.back] ?? (c.cloud && cloudWords(c.cloud)) ?? LABEL[c.state] ?? c.state));
+
+// A cloud session's state in words, with when (lib/cloud.mjs, stateWords).
+let cloudLib = null;
+import('../lib/cloud.mjs')
+  .then((m) => ((cloudLib = m), draw()))
+  .catch((e) => ($('status').textContent = `cloud: ${e.message}`));
+function cloudWords(r) {
+  const now = Date.now();
+  const at = (t) => (new Date(t).toDateString() === new Date(now).toDateString() ? hhmm(t) : `${new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} ${hhmm(t)}`);
+  return cloudLib?.stateWords(r, now, at);
+}
 
 // What was dropped into a card's session while it was not typed into: said
 // on its card until it is typed into or staged (lib/desk.mjs, unmark).
@@ -1400,8 +1411,10 @@ import('../lib/desk.mjs')
 const isOpen = (id) => (deskLib ? deskLib.isOpen(d, id) : id === d.typing || d.open.includes(id));
 
 // A session's warmth, marked by a dot (style.css, .heat): with `words`, as
-// the stage's head says it, else what its tip says on hover.
+// the stage's head says it, else what its tip says on hover. A cloud
+// session, which has none, has its state's dot instead (topics.css, .dot).
 function heatMark(c, words = false) {
+  if (c?.kind === 'cloud') return `<i class="dot${{ working: ' works', idle: '' }[c.state] ?? ' unknown'}" data-tip="${esc(stateLabel(c))}"></i>`;
   if (c?.kind !== 'claude' || !c.heat) return '';
   const until = c.warmUntil ? hhmm(c.warmUntil) : null;
   const say = c.heat === 'running' ? (c.heatWhy ? `running: ${c.heatWhy}` : 'running') : c.heat === 'warm' ? `warm${until ? ` until ${until}` : ''}` : 'cold';
@@ -1515,7 +1528,7 @@ const tipMoved = new MutationObserver(() => {
   if (!tipFor || tipFor.isConnected) return;
   tip(pointer && tipAt(document.elementFromPoint(pointer.x, pointer.y)), $('tip').hidden ? {} : { wait: false });
 });
-for (const id of ['places', 'stage-head', 'line', 'tiles', 'topics-cloud']) tipMoved.observe($(id), { childList: true, subtree: true });
+for (const id of ['places', 'stage-head', 'line', 'tiles']) tipMoved.observe($(id), { childList: true, subtree: true });
 
 // The cards are polled every 700 ms; a draw that changes nothing leaves the
 // page alone, so nothing repaints and no animation restarts.
@@ -1664,8 +1677,11 @@ function draw() {
   // view, which has one per place.
   const beside = inTopics() ? (deskLib?.panelCards(d) ?? []) : null;
   document.querySelector('main').classList.toggle('beside', !!beside?.length);
+  // A cloud session's dot comes before its name, as on the line over the
+  // topics; a warmth and its words come after the state.
+  const cloudDot = staged?.kind === 'cloud' ? heatMark(staged) : '';
   const head = staged
-    ? `<span class="sl">${esc(n)}</span><b>${bellMark(d.stage)}${esc(names.card(staged))}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
+    ? `<span class="sl">${esc(n)}</span>${cloudDot}<b>${bellMark(d.stage)}${esc(names.card(staged))}</b>${folderMark(staged, 2)}${seatMark(staged, 3)}<span data-drop="5">${esc(stateLabel(staged))}</span>${cloudDot ? '' : heatMark(staged, true)}${hint ? `<span class="dim" data-drop="1" title="${esc(hint[1])}">${esc(hint[0])}</span>` : ''}`
     : '<span>nothing on the stage</span>';
   // The topics count these; the cards have only this.
   const n2 = beside ? 0 : (openMessage?.toSend() ?? 0);
@@ -1695,7 +1711,8 @@ function draw() {
     if (!c) return item(`<div class="h"><span class="sl">${place}</span><b>${esc(id)}</b></div>`);
     const name = esc(names.card(c));
     const kept = c.unrestored ? `<div class="t kept"><span class="k">not put back:</span> ${esc(c.unrestored)}</div>` : '';
-    const since = c.since ? ` since ${hhmm(c.since)}` : '';
+    // A cloud session's words say when.
+    const since = c.since && c.kind !== 'cloud' ? ` since ${hhmm(c.since)}` : '';
     if (id === d.stage) {
       cls.push('staged');
       // A move takes the terminal typed in: the staged one only when no
@@ -1740,7 +1757,8 @@ function draw() {
       : c.stale
         ? `<div class="t dim" title="${esc(c.stale.join('\n'))}">restart ${esc(staleShort(c.stale[0]))}${c.stale.length > 1 ? ` (+${c.stale.length - 1})` : ''}</div>`
         : '';
-    const st = `${second ? 'second stage · ' : ''}${typing ? 'typing here' : stateLabel(c)}`;
+    // Nothing typed into a cloud session's goes anywhere.
+    const st = `${second ? 'second stage · ' : ''}${typing && c.kind !== 'cloud' ? 'typing here' : stateLabel(c)}`;
     const fold = foldMark(place, open, chosen, typing, second);
     // A stopped one has no screen, and says why and that a click brings it back.
     const now = c.state === 'gone' ? `<div class="t now"><span class="k">now:</span> ${esc(c.now)}</div>` : '';

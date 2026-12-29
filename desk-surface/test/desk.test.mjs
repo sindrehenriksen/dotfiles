@@ -4,6 +4,14 @@ import { empty, place, focus, step, cardsInOrder,swap, remember, heir, move, tog
 
 const desk = (ids, stage) => ({ ...place(empty(), ids), ...(stage ? { stage } : {}) });
 
+test('a terminal that goes last takes no place another has left', () => {
+  let d = place(empty(), ['a', 'b', 'c']);
+  d = place(d, ['a', 'c', 'x', 'y'], [], ['x']);
+  assert.deepEqual(d.slots, ['a', 'y', 'c', 'x']);
+  assert.equal(d.stage, 'a');
+  assert.deepEqual(place(d, ['a', 'y', 'c', 'x'], [], ['x']).slots, d.slots);
+});
+
 test('sessions take places in order, and the first goes on the stage', () => {
   const d = place(empty(), ['a', 'b', 'c']);
   assert.deepEqual(d.slots, ['a', 'b', 'c']);

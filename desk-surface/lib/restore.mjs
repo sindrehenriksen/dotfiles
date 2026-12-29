@@ -27,6 +27,8 @@
 //                       only for what it dropped
 //       kind            'claude'; 'shell' for a plain shell (no
 //                       session id; comes back in `cwd`, kept current);
+//                       'cloud' for a cloud session's view (cloud, the
+//                       session's id, server.mjs, cloudTabs);
 //                       'editor' for vim or nvim on a file in its shell
 //       editing         an editor's { cmd, file }: what comes back, in a
 //                       shell in `cwd` (lib/editor.mjs)
@@ -100,8 +102,9 @@ export const nameOf = (rec) => rec?.name || (rec?.kind === 'shell' ? 'shell' : r
 export const isEnd = (exited) => !!exited && exited.exitCode === 0 && !exited.signal;
 
 // Whether `restore` brings a record back unasked: not closed from the desk
-// and not ended in the session.
-export const comesBack = (rec) => !rec.closed && !isEnd(rec.exited);
+// and not ended in the session. A cloud session's terminal is none of these:
+// the server makes it from the setting.
+export const comesBack = (rec) => !rec.closed && !isEnd(rec.exited) && rec.kind !== 'cloud';
 
 // Where the desk has a Claude Code session, by Claude Code's session id:
 // { id, state } with the desk id and 'running' (its id is in `running`, the
@@ -155,7 +158,8 @@ export function account(results, records) {
       notBack.push(`${name} (${r.refused || r.error})`);
       continue;
     }
-    const where = rec.slot != null ? `in ${rec.slot}` : 'in no place';
+    // A cloud session's terminal has no place until the window gives it one.
+    const where = rec.kind === 'cloud' ? 'shown again' : rec.slot != null ? `in ${rec.slot}` : 'in no place';
     const dir = rec.kind === 'shell' && rec.cwd ? ` (${path.basename(rec.cwd)})` : '';
     const asks = r.asks ? ` (asks: ${r.asks})` : '';
     back.push(`${name} ${where}${dir}${r.restored === true ? ' (text put back)' : ''}${asks}`);

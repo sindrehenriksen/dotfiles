@@ -37,12 +37,15 @@ export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const ENTRIES = {
   holder: ['holder.mjs'],
-  server: ['server.mjs'],
+  server: ['server.mjs', 'cloud-view.mjs'],
+  // What a cloud session's terminal runs, which the server starts again where
+  // it has changed.
+  viewer: ['cloud-view.mjs'],
   window: ['app/main.mjs', 'app/preload.cjs'],
   page: ['app/index.html', 'lib/layout.mjs', 'lib/chart.mjs', 'app/renderer.js', 'app/style.css', 'lib/input.mjs', 'lib/images.mjs', 'lib/desk.mjs', 'lib/compat.mjs', 'app/topics.js', 'app/topics.css', 'lib/overview.mjs', 'lib/topics.mjs', 'app/messages.js', 'app/messages.css', 'lib/messages.mjs', 'lib/names.mjs', 'lib/cloud.mjs'],
 };
 // The packages each part loads, by the version the lockfile pins.
-const PACKAGES = { holder: ['node-pty'], server: ['@xterm/headless', '@xterm/addon-unicode-graphemes'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search', '@xterm/addon-unicode-graphemes'] };
+const PACKAGES = { holder: ['node-pty'], viewer: [], server: ['@xterm/headless', '@xterm/addon-unicode-graphemes'], window: ['electron'], page: ['@xterm/xterm', '@xterm/addon-ligatures', '@xterm/addon-web-links', '@xterm/addon-search', '@xterm/addon-unicode-graphemes'] };
 
 const IMPORT = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s+['"](\.{1,2}\/[^'"]+)['"]/g;
 

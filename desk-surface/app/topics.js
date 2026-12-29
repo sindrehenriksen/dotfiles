@@ -11,16 +11,14 @@
   let lib = null;
   let says = null;
   let file = null;
-  let cloud = null;
-  let cloudData = null;
   // What is open, by its key: a topic, showing every part, and a row for the
   // owner, in place. A row of the open topic opens within it.
   let openKey = null;
   let openRow = null;
   const OPEN_TOPIC = '.row.here, .qtopic.here';
 
-  Promise.all([import('../lib/overview.mjs'), import('../lib/topics.mjs'), import('../lib/cloud.mjs')])
-    .then(([a, b, c]) => ((lib = a), (says = b), (cloud = c), drawView()))
+  Promise.all([import('../lib/overview.mjs'), import('../lib/topics.mjs')])
+    .then(([a, b]) => ((lib = a), (says = b), drawView()))
     .catch((e) => ($('status').textContent = `topics: ${e.message}`));
 
   window.desk.on('topics', (m) => {
@@ -29,10 +27,6 @@
     if (openMessage) window.orderMessages();
   });
 
-  window.desk.on('cloud', (m) => {
-    cloudData = m;
-    drawView();
-  });
 
   const svg = (body) => `<svg viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`;
   const stroke = (path, width = 1.4) => svg(`<path d="${path}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`);
@@ -59,15 +53,14 @@
     drawLine();
     drawBars();
     drawPanel(false);
-    drawCloud();
     drawList();
   }
   window.drawTopics = drawView;
 
   // The sessions: each its number and name, a dot filled while it works and
   // hollow at its prompt, a question mark while it asks.
-  const STATE_WORDS = { asks: 'asks you', works: 'working', prompt: 'at its prompt', stopped: 'stopped' };
-  const DOT = { asks: '<span class="q" aria-hidden="true">?</span>', works: '<i class="dot works" aria-hidden="true"></i>', prompt: '<i class="dot" aria-hidden="true"></i>', stopped: '<i class="dot stopped" aria-hidden="true"></i>' };
+  const STATE_WORDS = { asks: 'asks you', works: 'working', prompt: 'at its prompt', stopped: 'stopped', unknown: 'not known' };
+  const DOT = { asks: '<span class="q" aria-hidden="true">?</span>', works: '<i class="dot works" aria-hidden="true"></i>', prompt: '<i class="dot" aria-hidden="true"></i>', stopped: '<i class="dot stopped" aria-hidden="true"></i>', unknown: '<i class="dot unknown" aria-hidden="true"></i>' };
   const SHORT_NAME = 5;
   // Places past the tenth have no key.
   const keyOf = (place) => (place <= 9 ? `Ctrl + ${place}` : null);
@@ -563,37 +556,6 @@
     });
   }
 
-  // The cloud sessions, a block of one height for their number at the foot of
-  // the panel (lib/cloud.mjs says what a row may claim). A row's words stand
-  // where they are, so it is drawn anew under the pointer too.
-  const CLOUD_WORDS = { working: 'working', idle: 'idle' };
-  const CLOUD_WAS = { working: 'was working', idle: 'was idle', quiet: 'had no news' };
-  function cloudRow(r, now) {
-    const { is, was } = cloud.view(r, now);
-    const at = (t) => (new Date(t).toDateString() === new Date(now).toDateString() ? hhmm(t) : `${lib.dateWords(t)} ${hhmm(t)}`);
-    const state = {
-      unread: () => 'not read yet',
-      failed: () => 'could not be read',
-      old: () => `not read since ${at(r.readAt)} · ${CLOUD_WAS[was]}`,
-      quiet: () => `no news since ${at(r.lastAt)}`,
-      unseen: () => (r.readAt ? `not known now · ${CLOUD_WAS[was]} at ${at(r.readAt)}` : 'not known now'),
-    }[is]?.() ?? `${CLOUD_WORDS[is]} · ${at(r.lastAt)}`;
-    const dot = is === 'working' ? ' works' : is === 'idle' || is === 'quiet' ? '' : ' unknown';
-    const said = r.message ?? (is === 'failed' ? r.why : '');
-    const tip = [r.message && `${at(r.messageAt)}\n${r.message}`, r.failedAt && `The last read failed at ${at(r.failedAt)}: ${r.why}`, r.unseenAt && `At ${at(r.unseenAt)} the newest events held nothing the desk is shown`, 'Click opens it on claude.ai'].filter(Boolean).join('\n\n');
-    const name = names.of(r.name);
-    return `<button class="what cloud${is === 'old' || is === 'unseen' || is === 'failed' ? ' unsure' : ''}" data-key="cloud ${esc(r.id)}" data-cloud="${esc(name)}" data-link="${esc(cloud.linkOf(r.id))}" data-tip="${esc(tip)}"><span class="cloud-head"><i class="dot${dot}" aria-hidden="true"></i><span class="cloud-name">${esc(name)}</span><span class="cloud-state">${esc(state)}</span></span><span class="cloud-said">${esc((said ?? '').replace(/\s+/g, ' ')) || '&nbsp;'}</span></button>`;
-  }
-  function drawCloud() {
-    const { rows = [], problems = [] } = cloudData ?? {};
-    const now = Date.now();
-    const skipped = problems.length ? `<div class="cloud-skipped" data-tip="${esc(problems.join('\n'))}">${problems.length === 1 ? 'A cloud session in settings.json is' : `${problems.length} cloud sessions in settings.json are`} left out</div>` : '';
-    const inside = `${rows.map((r) => cloudRow(r, now)).join('')}${skipped}`;
-    if (!put('topics-cloud', inside && `<div class="cloud-label">Cloud</div>${inside}`)) return;
-    if (d.list) putMark();
-    countMore();
-  }
-
   // The list's own keys (main.mjs, listKey), while it has the typing: a mark
   // goes over what it shows, in the order it is read, and Enter does what a
   // click on the marked one does. A new kind of row joins by being a button
@@ -659,8 +621,6 @@
   // what a comment says of it besides (lib/topics.mjs, reference).
   function about(el) {
     if (el.dataset.id) return { title: cards.get(el.dataset.id)?.name || el.dataset.id, asks: says.asked(cards.get(el.dataset.id) ?? {}).words, sessions: [el.dataset.id] };
-    // Its name alone: what it last said is another session's words.
-    if (el.dataset.cloud) return { title: el.dataset.cloud, link: el.dataset.link, sessions: [] };
     const here = (parts) => [...new Set(parts.map((r) => r.session && lib.runs(r.session, [...cards.values()]).id).filter((id) => id && d.slots.includes(id)))];
     const parts = (t) => [...t.yours, ...t.rest];
     // An open row's line for its link is about the row.

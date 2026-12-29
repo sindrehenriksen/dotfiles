@@ -17,6 +17,8 @@ test('a session works, is at its prompt, asks or has stopped; a shell has no suc
   assert.equal(sessionState({ kind: 'shell', state: 'shell' }, now), null);
   assert.equal(sessionState({ kind: 'editor', state: 'asking', needsYou: true }, now), 'asks');
   assert.equal(sessionState(undefined, now), null);
+  const cloud = (state) => sessionState({ kind: 'cloud', state, since: now }, now);
+  assert.deepEqual(['working', 'idle', 'unknown'].map(cloud), ['works', 'prompt', 'unknown']);
 });
 
 test('a short pause between turns does not show as the prompt', () => {
@@ -177,6 +179,7 @@ test('only a Claude Code session that asks nothing takes a comment', () => {
   assert.match(noComment(undefined), /nothing is on the stage/);
   assert.match(noComment({ id: 'x', kind: 'shell' }), /x is not a Claude Code session/);
   assert.match(noComment({ id: 'x', kind: 'editor', name: 'notes' }), /notes is not a Claude Code session/);
+  assert.match(noComment({ id: 'x', kind: 'cloud', name: 'sails' }), /sails is a cloud session/);
   assert.match(noComment(card({ state: 'gone' })), /stopped/);
   assert.match(noComment(card({ state: 'permission', needsYou: true })), /asks you something/);
 });

@@ -302,8 +302,6 @@ let lastCards = [];
 // poll, and what the page was last told of it.
 let hidePrefix = null;
 let prefixSent;
-// The cloud sessions' rows as last told the page.
-let cloudSent;
 const names = () => shownNames(lastCards, hidePrefix);
 // A terminal's name as drawn, by its desk id.
 const drawn = (id) => names().card(lastCards.find((c) => c.id === id), id);
@@ -574,17 +572,16 @@ async function reattach() {
 
 async function poll() {
   if (!server) return;
-  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen, compat: pageCompat });
+  // Those drawn large, and the clock: what the server reads and writes for a
+  // cloud session's terminal goes by them.
+  const shown = [d.stage, ...d.slots.filter((id) => id != null && desk.isOpen(d, id))];
+  const r = await server.request({ op: 'cards', window: true, focused: !!win && !win.isDestroyed() && win.isFocused(), usedAt, tilesSeen, compat: pageCompat, shown, clock });
   if (!r.ok) return;
   if (ownFontSize() !== fontSize) sendLook();
   hidePrefix = readJson(path.join(dir, 'settings.json'))?.hideNamePrefix ?? null;
   if (JSON.stringify(hidePrefix) !== prefixSent) {
     prefixSent = JSON.stringify(hidePrefix);
     toPage('names', hidePrefix);
-  }
-  if (JSON.stringify(r.cloud ?? null) !== cloudSent) {
-    cloudSent = JSON.stringify(r.cloud ?? null);
-    toPage('cloud', r.cloud ?? null);
   }
   if (r.tiles) {
     tilesSeen = r.tiles.version;
@@ -613,7 +610,7 @@ async function poll() {
   const coming = r.cards.some((c) => c.back === 'waiting' || c.back === 'coming');
   const offering = coming || r.cards.some((c) => c.back === 'stopped');
   toPage('account', unseen && !offering ? unseen : r.gone ? { gone: r.gone } : null);
-  let next = desk.place(d, ids, r.cards.filter((c) => c.state === 'gone' || c.state === 'exited').map((c) => c.id));
+  let next = desk.place(d, ids, r.cards.filter((c) => c.state === 'gone' || c.state === 'exited').map((c) => c.id), r.cards.filter((c) => c.kind === 'cloud').map((c) => c.id));
   // A second stage whose terminal has ended is over; one gone with the
   // holder waits for its restore, as its place does.
   if (r.cards.some((c) => c.id === next.second && c.state === 'exited')) next = { ...next, second: null };
@@ -1580,6 +1577,8 @@ function deviceClock() {
   return hourCycle({ force24: pref('AppleICUForce24HourTime'), force12: pref('AppleICUForce12HourTime'), language: app.getPreferredSystemLanguages()[0], region: app.getLocaleCountryCode() });
 }
 
+// The device's clock as last read.
+let clock;
 // The stage's look, read from the Ghostty config each time the page loads
 // (lib/ghostty.mjs), with where it came from in the log, and the device's
 // clock beside it.
@@ -1594,7 +1593,7 @@ function sendLook() {
     logError('look-failed', e);
     r = { look: ghostty.look({}, null, { fontSize }), files: [], missing: [], theme: null, themeFile: null };
   }
-  const clock = deviceClock();
+  clock = deviceClock();
   log('look', { files: r.files, missing: r.missing.length ? r.missing : undefined, theme: r.theme, themeFound: !!r.themeFile, font: r.look.fontFamily[0], size: r.look.fontSize, ligatures: r.look.ligatures, copyOnSelect: r.look.copyOnSelect, bell: r.look.bell, clock });
   bell = r.look.bell;
   marks();
@@ -1672,7 +1671,6 @@ function createWindow() {
     topicsFile.loaded();
     shownLine = null;
     prefixSent = undefined;
-    cloudSent = undefined;
     updateLine();
     // A reloaded page has no terminals: every pty is watched again, on a
     // fresh connection, so none is streamed twice.

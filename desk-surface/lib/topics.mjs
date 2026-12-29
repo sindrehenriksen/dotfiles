@@ -11,11 +11,13 @@ import { LIST_KEYS } from './keys.mjs';
 // shows as working.
 export const PAUSE_MS = 20000;
 
-// A session's mark: 'asks', 'works', at its 'prompt' or 'stopped'; null for a
-// shell or an editor that asks nothing.
+// A session's mark: 'asks', 'works', at its 'prompt' or 'stopped', and for a
+// cloud session also 'unknown'; null for a shell or an editor that asks
+// nothing.
 export function sessionState(c, now) {
   if (!c) return null;
   if (c.needsYou) return 'asks';
+  if (c.kind === 'cloud') return { working: 'works', idle: 'prompt' }[c.state] ?? 'unknown';
   if (c.kind !== 'claude') return null;
   if (c.state === 'exited' || c.state === 'gone') return 'stopped';
   if (c.state === 'working' || c.heat === 'running') return 'works';
@@ -105,6 +107,7 @@ export const sessionToGo = (ids, cards) => ids.find((id) => cards.get(id)?.needs
 // a Claude Code session at its prompt box has a place for one.
 export function noComment(c, name = c?.name || c?.id) {
   if (!c) return 'nothing is on the stage';
+  if (c.kind === 'cloud') return `${name} is a cloud session: write to it on claude.ai`;
   if (c.kind !== 'claude') return `${name} is not a Claude Code session`;
   if (c.state === 'gone' || c.state === 'exited') return `${name} is stopped`;
   return c.needsYou ? `${name} asks you something first` : null;
@@ -123,7 +126,9 @@ const TITLE_MAX = 160;
 const REFERENCE_MAX = 700;
 const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
 const TURNS = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-export const bare = (s) => (s ?? '').replace(TURNS, '').replace(UNSEEN, ' ').replace(/ {2,}/g, ' ').trim();
+// Its spacing kept, for text shown as laid out.
+export const seen = (s) => (s ?? '').replace(TURNS, '').replace(UNSEEN, ' ');
+export const bare = (s) => seen(s).replace(/ {2,}/g, ' ').trim();
 function cut(s, max = TITLE_MAX) {
   const all = [...bare(s)];
   return all.length > max ? `${all.slice(0, max - 1).join('').trimEnd()}…` : all.join('');

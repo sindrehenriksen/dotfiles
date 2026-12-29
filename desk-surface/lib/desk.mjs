@@ -252,12 +252,14 @@ const held = (d) => d.slots.filter((id) => id != null);
 
 // Brings the places in line with the terminals that exist. `skip`: those
 // that cannot take typing.
-export function place(d, ids, skip = []) {
+export function place(d, ids, skip = [], last = []) {
   const live = new Set(ids);
   const slots = d.slots.map((id) => (id != null && live.has(id) ? id : null));
-  for (const id of ids) {
+  // One in `last` comes after every terminal held, never into a place left.
+  for (const id of [...ids.filter((x) => !last.includes(x)), ...ids.filter((x) => last.includes(x))]) {
     if (slots.includes(id)) continue;
-    const free = slots.indexOf(null);
+    if (last.includes(id)) while (slots.length && slots.at(-1) == null) slots.pop();
+    const free = last.includes(id) ? -1 : slots.indexOf(null);
     if (free >= 0) slots[free] = id;
     else slots.push(id);
   }

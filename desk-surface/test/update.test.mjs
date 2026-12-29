@@ -13,6 +13,8 @@ test('each part is its entry and what it imports, followed down', () => {
   const server = closure(ROOT, ['server.mjs']);
   for (const f of ['server.mjs', 'lib/claude.mjs', 'lib/restore.mjs', 'lib/launch.mjs', 'lib/wire.mjs']) assert.ok(server.includes(f), f);
   assert.ok(!server.includes('holder.mjs'));
+  // Not imported by the server, which starts it.
+  assert.ok(code(ROOT, 'server')['cloud-view.mjs'] && closure(ROOT, ['cloud-view.mjs']).includes('lib/cloud.mjs'));
   const win = closure(ROOT, ['app/main.mjs']);
   assert.ok(win.includes('lib/keys.mjs') && win.includes('lib/desk.mjs'));
 });
@@ -24,6 +26,7 @@ function checkout() {
   put('lib/wire.mjs', 'export const send = 1;\n');
   put('server.mjs', "import * as w from './lib/wire.mjs';\nimport {\n  a,\n  b,\n} from './lib/claude.mjs';\n");
   put('lib/claude.mjs', 'export const a = 1, b = 2;\n');
+  put('cloud-view.mjs', '');
   put('app/main.mjs', "import { app } from 'electron';\nimport * as d from '../lib/desk.mjs';\n");
   put('app/preload.cjs', '');
   put('lib/desk.mjs', '');
@@ -39,7 +42,7 @@ function checkout() {
 test('multi-line imports are followed, packages by their pinned version', () => {
   const { root } = checkout();
   const c = code(root, 'server');
-  assert.deepEqual(Object.keys(c).sort(), ['lib/claude.mjs', 'lib/wire.mjs', 'npm:@xterm/addon-unicode-graphemes', 'npm:@xterm/headless', 'server.mjs']);
+  assert.deepEqual(Object.keys(c).sort(), ['cloud-view.mjs', 'lib/claude.mjs', 'lib/wire.mjs', 'npm:@xterm/addon-unicode-graphemes', 'npm:@xterm/headless', 'server.mjs']);
   assert.equal(code(root, 'holder')['npm:node-pty'], '1.1.0');
   fs.rmSync(root, { recursive: true });
 });
