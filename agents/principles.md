@@ -128,6 +128,23 @@ compute. This is the exception to "Motion has to earn its place": the
 user's tap started the work, so the sign is a consequence of their
 gesture.
 
+The longer the wait, the more it says. Under a second it shows nothing,
+since a flash reads as a glitch. After that, grey shapes where the
+layout is known, or one spinner where it isn't. From about three
+seconds it says that it is still loading, or how far it has come when
+that can be measured, and a long task moves to the background so the
+user can go on. When loading fails, an error takes the indicator's
+place. Where the project has guidance of its own on this, that wins.
+
+## Look for the convention before making one
+
+Before deciding how something looks, behaves or is named, look for
+where it is already settled: the project itself, then whatever it
+shares with others, then how the field usually does it. Follow what is
+there, or say why it doesn't fit. Point to it from where the next person
+would look, rather than copying it. What turns out to hold everywhere
+goes up a level, from the project to the shared principles.
+
 ## Log for the debugging you will actually do
 
 Diagnostics get written once and read months later, in the dark,
