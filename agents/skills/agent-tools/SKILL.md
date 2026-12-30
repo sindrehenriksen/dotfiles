@@ -142,7 +142,10 @@ tools and gradual shifts of topic, to check that our tools are used when
 relevant and left alone otherwise. Keeping a very long conversation in shape
 is their agent's job.
 
-Count calls from the server's log.
+Count calls from the server's log. **Know what a call costs before others
+connect,** not only how many there are: log its time and size from the start,
+and work out a cost per person when the server is opened to others, or as soon
+as a call runs a paid model or service.
 
 What to accept depends on the kind of failure:
 
