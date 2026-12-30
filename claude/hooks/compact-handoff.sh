@@ -210,11 +210,11 @@ post() {
 
 # What counts as an instruction file: one a session acts under, so an old
 # copy of it in context misleads. Each alternative matches the end of a path:
-# AGENTS.md, CLAUDE.md, SKILL.md and principles.md anywhere, any file in a
-# skill's directory, under `.claude/rules/` or under `.agents/`, and
-# `*.instructions.md`. Used on raw transcript lines as well as on paths, so a
+# AGENTS.md, CLAUDE.md, SKILL.md, principles.md and interface-principles.md
+# anywhere, any file in a skill's directory, under `.claude/rules/` or under
+# `.agents/`, and `*.instructions.md`. Used on raw transcript lines as well as on paths, so a
 # path segment is written `[^"]`, never `.`.
-INSTRUCTION_FILES='/(AGENTS|CLAUDE|SKILL|principles)\.md|/skills/[^/"]+/[^"]+|/\.claude/rules/[^"]+|/\.agents/[^"]+|\.instructions\.md'
+INSTRUCTION_FILES='/(AGENTS|CLAUDE|SKILL|(interface-)?principles)\.md|/skills/[^/"]+/[^"]+|/\.claude/rules/[^"]+|/\.agents/[^"]+|\.instructions\.md'
 
 # What a transcript shows the session loaded or read, one per line:
 #   S, name, load time, directory   a skill. The time is epoch seconds, 0 when

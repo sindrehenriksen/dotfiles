@@ -21,10 +21,10 @@ authenticate.
 user would run on an ordinary day. Then cover the edges the change
 touches: empty, long, many, slow, offline, the first visit and the
 hundredth, going back, and the reader's larger text size (a 20 px
-root; `~/.agents/principles.md`, "A block of text says one thing
-first", has what breaks there). Then the cases this feature makes for
-itself: list them before walking (each limit of its inputs, each
-default, a value changed and changed back, what it does to the data
+root; `~/.agents/interface-principles.md`, "A block of text says one
+thing first", has what breaks there). Then the cases this feature
+makes for itself: list them before walking (each limit of its inputs,
+each default, a value changed and changed back, what it does to the data
 beside it, the device settings it reads such as a 24-hour clock) and
 report the list with what each did. Tap everything that
 looks tappable, and read every string as someone who was not in the
@@ -41,10 +41,10 @@ suggest who could be asked to walk through it, and what to watch for.
 screen the change lands on, in every state it can reach. A screen that
 took a line from each of several rounds can be right line by line and
 unreadable as a whole. So give each screen a row: its text sizes, greys
-and other colors against the limits in `~/.agents/principles.md`, "A
-block of text says one thing first", what a first-time reader reads
-first, where the content starts as a share of the screen's height and
-how many notes stand around it ("The content starts high, and explains
+and other colors against the limits in
+`~/.agents/interface-principles.md`, "A block of text says one thing
+first", what a first-time reader reads first, where the content starts
+as a share of the screen's height and how many notes stand around it ("The content starts high, and explains
 itself"), and what could go. Over a limit is a finding, and so is
 anything that moves while you drag or step through values: go through
 enough of them to meet the longest. When something is unclear, suggest

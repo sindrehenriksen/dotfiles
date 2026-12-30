@@ -31,6 +31,7 @@ link ~/dotfiles/.zprofile ~/.zprofile
 link ~/dotfiles/.zshrc ~/.zshrc
 mkdir -p ~/.agents/skills ~/.claude/skills
 link ~/dotfiles/agents/principles.md ~/.agents/principles.md
+link ~/dotfiles/agents/interface-principles.md ~/.agents/interface-principles.md
 link ~/dotfiles/agents/AGENTS.md ~/.agents/AGENTS.md
 for skill in "${generic_skills[@]}"; do
     link ~/dotfiles/agents/skills/"$skill" ~/.agents/skills/"$skill"

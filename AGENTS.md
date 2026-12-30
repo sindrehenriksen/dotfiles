@@ -13,7 +13,7 @@ Anything tied to an employer, a client, or an internal project — machine setup
 
 ## What waits before a push
 
-Load-bearing prose waits for the owner; the rest is pushed to `main` when it is committed. Load-bearing here means a change of substance to what every session is told: `agents/AGENTS.md`, `agents/principles.md`, the skills that govern how work runs (`session`, `team`, `execution`, `central-session`, `handoff`), and the permission rules in `claude/settings.json`. Such a change is committed, shown as the changed passages, and pushed on the owner's word. A typo, a stale reference or a fact corrected to match the code is not a change of substance.
+Load-bearing prose waits for the owner; the rest is pushed to `main` when it is committed. Load-bearing here means a change of substance to what every session is told: `agents/AGENTS.md`, `agents/principles.md` and `agents/interface-principles.md`, the skills that govern how work runs (`session`, `team`, `execution`, `central-session`, `handoff`), and the permission rules in `claude/settings.json`. Such a change is committed, shown as the changed passages, and pushed on the owner's word. A typo, a stale reference or a fact corrected to match the code is not a change of substance.
 
 ## Key entry points
 

@@ -5,10 +5,10 @@
 
 ## Principles
 
-`~/.agents/principles.md` holds our working principles — surfaces,
-motion, logging, duplication, where facts belong, causation,
-compensating design. Read it when *deciding*, not when executing: at
+`~/.agents/principles.md` holds our working principles: deciding,
+code, tests, docs. Read it when *deciding*, not when executing: at
 design, and at any judgement call where you'd otherwise invent a rule.
+Read `interface-principles.md` beside it for anything people see.
 Cite a principle by name when a choice leans on it. A workspace may
 add its own `principles.md` layering on top of it — read that too.
 

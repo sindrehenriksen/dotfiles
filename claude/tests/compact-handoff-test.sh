@@ -360,6 +360,7 @@ feb=2026-02-01T10:00:00.123Z
     readres $feb "$S/repo/CLAUDE.md"
     readres $feb "$S/repo/notes.md"
     readres $feb "$S/repo/docs/principles.md"
+    readres $feb "$S/repo/docs/interface-principles.md"
     readres $feb "$S/repo/.claude/rules/r.md"
     editres 2099-01-01T00:00:00.000Z "$S/repo/.claude/rules/r.md"
     editres $feb "$S/repo/x.instructions.md"
@@ -405,7 +406,7 @@ check "files: unchanged, edited since, and other kinds of file are left out" '[[
 # with no boundary in the transcript what the compaction kept is unknown.
 check "lead: opens the output, and names the loaded skills that still have a file" '[[ $(head -1 <<<"$out") == "Load the skills this session had when the work needs them, not all now: "*"\`kept\`"*"\`edited\`"*"\`slashed\`"*". That is because this session was just compacted. The compaction did not carry over the text of the skills named here: what was restored, if anything, is a copy from when each was loaded, cut short. One loaded in the last messages before the compaction is the exception, since those are kept as they were, and which they were could not be read from the transcript." ]]'
 check "lead: leaves out skills with no file, and has no first skill to read" '[[ $(head -1 <<<"$out") != *gone* && $(head -1 <<<"$out") != *login* && $(head -1 <<<"$out") != *typo* && $(head -1 <<<"$out") != *"before your next action"* ]]'
-check "files: one gone from disk is named, one in a gone skill is not" '[[ $out == *$'"'"'  file no longer exists, so what was read of it no longer applies:\n    ~/sk/repo/docs/principles.md\n'"'"'* && $out != *extra.md* ]]'
+check "files: one gone from disk is named, one in a gone skill is not" '[[ $out == *$'"'"'  file no longer exists, so what was read of it no longer applies:\n    ~/sk/repo/docs/: principles.md, interface-principles.md\n'"'"'* && $out != *extra.md* ]]'
 mkdir -p "$S/repo/.agents"
 for i in $(seq 1 17); do echo text >"$S/repo/.agents/n$i.md"; readres $feb "$S/repo/.agents/n$i.md"; done >"$S/many.jsonl"
 out=$(skills "$S/repo" "$S/many.jsonl")
