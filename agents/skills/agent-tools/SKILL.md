@@ -52,6 +52,10 @@ Product-specific findings go in that product's docs.
   example. It gives a good start, and the person's own wishes win over it.
   It asks for headings and framing to be checked as well as figures, since
   that is where most of the errors were (G2, G3).
+- **A tool that makes things comes with a way to see what the person already
+  has.** The agent looks there first, and builds on what is close or says that
+  it exists. It makes a new one when nothing is close, or when changing the
+  old one would be more work or spoil it.
 - **Check guidance like code.** A wrong line is worse than none. Correcting a
   plausible but misleading one took a case from 0 to 59 of 60 (BT).
 
