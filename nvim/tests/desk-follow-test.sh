@@ -976,6 +976,7 @@ assert_contains "the footer counts the user's field move" "1 own field move" "$m
 assert_eq "every changelog call carries the configured site" '["tickets.example"]' "$(jq -cs '[.[].cloudId] | unique' "$FIX/changelog-inputs.jsonl")"
 kept="$(sed -n 's/.*the changelog call is kept in \([^ ]*\) — .*/\1/p' "$ROOT/own-fields.out")"
 assert_eq "the failed read's call is kept under the runs root" "$DESK_RUNS_ROOT/follow-$(date +%F)/changelog-failed" "$kept"
+assert_eq "in a run directory the sweep knows as desk's" "true" "$([ -f "$kept/../.desk-run" ] && echo true || echo false)"
 assert_eq "with its stream" "true" "$([ -s "$kept/changelog-stream.jsonl" ] && echo true || echo false)"
 assert_contains "and the log quotes its first result" "first result: {" "$(cat "$ROOT/own-fields.out")"
 

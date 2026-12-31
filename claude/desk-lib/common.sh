@@ -36,7 +36,8 @@ DESK_ROOTS_FROM_ENV="${DESK_SCRATCH_ROOT:+scratch}${DESK_RUNS_ROOT:+runs}"
 DESK_SCRATCH_ROOT="${DESK_SCRATCH_ROOT:-$DESK_STATE_DIR/scratch}"
 DESK_LOG_DIR="${DESK_LOG_DIR:-$DESK_STATE_DIR/logs}"
 # Each brief's run directory, <pass>-<date>, kept a week
-# (model-call.sh's desk_prune_old_runs).
+# (model-call.sh's desk_prune_old_runs). Others may keep folders here too:
+# only one desk_make_run_dir made is ever removed.
 DESK_RUNS_ROOT="${DESK_RUNS_ROOT:-$DESK_STATE_DIR/runs}"
 
 # desk_apply_calls_root <config-json> <config-dir>: the config's
@@ -64,6 +65,11 @@ desk_apply_calls_root() {
 	mkdir -p "$DESK_RUNS_ROOT" "$DESK_SCRATCH_ROOT" 2> /dev/null
 	export DESK_RUNS_ROOT DESK_SCRATCH_ROOT
 }
+
+# desk_make_run_dir <run dir>: makes a run directory and marks it as desk's
+# own with `.desk-run`, without which desk_prune_old_runs never removes it.
+# Every step that writes under the runs root makes its directory here.
+desk_make_run_dir() { mkdir -p "$1" && : > "$1/.desk-run"; }
 
 # How long a lock wait gives up after, and how often it polls.
 # Both are overridable so a test never waits the real default.

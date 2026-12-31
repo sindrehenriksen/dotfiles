@@ -62,7 +62,7 @@ desk_brief_prepare() {
 	shift 6
 	local files=("$@") run files_json ctx
 	run="$(desk_brief_run_dir "$pass" "$scheduled_date")"
-	mkdir -p "$run"
+	desk_make_run_dir "$run"
 	# A run prepared again replaces the message still waiting for its date.
 	local queued
 	queued="$(_desk_brief_queued_file "$run")"

@@ -33,11 +33,15 @@ desk_scratch_dir() {
 }
 
 # desk_prune_old_runs [<now_epoch>]
-# Removes every $DESK_RUNS_ROOT/<pass>-<date> run directory more than seven
-# days old, except one whose brief is still waiting to be delivered, and the
-# two newest judged runs of each name: the next run starts where the last
-# judged one ended, however long ago, and a second run on one date drops
-# that date's judgement before judging again.
+# Removes the $DESK_RUNS_ROOT/<pass>-<date> run directories desk made itself
+# that are more than seven days old. Desk's own is one holding `.desk-run`
+# (desk_make_run_dir), or `run-status.txt`, which a run prepared before that
+# marker existed has. Any other folder there is someone else's, and stays
+# whatever its name or age.
+# Of desk's own it keeps one whose brief is still waiting to be delivered,
+# and the two newest judged runs of each name: the next run starts where the
+# last judged one ended, however long ago, and a second run on one date
+# drops that date's judgement before judging again.
 # Also kept: a run whose queued brief still waits, and the newest queued of
 # each name, whose message the session may only just have been handed.
 desk_prune_old_runs() {
@@ -68,6 +72,7 @@ desk_prune_old_runs() {
 		fi
 		[ -n "$date_epoch" ] || continue
 		[ $(((now - date_epoch) / 86400)) -gt 7 ] || continue
+		[ -e "$d/.desk-run" ] || [ -e "$d/run-status.txt" ] || continue
 		[ -e "$d/brief.pending" ] && continue
 		name="${d##*/}"
 		name="${name%-????-??-??}"

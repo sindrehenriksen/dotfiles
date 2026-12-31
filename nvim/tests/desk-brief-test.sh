@@ -507,6 +507,7 @@ source "$LIB/model-call.sh"
 mkdir -p "$DESK_RUNS_ROOT/testpass-2026-09-01/inputs" "$DESK_RUNS_ROOT/testpass-2026-09-02/inputs"
 echo '{"unconfirmed_sends": 0}' > "$DESK_RUNS_ROOT/testpass-2026-09-01/brief.pending"
 echo '{}' > "$DESK_RUNS_ROOT/testpass-2026-09-02/brief.sent"
+touch "$DESK_RUNS_ROOT/testpass-2026-09-01/.desk-run" "$DESK_RUNS_ROOT/testpass-2026-09-02/.desk-run"
 desk_prune_old_runs "$(day 2026-10-12)"
 assert_true "the pending one stays" "$([ -d "$DESK_RUNS_ROOT/testpass-2026-09-01/inputs" ] && echo true || echo false)"
 assert_true "the delivered one goes" "$([ ! -e "$DESK_RUNS_ROOT/testpass-2026-09-02" ] && echo true || echo false)"
@@ -549,11 +550,28 @@ assert_true "a run whose message still waits outlives the sweep" \
 
 echo
 echo "=== the two newest judged runs of a name outlive the sweep ==="
-for d in j-2026-08-01 j-2026-08-02 j-2026-08-03 j-2026-08-04; do mkdir -p "$DESK_RUNS_ROOT/$d"; done
+for d in j-2026-08-01 j-2026-08-02 j-2026-08-03 j-2026-08-04; do desk_make_run_dir "$DESK_RUNS_ROOT/$d"; done
 for d in j-2026-08-01 j-2026-08-02 j-2026-08-03; do echo '{}' > "$DESK_RUNS_ROOT/$d/judgement.json"; done
 desk_prune_old_runs "$(day 2026-10-12)"
 assert_eq "only those two are left" "j-2026-08-02 j-2026-08-03" \
 	"$(cd "$DESK_RUNS_ROOT" && echo j-*)"
+
+echo
+echo "=== the sweep takes only what desk made ==="
+OWN="$ROOT/runs-own"
+own() { DESK_RUNS_ROOT="$OWN" "$@"; }
+mkdir -p "$OWN/night-2026-08-01/workbench" "$OWN/byhand-2026-08-01" "$OWN/old-2026-08-01"
+echo notes > "$OWN/night-2026-08-01/workbench/design.md"
+echo '{"started_at": "2026-08-01T10:00:00Z"}' > "$OWN/byhand-2026-08-01/run.json"
+echo ok > "$OWN/old-2026-08-01/run-status.txt"
+DESK_RUNS_ROOT="$OWN" DESK_CONFIG="$cfg" DESK_NOW="$(day 2026-08-03)" TZ=UTC "$DESK_RUN" testpass > "$ROOT/run.out" 2>&1
+rm -f "$OWN/testpass-2026-08-03/brief.pending" "$OWN/testpass-2026-08-03/run-status.txt"
+own desk_prune_old_runs "$(day 2026-08-05)"
+assert_true "a real run is marked, and stays its week" "$([ -f "$OWN/testpass-2026-08-03/.desk-run" ] && echo true || echo false)"
+own desk_prune_old_runs "$(day 2026-10-12)"
+assert_eq "folders desk did not make survive, however old; its own go, one from before the marker too" \
+	"byhand-2026-08-01 night-2026-08-01" "$(cd "$OWN" && echo *)"
+assert_eq "with what they hold" "notes" "$(cat "$OWN/night-2026-08-01/workbench/design.md")"
 
 echo
 echo "=== summary: $pass passed, $fail failed ==="

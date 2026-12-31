@@ -651,6 +651,7 @@ desk_step_close() {
 	local n listed='[]' i
 	n="$(jq 'length' <<< "$candidates")"
 	desk_log "$pass" "close: $n candidate(s) idle >= $close_after working days"
+	desk_make_run_dir "${close_dir%/*}"
 	mkdir -p "$close_dir"
 	for ((i = 0; i < n; i++)); do
 		local sess id name dir lines

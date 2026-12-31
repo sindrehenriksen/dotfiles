@@ -467,7 +467,7 @@ _desk_follow_keep_failed() {
 	shift 3
 	dir="$DESK_RUNS_ROOT/$pass-$(date +%F)/$name-failed"
 	rm -rf "$dir"
-	mkdir -p "$dir" || return 0
+	desk_make_run_dir "${dir%/*}" && mkdir -p "$dir" || return 0
 	for f in "$stream" "$@"; do
 		[ -e "$f" ] && cp -R "$f" "$dir"/ 2> /dev/null
 	done

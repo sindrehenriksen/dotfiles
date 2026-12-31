@@ -181,6 +181,7 @@ pid_central="$(spawn_throwaway)"
   session_line 12121212-1212-4121-8121-121212121212 kept-session "$pid_kept"
   session_line "$CENTRAL" central "$pid_central"; } > "$SESSION_STATUS_FIXTURE"
 result="$(desk_step_close "testpass" "$config_json" "2026-09-28")"
+assert_true "its run directory is marked as desk's own" "$([ -f "$DESK_RUNS_ROOT/testpass-2026-09-28/.desk-run" ] && echo true || echo false)"
 assert_eq "the step reports ok" "ok" "$result"
 sleep 1
 assert_true "the session is still alive" "$(kill -0 "$pid1" 2> /dev/null && echo true || echo false)"

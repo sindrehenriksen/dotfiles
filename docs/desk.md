@@ -123,7 +123,7 @@ Any other kind stops the pass.
 
 A pass with a `brief` hands its run to the **central session**, the long-lived session the user steers from (the `central-session` skill), which reads the day's sources through subagents, judges with what its conversation holds, stages with `desk-propose`, offers the idle sessions and brings the brief, by the instance's instruction files. The runner prepares the run and sends one message.
 
-**The run directory**, `runs/<pass>-<date>/`, holds `inputs/`, `instructions/` (each instruction file rendered), `run-status.txt` and `run.json` (how the run went, and the notes commit it saw), `notes-changes.txt` (the notes' own commits since the last judged brief, the latest run of any pass holding `judgement.json`, saying so when none was judged or the history was rewritten), `gone-edits.json` (edits the review settled because their lines were gone, to offer again), `notes-diff.md` and `close/`.
+**The run directory**, `runs/<pass>-<date>/`, is removed after a week, except one whose brief still waits and the newest judged and queued ones. Only a directory desk made is ever removed, known by the `.desk-run` marker in it, so other folders under `runs/` stay, whatever their name or age. It holds `inputs/`, `instructions/` (each instruction file rendered), `run-status.txt` and `run.json` (how the run went, and the notes commit it saw), `notes-changes.txt` (the notes' own commits since the last judged brief, the latest run of any pass holding `judgement.json`, saying so when none was judged or the history was rewritten), `gone-edits.json` (edits the review settled because their lines were gone, to offer again), `notes-diff.md` and `close/`.
 
 | Key (under `brief`) | Meaning |
 |---|---|
