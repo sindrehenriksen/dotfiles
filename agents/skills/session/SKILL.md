@@ -159,6 +159,12 @@ This adds to the global instructions, "Calibrating what surfaces".
 - **Asked what is open, use the `catch-up` skill.** A number or an id
   never stands alone, there or in any other message: say in a sentence
   what it is about, as for someone who has not seen it before.
+- **A promise gets a home in the same turn**: a ticket, a row in the list
+  of what is open, or a dated line in the state file. When a ticket
+  closes, every "later" in its pull requests, comments and agents'
+  reports gets a ticket, a chore or an explicit no. Work that doesn't
+  report back by itself, a cloud session above all, gets a day to look
+  at it.
 - Say once what waits on the owner, and don't repeat it in the messages
   right after. Repeat the whole list when the owner asks or it has
   changed much; the central session only when asked.
