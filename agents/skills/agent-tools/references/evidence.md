@@ -72,8 +72,9 @@ Claude model. Mostly one to four chats per cell, so they show a direction only.
 |---|---|
 | D1 | The leave to draw stood only in the drawing tool, which these questions never reached: a figure per month came as a table in 4 of 4, and "tell me about my last trip" drew nothing in 8 of 8, where "show me" drew 8 of 8. With the wish in the tools that give the figures, the large model drew 10 of 10 of each, the small one 0 of 8 and 1 of 7. Asking it to offer a picture: no offer in 76 chats |
 | D2 | A line beside the results asking for a drawing: 0 of 4 on the small model. A pointer to another figure did nothing in three trials, while giving the figure took it from 0 of 6 to 3 of 3 |
-| D3 | Figures from two sources, given with a warning: compared anyway in 1 of 3 small chats and 0 of 2 large |
+| D3 | Figures from two sources, given with a warning, where only the change of source made a difference: a conclusion drawn across them, always with the reservation, in 7 of 18 small chats and 0 of 14 large. Rewording the warning didn't help |
 | D4 | Old fields beside complete new ones were refused in 3 of 6 small chats that tried. Ignored instead, 2 of 3 still sent them, and both answers came at once |
+| D5 | An optional date, described by its format alone, was made up for a goal that had none in 5 of 5 small cards. With "leave it out for a goal" added: 0 of 6. The large model never did it |
 
 Inferred from G1 to G4: a guide that asks for checked figures should ask for checked
 headings too, and a measure ("as large as the captions") should do better

@@ -28,6 +28,8 @@ Product-specific findings go in that product's docs.
   that, some clients cut the text or drop every parameter description.
 - **Nothing important only in the server instructions.** Some clients never
   pass them on. Put what matters most in the first 512 characters.
+- **An optional field says when to leave it out,** and not only what it looks
+  like. A small model otherwise fills it in with something made up (D5).
 - **A guide tool is for something large and rare, worded as required.** A
   small model followed an optional pointer 0 times of 10, a required one 10
   of 10 (Q8, Q8b), and it stayed unread for ordinary questions (G1).
@@ -64,7 +66,8 @@ Product-specific findings go in that product's docs.
 - **Missing data is said to be missing,** never returned as zero.
 - **Give figures that might not be comparable, each with its source,** and say
   why they might not be. The agent and the person decide what to make of them.
-  A small model may compare them anyway (D3).
+  A small model often draws the conclusion anyway, with the reservation beside
+  it (D3).
 - **A shortened list says how much there is,** and gives the highest of the
   whole. A small model took the part for the whole.
 - **After a drawing, say whether it was drawn, can't be, or can't be known,**
