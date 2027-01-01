@@ -263,6 +263,10 @@ build a corpus without anyone's actual data, and also how a detail we
 made up comes to look real. Record provenance where a fixture is added;
 that is the only moment anyone reliably knows it.
 
+Fixtures with dates need a pinned clock, or the suite goes red at a new
+year with nothing wrong. Running it once with the clock moved a year
+ahead finds them.
+
 ### A test suite has a budget
 
 A suite exists to say quickly whether a change broke something, so
