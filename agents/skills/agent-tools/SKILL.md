@@ -31,6 +31,10 @@ Product-specific findings go in that product's docs.
 - **A guide tool is for something large and rare, worded as required.** A
   small model followed an optional pointer 0 times of 10, a required one 10
   of 10 (Q8, Q8b), and it stayed unread for ordinary questions (G1).
+- **A wish about the answer's form stands in the tool the question leads to,**
+  and not only in the tool that draws. Ask there for a picture of anything
+  over time, also when nobody asked for one. That worked on a large model and
+  not on a small one, and asking it to offer a picture did nothing (D1).
 
 ## Answers and refusals
 
@@ -42,6 +46,8 @@ Product-specific findings go in that product's docs.
   goes beside the results too.** A small model made up links in 4 of 80
   answers with the rule in the description alone, and in none of 80 with a
   line beside the passages as well.
+  Such a line steers what is said. It seldom gets a small model to call
+  another tool, so give the data instead of a pointer to it (D2).
 - **Say where to stop, and not only what to avoid.** Told not to fill in from
   general knowledge, a large model still did. Told to stop where the source
   stops, it did better (nine questions).
@@ -56,7 +62,17 @@ Product-specific findings go in that product's docs.
   a choice holds is one: a small model then took all of them in 8 of 8 runs,
   against 1 of 4 with the wording alone (A1).
 - **Missing data is said to be missing,** never returned as zero.
+- **Give figures that might not be comparable, each with its source,** and say
+  why they might not be. The agent and the person decide what to make of them.
+  A small model may compare them anyway (D3).
+- **A shortened list says how much there is,** and gives the highest of the
+  whole. A small model took the part for the whole.
+- **After a drawing, say whether it was drawn, can't be, or can't be known,**
+  since the model doesn't see it. Ask for a small table in the last case.
 - **A refusal says how to put the call right** (10 of 10, Q22c).
+- **Ignore an extra field that changes nothing, and say in the answer what was
+  used.** Small models keep sending them whatever the schema says (D4). Refuse
+  one where ignoring it would change the answer.
 - **Answer in text.** Some clients show the model only the structured copy
   when there is one, so a partial copy hides the rest.
 - **Guidance on making something is general,** with the special case as an
@@ -69,6 +85,8 @@ Product-specific findings go in that product's docs.
   old one would be more work or spoil it.
 - **Check guidance like code.** A wrong line is worse than none. Correcting a
   plausible but misleading one took a case from 0 to 59 of 60 (BT).
+  That includes what it promises of the product: name what can't be done, or
+  a model will suggest it.
 
 ## Access is enforced below the model
 
@@ -136,6 +154,10 @@ texts:
 Test in the lowest layer that can show the fault. The first three hold for
 every assistant, so the fourth is one short pass per client, with an account
 made for tests, and covers only what is that client's own.
+
+**Ask what a person would ask, in their language, and vary the verb.** With
+the same texts, "show me" drew 8 of 8 trips and "tell me about" 0 of 8 (D1).
+Open every drawing and page at phone width.
 
 In layer 2 a Claude run can stand in for the person's assistant. It gets the
 tools under test and otherwise what an ordinary user's assistant would have:

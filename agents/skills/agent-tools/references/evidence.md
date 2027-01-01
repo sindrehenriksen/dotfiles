@@ -64,6 +64,17 @@ Measured on 29 December 2026 on a quiz tool, small model, made-up chats.
 |---|---|
 | A1 | "Quiz me on all of South America", which has twelve countries: the first text got them all in 0 of 4 runs and better wording for the count in 1 of 4. A default on the server (all when at most 15 are chosen, otherwise 10) got them in 8 of 8 |
 
+Measured from 29 December 2026 to 1 January 2027: clean `claude -p` chats on
+an invented personal log, asked in Norwegian or English, on a small and a large
+Claude model. Mostly one to four chats per cell, so they show a direction only.
+
+| Tag | Result |
+|---|---|
+| D1 | The leave to draw stood only in the drawing tool, which these questions never reached: a figure per month came as a table in 4 of 4, and "tell me about my last trip" drew nothing in 8 of 8, where "show me" drew 8 of 8. With the wish in the tools that give the figures, the large model drew 10 of 10 of each, the small one 0 of 8 and 1 of 7. Asking it to offer a picture: no offer in 76 chats |
+| D2 | A line beside the results asking for a drawing: 0 of 4 on the small model. A pointer to another figure did nothing in three trials, while giving the figure took it from 0 of 6 to 3 of 3 |
+| D3 | Figures from two sources, given with a warning: compared anyway in 1 of 3 small chats and 0 of 2 large |
+| D4 | Old fields beside complete new ones were refused in 3 of 6 small chats that tried. Ignored instead, 2 of 3 still sent them, and both answers came at once |
+
 Inferred from G1 to G4: a guide that asks for checked figures should ask for checked
 headings too, and a measure ("as large as the captions") should do better
 than an adjective ("readable"). The second hasn't been tried.
