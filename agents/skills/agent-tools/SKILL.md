@@ -38,6 +38,17 @@ Product-specific findings go in that product's docs.
   characters there did as well as a block of 5,020, and better than the same
   text in the description (Q14). A rule alone gave 2 of 20 right; with the
   data it needed, 15 of 20 (Q16).
+- **A rule on how to use an answer that the description doesn't get followed
+  goes beside the results too.** A small model made up links in 4 of 80
+  answers with the rule in the description alone, and in none of 80 with a
+  line beside the passages as well.
+- **Say where to stop, and not only what to avoid.** Told not to fill in from
+  general knowledge, a large model still did. Told to stop where the source
+  stops, it did better (nine questions).
+- **Our own assistant and other people's agents share the rules.** Where both
+  answer from the same source, the rules on using it are written once and put
+  in both places: the prompt for ours, the tools for theirs. Written twice,
+  they drift apart.
 - **The server works out figures and gives the unit.** Models left to do it
   got 2 of 60 right, against 20 of 20 (L1).
 - **A default that rests on what only the server knows is set by the
