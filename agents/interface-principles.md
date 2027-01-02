@@ -55,6 +55,15 @@ heading already says. Then fit the longest real content at the
 reader's own text size (check 20 px): whole figures wrap, no separator
 ends a line, and a 44 px tap target stays out of the line height.
 
+### What an AI made is marked where it is seen
+
+Text an AI wrote, and things an assistant added for the user, are
+marked where they are seen, quietly and the same way everywhere. What
+the product worked out itself is not: a chart an assistant asked for is
+still the product's own figures. The mark tells people what to check and
+who to ask, and for text published to inform the public it can be a
+legal duty as well.
+
 ### Sideways scrolling is deliberate, and shows itself
 
 A row scrolls sideways only on purpose, for a short run of like
