@@ -59,6 +59,10 @@ Product-specific findings go in that product's docs.
   they drift apart.
 - **The server works out figures and gives the unit.** Models left to do it
   got 2 of 60 right, against 20 of 20 (L1).
+- **What comes out the same way every time is made by a script on the
+  server,** such as a page with a map, and not written out by the model. The
+  model writes what differs: the words, and which parts to show. A page of
+  66 KB would take a model an estimated three and a half minutes to write.
 - **A default that rests on what only the server knows is set by the
   server,** and not left to the model through better wording. How many items
   a choice holds is one: a small model then took all of them in 8 of 8 runs,
