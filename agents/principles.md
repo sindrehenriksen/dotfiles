@@ -101,6 +101,15 @@ text; a page hosted in one tool's account reaches only that tool's
 users, and is a second copy that drifts. A decision never open for
 comment is one only its author agreed to.
 
+### Let a script do what repeats
+
+What should come out the same way every time is done by code, and the
+model is asked only for what takes judgment: what to show, what to say,
+what fits this case. A script is faster, cheaper and can be tested,
+while a model that writes the same thing again makes it a little
+different each time. Something done once or twice doesn't need a script
+yet.
+
 ### Ask what you are compensating for
 
 An intricate fix is evidence about the design, not about the problem.
